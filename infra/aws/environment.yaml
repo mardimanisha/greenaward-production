@@ -1,0 +1,605 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Green Award platform, production - network, PostgreSQL database, file storage and API. Browsers reach the API over HTTPS through CloudFront;
+  the load balancer and the database have no public address. Needs platform.yaml and a published API image first.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  CloudFrontPrefixListId:
+    Type: String
+    AllowedPattern: '^pl-[0-9a-f]+$'
+    Description: The region's list of CloudFront addresses. deploy-environment.ps1 looks it up.
+  SupabaseUrl:
+    Type: String
+    AllowedPattern: '^https://.+[^/]$'
+    Description: Supabase project; only used for sign-in.
+  SupabaseAnonKey:
+    Type: String
+    MinLength: 20
+    Description: The Supabase project's public (anon or publishable) key. Not a secret.
+  ConsoleUrl:
+    Type: String
+    AllowedPattern: '^https://.+[^/]$'
+    Description: Address of the staff console.
+  PortalUrl:
+    Type: String
+    AllowedPattern: '^https://.+[^/]$'
+    Description: Address of the client portal.
+  StaffTwoFactor:
+    Type: String
+    AllowedValues: ['on', 'off']
+    Default: 'off'
+    Description: Whether staff also need a code from an authenticator app. The console needs the same setting.
+  MailTransport:
+    Type: String
+    AllowedValues: [log, smtp]
+    Default: log
+    Description: smtp sends real email; log only writes it to the API log.
+  SmtpHost:
+    Type: String
+    Default: ''
+    Description: SMTP server. Empty means Amazon SES in this region.
+  MailFrom:
+    Type: String
+    Default: Green Award <no-reply@greenaward.org>
+    Description: Sender of the platform's email.
+  ApiTaskCount:
+    Type: Number
+    Default: 1
+    MinValue: 0
+    MaxValue: 4
+    Description: How many copies of the API run.
+  DatabaseClass:
+    Type: String
+    Default: db.t4g.micro
+    AllowedPattern: '^db\..+$'
+    Description: Size of the database server.
+  DatabaseMultiAz:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: A standby database in a second location. About doubles the database cost.
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Optional address for alarms. AWS emails it a link to confirm.
+
+Conditions:
+  DefaultSmtpHost: !Equals [!Ref SmtpHost, '']
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Resources:
+  # ---------- Network ----------
+  Vpc:
+    Type: AWS::EC2::VPC
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The platform has a network of its own.
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - { Key: Name, Value: 'gaf-production' }
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The API calls Supabase, S3 and the mail server. CloudFront VPC origins also need one on the network.
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          The API runs here with a public address for outgoing calls only; this avoids a NAT gateway, which would cost
+          more than the API itself. Incoming traffic is closed by ApiSecurityGroup.
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.1.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The load balancer and the database, with no route to or from the internet.
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.10.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.11.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+  PublicSubnetARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetA
+      RouteTableId: !Ref PublicRouteTable
+  PublicSubnetBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetB
+      RouteTableId: !Ref PublicRouteTable
+
+  LoadBalancerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Only CloudFront may reach the load balancer.
+        must: Never open this to 0.0.0.0/0.
+    Properties:
+      GroupDescription: API load balancer, reached by CloudFront only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - Description: CloudFront
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourcePrefixListId: !Ref CloudFrontPrefixListId
+  ApiSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The API has a public address for outgoing calls, so this group is what keeps it unreachable from outside.
+        must: Only the load balancer may connect.
+    Properties:
+      GroupDescription: API, reached by the load balancer only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - Description: Load balancer
+          IpProtocol: tcp
+          FromPort: 4000
+          ToPort: 4000
+          SourceSecurityGroupId: !Ref LoadBalancerSecurityGroup
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Only the API may connect to the database. Command-line jobs run as API tasks, so they need no other way in.
+        must: Never allow addresses from outside this network.
+    Properties:
+      GroupDescription: Database, reached by the API only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - Description: API
+          IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref ApiSecurityGroup
+
+  # ---------- Database ----------
+  DatabaseSecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: AWS makes up the database password; nobody needs to see or type it.
+        must: Do not change GenerateSecretString. That makes a new password and the API then needs a new deployment.
+    Properties:
+      Description: 'Green Award production: database name and password'
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"gaf"}'
+        GenerateStringKey: password
+        PasswordLength: 40
+        ExcludePunctuation: true
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private subnets of the Green Award database
+      SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: All records - companies, ships, contacts, certificates, audits, staff.
+        must: >-
+          Stay private and encrypted. Changing DBName, MasterUsername, StorageEncrypted or DBSubnetGroupName replaces
+          the database with an empty one.
+    Properties:
+      Engine: postgres
+      EngineVersion: '17'
+      DBInstanceClass: !Ref DatabaseClass
+      DBName: gaf
+      MasterUsername: gaf
+      MasterUserPassword: !Sub '{{resolve:secretsmanager:${DatabaseSecret}:SecretString:password}}'
+      AllocatedStorage: '20'
+      MaxAllocatedStorage: 100
+      StorageType: gp3
+      StorageEncrypted: true
+      PubliclyAccessible: false
+      MultiAZ: !Ref DatabaseMultiAz
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      VPCSecurityGroups: [!Ref DatabaseSecurityGroup]
+      BackupRetentionPeriod: 14
+      DeletionProtection: true
+      CopyTagsToSnapshot: true
+      AutoMinorVersionUpgrade: true
+
+  # ---------- Files ----------
+  FilesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Documents clients upload. The import/ folder is only for register files while they are being loaded.
+        must: Stay private. The API checks who may open a file and passes it on.
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: remove-import-files
+            Status: Enabled
+            Prefix: import/
+            ExpirationInDays: 1
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+          - Id: stop-unfinished-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+  FilesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FilesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EncryptedConnectionsOnly
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt FilesBucket.Arn
+              - !Sub '${FilesBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  # ---------- API ----------
+  AppSecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Secrets only a person can supply. They are filled in on the AWS website; the API reads not-set as missing.
+        must: >-
+          Never put a real value in this template, and do not edit SecretString here - an edit would overwrite the real
+          values.
+    Properties:
+      Description: 'Green Award production: Supabase service role key and mail sign-in'
+      SecretString: '{"SUPABASE_SERVICE_ROLE_KEY":"not-set","SMTP_USER":"not-set","SMTP_PASS":"not-set"}'
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: API log. Kept 30 days because it can name people.
+    Properties:
+      LogGroupName: '/gaf/production/api'
+      RetentionInDays: 30
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Used by AWS to start the API - fetch the image, write the log, read the two secrets.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - PolicyName: read-secrets
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref DatabaseSecret, !Ref AppSecret]
+  TaskRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: What the API itself may do in AWS - read and add files in its own bucket.
+        must: No delete permission. Documents belong to the audit record.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: files
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub '${FilesBucket.Arn}/*'
+              # Without this, asking for a missing file answers "denied" instead of "not found".
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt FilesBucket.Arn
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: 'gaf-production'
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The API container. On start it updates the database tables, adds the checklists if missing, then runs.
+        must: The image tag "live" is moved by the deploy workflow; a release does not change this template.
+    Properties:
+      Family: 'gaf-production-api'
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: '512'
+      Memory: '1024'
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: api
+          Image: !Sub '${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/gaf-api-production:live'
+          Essential: true
+          PortMappings:
+            - ContainerPort: 4000
+          LinuxParameters:
+            InitProcessEnabled: true
+          Environment:
+            - { Name: NODE_ENV, Value: production }
+            - { Name: PORT, Value: '4000' }
+            - { Name: SEED_SAMPLE, Value: '0' }
+            - { Name: DB_HOST, Value: !GetAtt Database.Endpoint.Address }
+            - { Name: DB_PORT, Value: !GetAtt Database.Endpoint.Port }
+            - { Name: DB_NAME, Value: gaf }
+            - { Name: FILE_STORE, Value: s3 }
+            - { Name: FILES_BUCKET, Value: !Ref FilesBucket }
+            - { Name: SUPABASE_URL, Value: !Ref SupabaseUrl }
+            - { Name: SUPABASE_ANON_KEY, Value: !Ref SupabaseAnonKey }
+            - { Name: CONSOLE_URL, Value: !Ref ConsoleUrl }
+            - { Name: PORTAL_URL, Value: !Ref PortalUrl }
+            - { Name: CORS_ORIGINS, Value: !Sub '${ConsoleUrl},${PortalUrl}' }
+            - { Name: STAFF_TWO_FACTOR, Value: !Ref StaffTwoFactor }
+            - { Name: MAIL_TRANSPORT, Value: !Ref MailTransport }
+            - { Name: MAIL_FROM, Value: !Ref MailFrom }
+            - Name: SMTP_HOST
+              Value: !If [DefaultSmtpHost, !Sub 'email-smtp.${AWS::Region}.amazonaws.com', !Ref SmtpHost]
+          Secrets:
+            - { Name: DB_USER, ValueFrom: !Sub '${DatabaseSecret}:username::' }
+            - { Name: DB_PASSWORD, ValueFrom: !Sub '${DatabaseSecret}:password::' }
+            - { Name: SUPABASE_SERVICE_ROLE_KEY, ValueFrom: !Sub '${AppSecret}:SUPABASE_SERVICE_ROLE_KEY::' }
+            - { Name: SMTP_USER, ValueFrom: !Sub '${AppSecret}:SMTP_USER::' }
+            - { Name: SMTP_PASS, ValueFrom: !Sub '${AppSecret}:SMTP_PASS::' }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: api
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Gives the API one steady address inside the network while its containers come and go.
+        must: Stay internal. CloudFront connects to it inside AWS and does the HTTPS for browsers.
+    Properties:
+      Type: application
+      Scheme: internal
+      Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+      SecurityGroups: [!Ref LoadBalancerSecurityGroup]
+      LoadBalancerAttributes:
+        - { Key: routing.http.drop_invalid_header_fields.enabled, Value: 'true' }
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref Vpc
+      TargetType: ip
+      Protocol: HTTP
+      Port: 4000
+      HealthCheckPath: /v1/health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      TargetGroupAttributes:
+        - { Key: deregistration_delay.timeout_seconds, Value: '30' }
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Plain HTTP between CloudFront and this private load balancer, because HTTPS here needs a domain name.
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: [Listener, PublicRoute, PublicSubnetARoutes, PublicSubnetBRoutes]
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Keeps the API running. A release that does not start is rolled back by itself.
+        must: Keep the name api; the deploy role is limited to it.
+    Properties:
+      ServiceName: api
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref TaskDefinition
+      LaunchType: FARGATE
+      DesiredCount: !Ref ApiTaskCount
+      HealthCheckGracePeriodSeconds: 180
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+          SecurityGroups: [!Ref ApiSecurityGroup]
+      LoadBalancers:
+        - ContainerName: api
+          ContainerPort: 4000
+          TargetGroupArn: !Ref TargetGroup
+
+  # ---------- Public address ----------
+  VpcOrigin:
+    Type: AWS::CloudFront::VpcOrigin
+    DependsOn: [InternetGatewayAttachment, Listener]
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: CloudFront's private connection to the load balancer.
+    Properties:
+      VpcOriginEndpointConfig:
+        Name: 'gaf-production-api'
+        Arn: !Ref LoadBalancer
+        HTTPPort: 80
+        HTTPSPort: 443
+        OriginProtocolPolicy: http-only
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The API's public HTTPS address (https://....cloudfront.net), without needing a domain name.
+        must: Caching stays off. Answers depend on who is signed in.
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: 'Green Award API, production'
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: api
+            DomainName: !GetAtt LoadBalancer.DNSName
+            VpcOriginConfig:
+              VpcOriginId: !GetAtt VpcOrigin.Id
+              OriginReadTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: api
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          # AWS's own policies: CachingDisabled and AllViewer (passes every header, cookie and query on).
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+
+  # ---------- Alarms (only with AlertEmail) ----------
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlertEmail
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Alarm emails. Not encrypted with a key of our own because messages hold no personal data.
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+  ApiDownAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAlertEmail
+    Properties:
+      AlarmDescription: 'Green Award production: the API is not answering'
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Dimensions:
+        - { Name: LoadBalancer, Value: !GetAtt LoadBalancer.LoadBalancerFullName }
+        - { Name: TargetGroup, Value: !GetAtt TargetGroup.TargetGroupFullName }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      ComparisonOperator: LessThanThreshold
+      Threshold: 1
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+  DatabaseSpaceAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAlertEmail
+    Properties:
+      AlarmDescription: 'Green Award production: the database has less than 2 GB free'
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Dimensions:
+        - { Name: DBInstanceIdentifier, Value: !Ref Database }
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 3
+      ComparisonOperator: LessThanThreshold
+      Threshold: 2000000000
+      AlarmActions: [!Ref AlertTopic]
+
+Outputs:
+  ApiUrl:
+    Description: Address of the API. Set as NEXT_PUBLIC_API_URL on the console and the portal.
+    Value: !Sub 'https://${Distribution.DomainName}'
+  FilesBucketName:
+    Description: Bucket for documents and register files.
+    Value: !Ref FilesBucket
+  AppSecretArn:
+    Description: Secret to fill in on the AWS website.
+    Value: !Ref AppSecret
+  TaskSubnets:
+    Description: Where one-off jobs run.
+    Value: !Join [',', [!Ref PublicSubnetA, !Ref PublicSubnetB]]
+  TaskSecurityGroup:
+    Description: Security group for one-off jobs.
+    Value: !Ref ApiSecurityGroup

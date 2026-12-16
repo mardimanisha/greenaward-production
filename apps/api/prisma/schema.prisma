@@ -1,0 +1,949 @@
+// Green Award database, first version. See docs/backend-setup.md section 4.
+// Change this file, then run `npm run db:migrate:new --workspace @gaf/api -- <name>` to write a migration.
+// Every business record carries `scheme` (sea or inland) so the API can keep the two teams apart.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+  // All API tables live in the "gaf" schema, so they can share a database (Supabase now, AWS later)
+  // with other tables, and are not exposed by Supabase's automatic table API.
+  schemas  = ["gaf"]
+}
+
+enum Scheme {
+  sea
+  inland
+
+  @@schema("gaf")
+}
+
+/// Office audit (company) or ship / vessel survey. Inland only uses ship.
+enum Scope {
+  office
+  ship
+
+  @@schema("gaf")
+}
+
+/// basic = statutory yes/no, ranking = points, visual = inspection guidance (not scored).
+enum RequirementType {
+  basic
+  ranking
+  visual
+
+  @@schema("gaf")
+}
+
+/// A company's standing in the register.
+enum CompanyState {
+  active
+  inactive
+  withdrawn
+
+  @@schema("gaf")
+}
+
+enum StaffStatus {
+  Requested
+  Invited
+  Active
+  Declined
+  Deactivated
+
+  @@schema("gaf")
+}
+
+enum ChecklistStatus {
+  Draft
+  Published
+  Retired
+
+  @@schema("gaf")
+}
+
+enum AuditStatus {
+  Planned
+  InProgress @map("In progress")
+  Submitted
+  Approved
+
+  @@schema("gaf")
+}
+
+enum AnswerValue {
+  yes
+  no
+  na
+  ok
+  nok
+  pts
+
+  @@schema("gaf")
+}
+
+enum Severity {
+  Critical
+  Major
+  Minor
+  Observation
+
+  @@schema("gaf")
+}
+
+enum FindingStatus {
+  Open
+  /// The client has sent their corrective action; staff have not closed it yet.
+  Responded
+  Closed
+
+  @@schema("gaf")
+}
+
+/// Whether a client contact can sign in to the Client Portal.
+enum PortalAccess {
+  None
+  /// Registered on the portal under a company that was already registered; Green Award checks it before giving access.
+  Requested
+  Invited
+  Active
+  Deactivated
+
+  @@schema("gaf")
+}
+
+enum ApplicationStatus {
+  Submitted
+  InProgress   @map("In progress")
+  /// Waiting for the client, for example for a missing document.
+  ActionNeeded @map("Action needed")
+  Certified
+  Withdrawn
+  Declined
+
+  @@schema("gaf")
+}
+
+/// The client's answer to a proposed audit date.
+enum AuditConfirmation {
+  Proposed
+  Confirmed
+  ChangeRequested @map("Change requested")
+
+  @@schema("gaf")
+}
+
+enum InvoiceStatus {
+  Open
+  Paid
+  Cancelled
+
+  @@schema("gaf")
+}
+
+enum Co2Status {
+  Submitted
+  Verified
+
+  @@schema("gaf")
+}
+
+enum EmissionLevel {
+  Unknown
+  CCR1     @map("CCR 1")
+  CCR2     @map("CCR 2")
+  EUStageV @map("EU Stage V")
+  Zero
+
+  @@schema("gaf")
+}
+
+// ---------- people ----------
+
+/// Green Award staff: the one list of who may use the console and the API. `userId` is the Supabase sign-in user id.
+model Staff {
+  id          String      @id @default(uuid()) @db.Uuid
+  userId      String?     @unique @map("user_id") @db.Uuid
+  name        String
+  email       String      @unique
+  /// Role ids, as in apps/web/src/lib/staff.ts (admin, cert-manager, surveyor, ...).
+  roles       String[]
+  schemes     Scheme[]
+  status      StaffStatus @default(Requested)
+  /// When the invitation was sent or the access was requested. Invitations last 7 days.
+  invitedAt   DateTime    @default(now()) @map("invited_at") @db.Timestamptz
+  /// One-time token in the invitation link; cleared when the invitation is accepted.
+  inviteToken String?     @unique @map("invite_token") @db.Uuid
+  /// Name of the administrator who approved or declined the request.
+  decidedBy   String?     @map("decided_by")
+  decidedAt   DateTime?   @map("decided_at") @db.Timestamptz
+  lastSignIn  DateTime?   @map("last_sign_in") @db.Timestamptz
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("staff")
+  @@schema("gaf")
+}
+
+// ---------- register ----------
+
+/// Ship owner or manager (sea), or vessel operator (inland). A client organisation is one company per workspace.
+model Company {
+  id             String          @id @default(uuid()) @db.Uuid
+  scheme         Scheme
+  name           String
+  country        String?
+  /// Street address, one text with line breaks.
+  address        String?
+  postalAddress  String?         @map("postal_address")
+  invoiceAddress String?         @map("invoice_address")
+  invoiceEmail   String?         @map("invoice_email")
+  vat            String?
+  /// Chamber of Commerce or other company registration number.
+  registration   String?
+  /// Sea: the IMO company number of the DOC holder.
+  imoNumber      String?         @map("imo_number")
+  website        String?
+  phone          String?
+  email          String?
+  state          CompanyState    @default(active)
+  /// Id in the register Green Award exported, for records that came from it. Makes the import safe to repeat.
+  externalRef    String?         @map("external_ref")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+  vessels        Vessel[]
+  contacts       ClientContact[]
+  applications   Application[]
+  certificates   Certificate[]
+  invoices       Invoice[]
+  co2Reports     Co2Report[]
+  documents      Document[]
+  wasteChecks    ShipWasteVerification[]
+
+  /// Names are unique among companies added here (partial index in the migration). Imported ones may repeat:
+  /// the source register has several offices under one name.
+  @@unique([scheme, externalRef])
+  @@index([scheme, name])
+  @@map("companies")
+  @@schema("gaf")
+}
+
+model ShipType {
+  id          String       @id @default(uuid()) @db.Uuid
+  scheme      Scheme
+  /// Short id used in the question bank, e.g. "oil" or "push".
+  code        String
+  name        String
+  note        String?
+  vessels     Vessel[]
+  assignments Assignment[]
+
+  @@unique([scheme, code])
+  @@map("ship_types")
+  @@schema("gaf")
+}
+
+model AuditType {
+  id          String       @id @default(uuid()) @db.Uuid
+  scheme      Scheme
+  code        String
+  name        String
+  scope       Scope
+  location    String?
+  timing      String?
+  assignments Assignment[]
+  audits      Audit[]
+
+  @@unique([scheme, code])
+  @@map("audit_types")
+  @@schema("gaf")
+}
+
+/// A ship, inland vessel or terminal.
+model Vessel {
+  id           String        @id @default(uuid()) @db.Uuid
+  scheme       Scheme
+  name         String
+  shipTypeId   String        @map("ship_type_id") @db.Uuid
+  /// IMO number (sea) or ENI number (inland); terminals use their own reference.
+  ref          String
+  companyId    String        @map("company_id") @db.Uuid
+  flag         String?
+  /// Year of delivery.
+  built        Int?
+  /// Inland: home port.
+  homePort     String?       @map("home_port")
+  /// Facts from the application form that differ per workspace: tonnage, class society, CEMT class, passengers, ...
+  details      Json?
+  /// Registered owner, when it is not the company that manages the ship.
+  owner        String?
+  /// False once the ship has left the programme.
+  active       Boolean       @default(true)
+  externalRef  String?       @map("external_ref")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  shipType     ShipType      @relation(fields: [shipTypeId], references: [id])
+  company      Company       @relation(fields: [companyId], references: [id])
+  audits       Audit[]
+  applications Application[]
+  certificates Certificate[]
+  invoices     Invoice[]
+  co2Reports   Co2Report[]
+  contacts     VesselContact[]
+  clientAccess ClientContactVessel[]
+  wasteChecks  ShipWasteVerification[]
+
+  @@unique([scheme, ref])
+  @@unique([scheme, externalRef])
+  @@index([companyId])
+  @@map("vessels")
+  @@schema("gaf")
+}
+
+// ---------- question bank ----------
+
+/// GAF norm sections, e.g. "1000" (sea). Inland has none.
+model Section {
+  id       String          @id @default(uuid()) @db.Uuid
+  scheme   Scheme
+  scope    Scope
+  type     RequirementType
+  code     String
+  name     String
+  elements Element[]
+
+  @@unique([scheme, scope, type, code])
+  @@map("sections")
+  @@schema("gaf")
+}
+
+/// GAF norm elements (groups of questions), e.g. "1200" or "B10".
+model Element {
+  id        String           @id @default(uuid()) @db.Uuid
+  scheme    Scheme
+  scope     Scope
+  type      RequirementType
+  code      String
+  name      String
+  sectionId String?          @map("section_id") @db.Uuid
+  /// Crew roles or office departments to interview.
+  roles     String[]
+  maxPoints Int?             @map("max_points")
+  minPoints Int?             @map("min_points")
+  section   Section?         @relation(fields: [sectionId], references: [id])
+  questions Question[]
+  limits    ChecklistLimit[]
+
+  @@unique([scheme, scope, type, code])
+  @@map("elements")
+  @@schema("gaf")
+}
+
+model Question {
+  id           String          @id @default(uuid()) @db.Uuid
+  scheme       Scheme
+  /// Stable id from the GAF import or the question bank, e.g. "OB-101.1".
+  key          String
+  /// Norm item code as printed by GAF, e.g. "1200.1" or "B10 a".
+  code         String
+  scope        Scope
+  type         RequirementType
+  elementId    String          @map("element_id") @db.Uuid
+  text         String
+  points       Int?
+  /// Alternative to another item in the same element.
+  alt          Boolean         @default(false)
+  guidance     String?
+  prompt       String?
+  /// Ship type codes this applies to; ignored when `allShipTypes` is true.
+  shipTypes    String[]        @map("ship_types")
+  allShipTypes Boolean         @default(false) @map("all_ship_types")
+  /// Added in the question bank rather than imported from GAF.
+  added        Boolean         @default(false)
+  active       Boolean         @default(true)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+  element      Element         @relation(fields: [elementId], references: [id])
+  items        ChecklistItem[]
+
+  @@unique([scheme, key])
+  @@index([elementId])
+  @@map("questions")
+  @@schema("gaf")
+}
+
+// ---------- checklists ----------
+
+/// One version of a checklist. Never changed after publishing (enforced by a database trigger).
+model Checklist {
+  id          String           @id @default(uuid()) @db.Uuid
+  scheme      Scheme
+  /// Family id shared by all versions, e.g. "CLS01".
+  key         String
+  name        String
+  version     String
+  status      ChecklistStatus  @default(Draft)
+  /// Inland: includes the List A engine table.
+  engines     Boolean          @default(false)
+  source      String?
+  publishedAt DateTime?        @map("published_at") @db.Timestamptz
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  items       ChecklistItem[]
+  limits      ChecklistLimit[]
+  assignments Assignment[]
+  audits      Audit[]
+
+  @@unique([scheme, key, version])
+  @@map("checklists")
+  @@schema("gaf")
+}
+
+/// A question in a checklist version, with a copy of its text and points so later bank edits do not change old audits.
+model ChecklistItem {
+  checklistId  String          @map("checklist_id") @db.Uuid
+  questionId   String          @map("question_id") @db.Uuid
+  position     Int
+  code         String
+  scope        Scope
+  type         RequirementType
+  sectionCode  String?         @map("section_code")
+  elementCode  String          @map("element_code")
+  text         String
+  points       Int?
+  alt          Boolean         @default(false)
+  shipTypes    String[]        @map("ship_types")
+  allShipTypes Boolean         @default(false) @map("all_ship_types")
+  checklist    Checklist       @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  question     Question        @relation(fields: [questionId], references: [id])
+  answers      Answer[]
+
+  @@id([checklistId, questionId])
+  @@unique([checklistId, position])
+  @@map("checklist_items")
+  @@schema("gaf")
+}
+
+/// Max and min points per element for one checklist version.
+model ChecklistLimit {
+  checklistId String    @map("checklist_id") @db.Uuid
+  elementId   String    @map("element_id") @db.Uuid
+  maxPoints   Int       @map("max_points")
+  minPoints   Int       @map("min_points")
+  checklist   Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  element     Element   @relation(fields: [elementId], references: [id])
+
+  @@id([checklistId, elementId])
+  @@map("checklist_limits")
+  @@schema("gaf")
+}
+
+/// Matrix cell: which checklist a ship type gets for an audit type. Empty cell blocks planning.
+model Assignment {
+  scheme      Scheme
+  shipTypeId  String     @map("ship_type_id") @db.Uuid
+  auditTypeId String     @map("audit_type_id") @db.Uuid
+  checklistId String?    @map("checklist_id") @db.Uuid
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  shipType    ShipType   @relation(fields: [shipTypeId], references: [id])
+  auditType   AuditType  @relation(fields: [auditTypeId], references: [id])
+  checklist   Checklist? @relation(fields: [checklistId], references: [id])
+
+  @@id([shipTypeId, auditTypeId])
+  @@map("assignments")
+  @@schema("gaf")
+}
+
+// ---------- audits ----------
+
+model Audit {
+  id            String            @id @default(uuid()) @db.Uuid
+  scheme        Scheme
+  ref           String            @unique
+  vesselId      String            @map("vessel_id") @db.Uuid
+  auditTypeId   String            @map("audit_type_id") @db.Uuid
+  /// Checklist version pinned when the audit was planned.
+  checklistId   String            @map("checklist_id") @db.Uuid
+  /// Sign-in user id of the surveyor, inspector or office auditor.
+  auditorUserId String?           @map("auditor_user_id") @db.Uuid
+  plannedDate   DateTime          @map("planned_date") @db.Date
+  status        AuditStatus       @default(Planned)
+  /// Official score, calculated by the API on submit.
+  score         Int?
+  submittedAt   DateTime?         @map("submitted_at") @db.Timestamptz
+  approvedAt    DateTime?         @map("approved_at") @db.Timestamptz
+  approvedBy    String?           @map("approved_by") @db.Uuid
+  version       Int               @default(1)
+  /// The application this audit belongs to, if it was planned from one.
+  applicationId String?           @map("application_id") @db.Uuid
+  /// Where it takes place: port and berth, or office address. Shown to the client.
+  place         String?
+  days          Int               @default(1)
+  /// The client's answer to the planned date.
+  confirmation  AuditConfirmation @default(Proposed)
+  confirmedAt   DateTime?         @map("confirmed_at") @db.Timestamptz
+  /// With ChangeRequested: the date the client asked for, and why.
+  requestedDate DateTime?         @map("requested_date") @db.Date
+  requestNote   String?           @map("request_note")
+  /// Staff notes on the audit. Never shown to the client.
+  notes         String?
+  /// When each document was sent or handed over.
+  agendaOn      DateTime?         @map("agenda_on") @db.Date
+  noteOn        DateTime?         @map("note_on") @db.Date
+  reportOn      DateTime?         @map("report_on") @db.Date
+  letterOn      DateTime?         @map("letter_on") @db.Date
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  vessel        Vessel            @relation(fields: [vesselId], references: [id])
+  auditType     AuditType         @relation(fields: [auditTypeId], references: [id])
+  checklist     Checklist         @relation(fields: [checklistId], references: [id])
+  application   Application?      @relation(fields: [applicationId], references: [id])
+  answers       Answer[]
+  engines       Engine[]
+  findings      Finding[]
+  certificates  Certificate[]
+  invoices      Invoice[]
+
+  @@index([scheme, status])
+  @@index([auditorUserId])
+  @@index([applicationId])
+  @@map("audits")
+  @@schema("gaf")
+}
+
+/// One answer per audit and checklist question. `version` rejects stale saves.
+model Answer {
+  auditId     String        @map("audit_id") @db.Uuid
+  checklistId String        @map("checklist_id") @db.Uuid
+  questionId  String        @map("question_id") @db.Uuid
+  value       AnswerValue?
+  /// Inland List B points, when value is pts.
+  pts         Int?
+  remark      String?
+  photos      Int           @default(0)
+  version     Int           @default(1)
+  updatedBy   String?       @map("updated_by") @db.Uuid
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  audit       Audit         @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  item        ChecklistItem @relation(fields: [checklistId, questionId], references: [checklistId, questionId])
+
+  @@id([auditId, questionId])
+  @@map("answers")
+  @@schema("gaf")
+}
+
+/// Inland List A engine table.
+model Engine {
+  id             String        @id @default(uuid()) @db.Uuid
+  auditId        String        @map("audit_id") @db.Uuid
+  position       Int
+  name           String
+  application    String
+  fuel           String
+  afterTreatment String        @map("after_treatment")
+  nox            EmissionLevel
+  pm             EmissionLevel
+  kw             Decimal?      @db.Decimal(10, 2)
+  hours          Decimal?      @db.Decimal(10, 2)
+  audit          Audit         @relation(fields: [auditId], references: [id], onDelete: Cascade)
+
+  @@unique([auditId, position])
+  @@map("engines")
+  @@schema("gaf")
+}
+
+model Finding {
+  id          String        @id @default(uuid()) @db.Uuid
+  scheme      Scheme
+  auditId     String        @map("audit_id") @db.Uuid
+  /// Question the finding was raised on, if any.
+  questionId  String?       @map("question_id") @db.Uuid
+  severity    Severity
+  text        String
+  dueDate     DateTime?     @map("due_date") @db.Date
+  status      FindingStatus @default(Open)
+  raisedBy    String?       @map("raised_by") @db.Uuid
+  /// The client's corrective action.
+  response    String?
+  respondedAt DateTime?     @map("responded_at") @db.Timestamptz
+  /// Sign-in user id of the client contact who responded.
+  respondedBy String?       @map("responded_by") @db.Uuid
+  /// Why staff closed it, shown to the client.
+  closedNote  String?       @map("closed_note")
+  closedAt    DateTime?     @map("closed_at") @db.Timestamptz
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  audit       Audit         @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  documents   Document[]
+
+  @@index([scheme, status])
+  @@map("findings")
+  @@schema("gaf")
+}
+
+// ---------- clients ----------
+
+/**
+ * A person at a client company: the contacts on the application form and in the portal's Organisation page.
+ * Those with `access` Active can sign in to the Client Portal; `userId` is their Supabase sign-in user id.
+ * One person can be a contact in both workspaces (one company in each), with the same sign-in.
+ */
+model ClientContact {
+  id         String       @id @default(uuid()) @db.Uuid
+  scheme     Scheme
+  companyId  String       @map("company_id") @db.Uuid
+  userId     String?      @map("user_id") @db.Uuid
+  name       String
+  /// Job title or role, like "Fleet manager" or "Accounts payable".
+  role       String?
+  /// Empty when the register only has a phone number. Such a person gets no email and cannot use the portal.
+  email      String?
+  phone      String?
+  /// The company's main contact for Green Award. One per company.
+  main       Boolean      @default(false)
+  access     PortalAccess @default(None)
+  invitedAt  DateTime?    @map("invited_at") @db.Timestamptz
+  lastSignIn DateTime?    @map("last_sign_in") @db.Timestamptz
+  /// Sees and hears about every vessel of the company. When false, only the vessels listed in client_contact_vessels.
+  allVessels Boolean      @default(true) @map("all_vessels")
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  company    Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vessels    ClientContactVessel[]
+
+  @@unique([companyId, email])
+  /// A sign-in belongs to at most one company per workspace.
+  @@unique([scheme, userId])
+  @@index([userId])
+  @@map("client_contacts")
+  @@schema("gaf")
+}
+
+/// The vessels a company contact covers, when it does not cover all of them (e.g. a superintendent for two ships).
+model ClientContactVessel {
+  contactId String        @map("contact_id") @db.Uuid
+  vesselId  String        @map("vessel_id") @db.Uuid
+  contact   ClientContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  vessel    Vessel        @relation(fields: [vesselId], references: [id], onDelete: Cascade)
+
+  @@id([contactId, vesselId])
+  @@index([vesselId])
+  @@map("client_contact_vessels")
+  @@schema("gaf")
+}
+
+/// An application for certification of a ship, vessel or terminal (and, at sea, the office audit that may go with it).
+model Application {
+  id           String            @id @default(uuid()) @db.Uuid
+  scheme       Scheme
+  /// Reference shown to the client, e.g. "APP-S-1044".
+  ref          String            @unique
+  companyId    String            @map("company_id") @db.Uuid
+  vesselId     String            @map("vessel_id") @db.Uuid
+  /// Inland programme: cargo, cruise or terminal. Sea: ship, or ship-waste (Ship Waste module).
+  programme    String
+  status       ApplicationStatus @default(Submitted)
+  /// Index into the workspace's certification steps of the step now under way.
+  stage        Int               @default(0)
+  /// Sea only: office steps are skipped while the company's office certificate is valid.
+  officeNeeded Boolean           @default(false) @map("office_needed")
+  /// The answers as entered, keyed by field id, for checking and for staff to use.
+  answers      Json
+  /// The same answers as the client saw them: [{ title, rows: [[label, value]] }].
+  form         Json
+  /// Name of the contact person given on the form.
+  contactName  String?           @map("contact_name")
+  /// Sign-in user id of the client contact who sent it.
+  submittedBy  String?           @map("submitted_by") @db.Uuid
+  submittedAt  DateTime          @default(now()) @map("submitted_at") @db.Timestamptz
+  /// Message from staff to the client, for example what is missing.
+  note         String?
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  company      Company           @relation(fields: [companyId], references: [id])
+  vessel       Vessel            @relation(fields: [vesselId], references: [id])
+  steps        ApplicationStep[]
+  audits       Audit[]
+  certificates Certificate[]
+  invoices     Invoice[]
+  documents    Document[]
+
+  @@index([scheme, status])
+  @@index([companyId])
+  @@index([vesselId])
+  @@map("applications")
+  @@schema("gaf")
+}
+
+/// When each certification step of an application was completed.
+model ApplicationStep {
+  applicationId String      @map("application_id") @db.Uuid
+  step          Int
+  doneOn        DateTime    @map("done_on") @db.Date
+  note          String?
+  /// Sign-in user id of who marked it done.
+  doneBy        String?     @map("done_by") @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@id([applicationId, step])
+  @@map("application_steps")
+  @@schema("gaf")
+}
+
+/// Green Award certificate: office (no vessel) or ship, vessel or terminal.
+model Certificate {
+  id            String       @id @default(uuid()) @db.Uuid
+  scheme        Scheme
+  /// Certificate number, e.g. "GA-S-2024-0412".
+  number        String
+  scope         Scope
+  companyId     String       @map("company_id") @db.Uuid
+  /// Empty for an office certificate.
+  vesselId      String?      @map("vessel_id") @db.Uuid
+  applicationId String?      @map("application_id") @db.Uuid
+  /// The audit it was issued on.
+  auditId       String?      @map("audit_id") @db.Uuid
+  issuedOn      DateTime     @map("issued_on") @db.Date
+  expiresOn     DateTime     @map("expires_on") @db.Date
+  /// Sea ships: the next annual survey is due by this date.
+  nextSurveyOn  DateTime?    @map("next_survey_on") @db.Date
+  withdrawnAt   DateTime?    @map("withdrawn_at") @db.Timestamptz
+  withdrawnNote String?      @map("withdrawn_note")
+  /// Inland: Silver, Gold or Platinum. Sea and office: "Green Award" / "Office certificate".
+  level         String?
+  /// Sea: GHG label decided at the end of the survey process.
+  ghgLabel      String?      @map("ghg_label")
+  /// Sea: the ship may do one intermediate survey instead of two annual ones.
+  intermediate  Boolean      @default(false)
+  /// Goes up by one with every extension or date change; superseded versions stay in the events.
+  version       Int          @default(1)
+  /// Valid until this date instead of expiresOn, after an extension.
+  extendedTo    DateTime?    @map("extended_to") @db.Date
+  /// When this version was checked by a certification manager, and when it was sent to the incentive provider.
+  reviewedOn    DateTime?    @map("reviewed_on") @db.Date
+  sentOn        DateTime?    @map("sent_on") @db.Date
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  company       Company      @relation(fields: [companyId], references: [id])
+  vessel        Vessel?      @relation(fields: [vesselId], references: [id])
+  application   Application? @relation(fields: [applicationId], references: [id])
+  audit         Audit?       @relation(fields: [auditId], references: [id])
+  events        CertificateEvent[]
+
+  /// The two teams number their certificates separately.
+  @@unique([scheme, number])
+  @@index([companyId])
+  @@index([vesselId])
+  @@index([scheme, expiresOn])
+  @@map("certificates")
+  @@schema("gaf")
+}
+
+/// Issued, extended, date changed or revoked: what the monthly amendment list is made of.
+model CertificateEvent {
+  id            String      @id @default(uuid()) @db.Uuid
+  certificateId String      @map("certificate_id") @db.Uuid
+  /// Issued, Extension, Date change or Revoked.
+  kind          String
+  happenedOn    DateTime    @map("happened_on") @db.Date
+  fromOn        DateTime?   @map("from_on") @db.Date
+  toOn          DateTime?   @map("to_on") @db.Date
+  note          String?
+  userId        String?     @map("user_id") @db.Uuid
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  certificate   Certificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+
+  @@index([certificateId])
+  @@index([happenedOn])
+  @@map("certificate_events")
+  @@schema("gaf")
+}
+
+/// The day Business Support sent a month's amendment list to the incentive providers.
+model AmendmentDispatch {
+  scheme Scheme
+  /// YYYY-MM
+  month  String
+  sentOn DateTime @map("sent_on") @db.Date
+  userId String?  @map("user_id") @db.Uuid
+
+  @@id([scheme, month])
+  @@map("amendment_dispatches")
+  @@schema("gaf")
+}
+
+model Invoice {
+  id            String        @id @default(uuid()) @db.Uuid
+  scheme        Scheme
+  /// Invoice number, e.g. "GA-2026-0811".
+  number        String        @unique
+  companyId     String        @map("company_id") @db.Uuid
+  vesselId      String?       @map("vessel_id") @db.Uuid
+  applicationId String?       @map("application_id") @db.Uuid
+  issuedOn      DateTime      @map("issued_on") @db.Date
+  dueOn         DateTime      @map("due_on") @db.Date
+  /// The audit it is the fee for (or the application, for the application fee).
+  auditId       String?       @map("audit_id") @db.Uuid
+  description   String
+  /// What the client pays: net plus VAT.
+  amount        Decimal       @db.Decimal(12, 2)
+  net           Decimal       @default(0) @db.Decimal(12, 2)
+  vat           Decimal       @default(0) @db.Decimal(12, 2)
+  currency      String        @default("EUR")
+  status        InvoiceStatus @default(Open)
+  /// Open invoices: the day it went to finance in a batch.
+  exportedOn    DateTime?     @map("exported_on") @db.Date
+  paidOn        DateTime?     @map("paid_on") @db.Date
+  /// When the last payment reminder was sent.
+  remindedAt    DateTime?     @map("reminded_at") @db.Timestamptz
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  company       Company       @relation(fields: [companyId], references: [id])
+  vessel        Vessel?       @relation(fields: [vesselId], references: [id])
+  application   Application?  @relation(fields: [applicationId], references: [id])
+  audit         Audit?        @relation(fields: [auditId], references: [id])
+
+  @@index([companyId])
+  @@index([scheme, status])
+  @@index([auditId])
+  @@map("invoices")
+  @@schema("gaf")
+}
+
+/// Fuel and CO2 figures a client reports for one vessel and period.
+model Co2Report {
+  id          String    @id @default(uuid()) @db.Uuid
+  scheme      Scheme
+  companyId   String    @map("company_id") @db.Uuid
+  vesselId    String    @map("vessel_id") @db.Uuid
+  /// Reporting period, e.g. "2025" or "2026-H1".
+  period      String
+  fuel        String
+  fuelTonnes  Decimal   @map("fuel_tonnes") @db.Decimal(12, 3)
+  /// Nautical miles (sea) or kilometres (inland).
+  distance    Decimal   @db.Decimal(12, 1)
+  co2Tonnes   Decimal   @map("co2_tonnes") @db.Decimal(12, 3)
+  status      Co2Status @default(Submitted)
+  /// Label or rating given after verification.
+  label       String?
+  submittedBy String?   @map("submitted_by") @db.Uuid
+  verifiedAt  DateTime? @map("verified_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  company     Company   @relation(fields: [companyId], references: [id])
+  vessel      Vessel    @relation(fields: [vesselId], references: [id])
+
+  @@unique([vesselId, period])
+  @@index([companyId])
+  @@map("co2_reports")
+  @@schema("gaf")
+}
+
+/**
+ * A file a client sent: with an application or a finding response.
+ * `storageKey` is where the file is kept (Supabase Storage now, S3 later); empty until uploads are stored.
+ */
+model Document {
+  id            String       @id @default(uuid()) @db.Uuid
+  scheme        Scheme
+  companyId     String       @map("company_id") @db.Uuid
+  applicationId String?      @map("application_id") @db.Uuid
+  findingId     String?      @map("finding_id") @db.Uuid
+  name          String
+  contentType   String?      @map("content_type")
+  size          Int?
+  storageKey    String?      @unique @map("storage_key")
+  uploadedBy    String?      @map("uploaded_by") @db.Uuid
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  company       Company      @relation(fields: [companyId], references: [id])
+  application   Application? @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  finding       Finding?     @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId])
+  @@index([findingId])
+  @@map("documents")
+  @@schema("gaf")
+}
+
+// ---------- audit log ----------
+
+/// Who changed what, and when. Rows can only be added (enforced by a database trigger).
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  at          DateTime @default(now()) @db.Timestamptz
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String
+  entity      String
+  entityId    String?  @map("entity_id")
+  scheme      Scheme?
+  before      Json?
+  after       Json?
+
+  @@index([entity, entityId])
+  @@map("audit_log")
+  @@schema("gaf")
+}
+
+/// A person to contact about one ship or vessel (master, technical superintendent, ...). Separate from ClientContact:
+/// no portal sign-in, only who to reach. A ship without one falls back to its company's main contact.
+model VesselContact {
+  id        String   @id @default(uuid()) @db.Uuid
+  scheme    Scheme
+  vesselId  String   @map("vessel_id") @db.Uuid
+  name      String
+  /// Job title or role, like "Master" or "Technical superintendent".
+  role      String?
+  email     String
+  phone     String?
+  /// The ship's first contact. At most one per ship.
+  main      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  vessel    Vessel   @relation(fields: [vesselId], references: [id], onDelete: Cascade)
+
+  @@unique([vesselId, email])
+  @@map("vessel_contacts")
+  @@schema("gaf")
+}
+
+// ---------- ship waste (sea) ----------
+
+/// The criteria of Regulation (EU) 2022/91 a ship is checked against.
+model ShipWasteCriterion {
+  number    Int     @id
+  code      String  @unique
+  text      String
+  /// MARPOL annex.
+  annex     String
+  mandatory Boolean @default(false)
+
+  @@map("ship_waste_criteria")
+  @@schema("gaf")
+}
+
+/// One ship's verification against the ship waste criteria. Company and ship are linked when they are in the register.
+model ShipWasteVerification {
+  id          String   @id @default(uuid()) @db.Uuid
+  imo         String
+  name        String?
+  shipType    String?  @map("ship_type")
+  companyName String?  @map("company_name")
+  companyId   String?  @map("company_id") @db.Uuid
+  vesselId    String?  @map("vessel_id") @db.Uuid
+  issuedOn    DateTime @map("issued_on") @db.Date
+  validUntil  DateTime @map("valid_until") @db.Date
+  /// Numbers of the criteria the ship meets.
+  met         Int[]
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  company     Company? @relation(fields: [companyId], references: [id])
+  vessel      Vessel?  @relation(fields: [vesselId], references: [id])
+
+  @@unique([imo, issuedOn])
+  @@index([companyId])
+  @@index([vesselId])
+  @@map("ship_waste_verifications")
+  @@schema("gaf")
+}

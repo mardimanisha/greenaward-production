@@ -1,0 +1,176 @@
+'use client';
+
+import { useState } from 'react';
+import type { SchemeKey } from '@gaf/checklist-schema';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { Icon } from '@/components/Icon';
+import { PageHead } from '@/components/PageHead';
+import { useWorkspace } from '@/lib/platform';
+import { staffTwoStep } from '@gaf/auth';
+import { fmtDate, TODAY } from '@/lib/format';
+import { SCHEMES } from '@/lib/schemes';
+import { inviteToken, resetTwoFactor, roleName, useStaff, type StaffStatus, type StaffUser } from '@/lib/staff';
+import { UserForm } from './UserForm';
+
+const TONE: Record<StaffStatus, string> = { Active: 'good', Invited: 'warn', Requested: 'warn', Declined: 'bad', Deactivated: 'neutral' };
+
+/** Administrators approve sign-up requests, invite staff, set their roles per workspace, reset two-factor sign-in and deactivate accounts. */
+export function UsersPage({ scheme }: { scheme: SchemeKey }) {
+  const { S, user, toast } = useWorkspace(scheme);
+  const { users, save, error } = useStaff();
+  /** Something that takes access away, waiting for a yes. */
+  const [asking, setAsking] = useState<{ kind: 'deactivate' | 'decline' | 'delete' | 'reset'; u: StaffUser } | null>(null);
+  /** Shows the message only once the change is saved. When it is refused, the banner at the top says why. */
+  const commit = async (change: (list: StaffUser[]) => StaffUser[], message: string) => {
+    const ok = await save(change);
+    if (ok) toast(message); else toast('The change was not saved. The reason is at the top of this page.', 'error');
+    return ok;
+  };
+  const [scope, setScope] = useState<'here' | 'all'>('here');
+  const [editing, setEditing] = useState<StaffUser | 'new' | null>(null);
+  const inScope = users.filter((u) => scope === 'all' || u.schemes.includes(scheme));
+  const requests = inScope.filter((u) => u.status === 'Requested');
+  const shown = inScope.filter((u) => u.status !== 'Requested');
+  const isMe = (u: StaffUser) => u.name === user.name;
+
+  const inviteLink = (u: StaffUser) => `${window.location.origin}/invite/?token=${inviteToken(u)}`;
+  const copyLink = async (u: StaffUser) => {
+    try { await navigator.clipboard.writeText(inviteLink(u)); toast(`Copied the invitation link for ${u.name}.`); }
+    catch { toast(`Invitation link: ${inviteLink(u)}`); }
+  };
+  const setStatus = (u: StaffUser, status: StaffStatus, message: string) => commit((list) => list.map((x) => (x.id === u.id ? { ...x, status } : x)), message);
+
+  const remove = (u: StaffUser) => commit((list) => list.filter((x) => x.id !== u.id), `Deleted ${u.name}.`);
+
+  const onSave = async (u: StaffUser) => {
+    const before = users.find((x) => x.id === u.id);
+    const approved = !!before && (before.status === 'Requested' || before.status === 'Declined') && u.status === 'Active';
+    const next = approved ? { ...u, decidedBy: user.name, decidedAt: TODAY } : u;
+    setEditing(null);
+    const ok = await commit((list) => (before ? list.map((x) => (x.id === u.id ? next : x)) : [...list, next]), approved ? `Approved ${u.name}. They can now sign in to ${u.schemes.map((k) => SCHEMES[k].name).join(' and ')}.`
+      : before ? `Saved ${u.name}. New roles apply at their next sign-in.` : `Invitation created for ${u.email}. The link works for 7 days.`);
+    if (ok && !before) setLinkFor(u.email.toLowerCase());
+  };
+  // The newest invitation: its link is shown at the top (the token arrives from the API a moment after saving).
+  const [linkFor, setLinkFor] = useState<string | null>(null);
+  const fresh = linkFor ? users.find((u) => u.email.toLowerCase() === linkFor && u.status === 'Invited') : undefined;
+  const [resetting, setResetting] = useState<string | null>(null);
+  const resetAuthenticator = async (u: StaffUser) => {
+    setResetting(u.id);
+    try {
+      await resetTwoFactor(u);
+      toast(`Two-step sign-in reset. ${u.name} connects an authenticator app with a QR code at their next sign-in.`);
+    } catch (e) {
+      toast(`Two-step sign-in was not reset: ${e instanceof Error ? e.message : String(e)}`, 'error');
+    } finally {
+      setResetting(null);
+    }
+  };
+  const approve = (u: StaffUser) => onSave({ ...u, status: 'Active' });
+  const decline = (u: StaffUser) => {
+    setEditing(null);
+    return commit((list) => list.map((x) => (x.id === u.id ? { ...x, status: 'Declined', decidedBy: user.name, decidedAt: TODAY } : x)), `Declined the request from ${u.name}. They cannot sign in.`);
+  };
+  const ASK = {
+    deactivate: { title: 'Deactivate', confirm: 'Deactivate', text: (n: string) => `${n} can no longer sign in. Their name stays on past ${S.audits.toLowerCase()}, and you can reactivate them later.`, run: (u: StaffUser) => setStatus(u, 'Deactivated', `Deactivated ${u.name}. Their name stays on past ${S.audits.toLowerCase()}.`) },
+    decline: { title: 'Decline the request from', confirm: 'Decline', text: (n: string) => `${n} gets an email that the request was not approved, and cannot sign in. You can approve it later.`, run: decline },
+    delete: { title: 'Delete', confirm: 'Delete permanently', text: (n: string) => `The account of ${n} is deleted. This cannot be undone. Their name stays in the audit log.`, run: remove },
+    reset: { title: 'Reset two-step sign-in of', confirm: 'Reset', text: (n: string) => `The authenticator app ${n} uses now stops working. They connect one again at their next sign-in.`, run: (u: StaffUser) => resetAuthenticator(u) },
+  } as const;
+
+  return (
+    <>
+      <PageHead icon="users" title="Users and roles" sub="Green Award staff accounts. Staff join by invitation from an administrator; roles decide which pages and actions each person gets, per scheme."
+        admin={<button className="btn primary" onClick={() => setEditing('new')}><Icon n="plus" s={16} />Invite staff member</button>} />
+
+      {error ? <div className="status-banner bad" role="alert"><span className="sb-ico"><i>!</i></span><span className="sb-msg">{error}</span></div> : null}
+      {fresh ? (
+        <section className="card" aria-label="Invitation link" style={{ padding: 16, marginBottom: 16 }}>
+          <div className="small" style={{ marginBottom: 8 }}><b>Invitation for {fresh.name}</b> ({fresh.email}). We email this link; if the email does not arrive, copy it and send it yourself. It works for 7 days.</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input className="input" readOnly value={inviteLink(fresh)} onFocus={(e) => e.currentTarget.select()} aria-label="Invitation link" style={{ flex: 1, minWidth: 240 }} />
+            <button className="btn primary" onClick={() => copyLink(fresh)}>Copy link</button>
+            <button className="btn ghost" onClick={() => setLinkFor(null)}>Done</button>
+          </div>
+        </section>
+      ) : null}
+      <div className="toolbar">
+        <div className="seg" role="group" aria-label="Show">
+          <button className={scope === 'here' ? 'on' : ''} onClick={() => setScope('here')}>{S.name}</button>
+          <button className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>All staff</button>
+        </div>
+        <span className="small muted">{shown.length} {shown.length === 1 ? 'person' : 'people'}</span>
+      </div>
+
+      {requests.length ? (
+        <section className="card requests" aria-labelledby="req-title">
+          <div className="card-h">
+            <div><h2 id="req-title">Access requests <span className="pill warn">{requests.length}</span></h2><p className="small muted">Staff who signed up and are waiting for approval. They cannot sign in until you approve them.</p></div>
+          </div>
+          <ul className="req-list">
+            {requests.map((u) => (
+              <li key={u.id}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600 }}>{u.name}</div>
+                  <div className="small muted">{u.email} · requested {fmtDate(u.invitedAt)}</div>
+                  <div className="chips" style={{ marginTop: 6, alignItems: 'center' }}>
+                    <span className="small muted">Signed up as</span>
+                    {u.roles.map((r) => <span key={r} className="tag">{roleName(r)}</span>)}
+                    <span className="small muted">in</span>
+                    {u.schemes.map((k) => <span key={k} className="tag">{SCHEMES[k].name}</span>)}
+                  </div>
+                </div>
+                <div className="q-actions">
+                  <button className="btn sm primary" aria-label={`Approve ${u.name}`} onClick={() => approve(u)}>Approve</button>
+                  <button className="btn sm" aria-label={`Review the request from ${u.name}`} onClick={() => setEditing(u)}>Review</button>
+                  <button className="btn sm ghost" style={{ color: 'var(--bad)' }} aria-label={`Decline ${u.name}`} onClick={() => setAsking({ kind: 'decline', u })}>Decline</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <div className="tablewrap">
+        <table>
+          <thead><tr><th>Name</th><th>Roles</th><th>Schemes</th><th>Status</th><th>Last sign-in</th><th>Actions</th></tr></thead>
+          <tbody>
+            {shown.map((u) => (
+              <tr key={u.id}>
+                <td><div style={{ fontWeight: 600 }}>{u.name}{isMe(u) ? <span className="small muted"> (you)</span> : null}</div><div className="small muted">{u.email}</div></td>
+                <td><div className="chips">{u.roles.map((r) => <span key={r} className="tag">{roleName(r)}</span>)}</div></td>
+                <td className="small">{u.schemes.map((k) => SCHEMES[k].name).join(', ')}</td>
+                <td><span className={`pill status ${TONE[u.status]}`}>{u.status}</span>{u.status === 'Invited' ? <div className="small muted">since {fmtDate(u.invitedAt)}</div> : null}{u.status === 'Declined' && u.decidedBy ? <div className="small muted">by {u.decidedBy}</div> : null}</td>
+                <td className="small num">{u.lastSignIn ? fmtDate(u.lastSignIn) : '–'}</td>
+                <td>
+                  <div className="q-actions">
+                    {u.status === 'Active' || u.status === 'Invited' ? <button className="btn sm" aria-label={`Edit ${u.name}`} onClick={() => setEditing(u)}>Edit user</button> : null}
+                    {u.status === 'Invited' ? (
+                      <>
+                        <button className="btn sm ghost" aria-label={`Send the invitation to ${u.name} again`} onClick={() => void commit((l) => l.map((x) => (x.id === u.id ? { ...x, invitedAt: TODAY } : x)), `Sent the invitation to ${u.email} again.`)}>Resend</button>
+                        <button className="btn sm ghost" aria-label={`Copy the invitation link of ${u.name}`} onClick={() => copyLink(u)}>Copy link</button>
+                      </>
+                    ) : null}
+                    {staffTwoStep && u.status === 'Active' && !isMe(u) && !u.roles.includes('admin') ? <button className="btn sm ghost" disabled={resetting === u.id} aria-label={`Reset two-step sign-in of ${u.name}`} onClick={() => setAsking({ kind: 'reset', u })}>{resetting === u.id ? 'Resetting…' : 'Reset two-step sign-in'}</button> : null}
+                    {(u.status === 'Active' || u.status === 'Invited') && !isMe(u) ? <button className="btn sm ghost" style={{ color: 'var(--bad)' }} aria-label={`Deactivate ${u.name}`} onClick={() => setAsking({ kind: 'deactivate', u })}>Deactivate</button> : null}
+                    {u.status === 'Deactivated' ? <button className="btn sm" aria-label={`Reactivate ${u.name}`} onClick={() => void setStatus(u, 'Active', `Reactivated ${u.name}.`)}>Reactivate</button> : null}
+                    {u.status === 'Deactivated' || u.status === 'Declined' ? <button className="btn sm ghost" style={{ color: 'var(--bad)' }} aria-label={`Delete ${u.name}`} onClick={() => setAsking({ kind: 'delete', u })}>Delete</button> : null}
+                    {u.status === 'Declined' ? <button className="btn sm" aria-label={`Review the request from ${u.name} again`} onClick={() => setEditing(u)}>Review again</button> : null}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="hint">Deactivated accounts cannot sign in but are kept, so names stay on past audits and in the audit log. Every change here is recorded in the audit log.</p>
+
+      {asking ? (
+        <ConfirmDialog title={`${ASK[asking.kind].title} ${asking.u.name}?`} confirm={ASK[asking.kind].confirm} danger onClose={() => setAsking(null)} onConfirm={() => ASK[asking.kind].run(asking.u)}>
+          {ASK[asking.kind].text(asking.u.name)}
+        </ConfirmDialog>
+      ) : null}
+      {editing ? <UserForm initial={editing === 'new' ? null : editing} defaultScheme={scheme} existing={users} onClose={() => setEditing(null)} onSave={(u) => void onSave(u)} onDecline={(u) => setAsking({ kind: 'decline', u })} /> : null}
+    </>
+  );
+}

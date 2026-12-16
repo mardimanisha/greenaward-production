@@ -1,0 +1,44 @@
+/* Checklist admin: builder, matrix and drawer form */
+/* builder */
+.builder{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start}
+.bcat{border-bottom:1px solid var(--line-2)}
+.bcat:last-child{border-bottom:0}
+.bcat-h{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px;width:100%;border:0;background:transparent;text-align:left}
+.bcat-h:hover{background:var(--surface-2)}
+.bq{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:9px 16px 9px 20px;align-items:start;border-top:1px solid var(--line-2)}
+.bq.dim{opacity:.5}
+.bq input{margin-top:3px;width:16px;height:16px;accent-color:var(--brand)}
+.bq .meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.sticky{position:sticky;top:76px}
+.matrix td,.matrix th{border-right:1px solid var(--line-2)}
+.matrix td:last-child,.matrix th:last-child{border-right:0}
+.cell{width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:7px 9px;display:grid;gap:2px;font-size:12.5px;min-width:170px}
+.cell:hover{border-color:var(--brand)}
+.cell.gap{border-style:dashed;border-color:var(--warn);background:var(--warn-tint);color:var(--warn)}
+.cell .n{font-weight:600}
+.drawer-back{position:fixed;inset:0;background:rgba(5,15,25,.4);z-index:20;display:flex;justify-content:flex-end}
+.drawer{width:min(520px,100%);height:100%;background:var(--surface);overflow:auto;padding:22px;padding-right:max(22px,env(safe-area-inset-right,0px));display:grid;gap:14px;align-content:start}
+.toast{position:fixed;right:max(20px,env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:10px;max-width:420px;font-size:13.5px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+.hint{font-size:12.5px;color:var(--muted)}
+.confirmtag{display:inline-flex;gap:4px;align-items:center;font-size:11px;font-family:var(--f-mono);color:var(--warn);border:1px dashed var(--warn);border-radius:5px;padding:0 6px}
+
+/* Users and roles: access requests from staff who signed up */
+.requests{display:grid;border-color:var(--warn)}
+.requests h2{display:flex;align-items:center;gap:8px}
+.req-list{list-style:none;margin:0;padding:0;display:grid}
+.req-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--line-2)}
+.req-list li:last-child{border-bottom:0}
+
+/* Centred dialog (components/Modal.tsx) */
+.modal-back{position:fixed;inset:0;background:rgba(5,15,25,.45);z-index:30;display:grid;place-items:center;padding:16px}
+.modal{width:min(760px,100%);max-height:calc(100vh - 32px);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden}
+.modal-head{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line)}
+.modal-head h2{margin:0}
+.modal-body{padding:18px 20px 20px;overflow:auto;display:grid;gap:12px}
+/* an error message stays until it is closed */
+.toast.err{display:flex;gap:12px;align-items:flex-start;border-left:6px solid var(--bad)}
+.toast button{flex:none;background:transparent;border:1px solid currentColor;color:inherit;border-radius:7px;padding:2px 10px;font:inherit;cursor:pointer}
+/* A group heading that looks like a field label, and a row title that is a real button. */
+.field .flabel{font-size:12.5px;font-weight:600;color:var(--muted)}
+.row-toggle{border:0;background:transparent;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}

@@ -1,0 +1,150 @@
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestApp, newUserId, type TestApp } from './support/app';
+
+const MANAGER = newUserId();
+const SURVEYOR = newUserId();
+const OTHER = newUserId();
+const INLAND = newUserId();
+
+describe('audits', { timeout: 90_000 }, () => {
+  let a: TestApp;
+  const http = () => request(a.app.getHttpServer());
+  const as = async (u: string) => `Bearer ${await a.token(u)}`;
+  let vesselId: string;
+  let auditId: string;
+  let keys: string[] = [];
+
+  beforeAll(async () => {
+    a = await createTestApp();
+    await a.addStaff({ userId: MANAGER, name: 'Sofia Marino', roles: ['cert-manager'], schemes: ['sea', 'inland'] });
+    await a.addStaff({ userId: SURVEYOR, name: 'Rahul Menon', roles: ['surveyor'], schemes: ['sea'] });
+    await a.addStaff({ userId: OTHER, name: 'Grace Okafor', roles: ['surveyor'], schemes: ['sea'] });
+    await a.addStaff({ userId: INLAND, name: 'Lukas Becker', roles: ['surveyor'], schemes: ['inland'] });
+    // A sea ship whose ship type has a published checklist for the "ship" audit type.
+    const cell = await a.t.prisma.assignment.findFirstOrThrow({ where: { scheme: 'sea', checklistId: { not: null }, auditType: { scope: 'ship' } }, include: { shipType: true, auditType: true } });
+    const v = await a.t.prisma.vessel.findFirstOrThrow({ where: { scheme: 'sea', shipTypeId: cell.shipTypeId } });
+    vesselId = v.id;
+    (a as unknown as { auditType: string }).auditType = cell.auditType.code;
+  }, 120_000);
+  afterAll(() => a?.close());
+
+  const auditType = () => (a as unknown as { auditType: string }).auditType;
+
+  it('serves the question bank, checklists and matrix', async () => {
+    const bank = await http().get('/v1/sea/bank').set('Authorization', await as(SURVEYOR)).expect(200);
+    expect(bank.body.questions.length).toBeGreaterThan(50);
+    expect(bank.body.questions[0]).toHaveProperty('ship');
+    const lists = await http().get('/v1/sea/checklists').set('Authorization', await as(SURVEYOR)).expect(200);
+    expect(lists.body.some((c: { status: string }) => c.status === 'Published')).toBe(true);
+    await http().get('/v1/sea/matrix').set('Authorization', await as(MANAGER)).expect(200);
+    await http().get('/v1/inland/bank').set('Authorization', await as(SURVEYOR)).expect(403); // other workspace
+  });
+
+  it('lets a manager plan an audit and pins the checklist from the matrix', async () => {
+    // A surveyor plans only for themselves: naming somebody else is refused.
+    await http().post('/v1/sea/audits').set('Authorization', await as(SURVEYOR)).send({ vesselId, auditType: auditType(), plannedDate: '2027-01-20', auditorUserId: OTHER }).expect(403);
+    const res = await http().post('/v1/sea/audits').set('Authorization', await as(MANAGER)).send({ vesselId, auditType: auditType(), plannedDate: '2027-01-20', auditorUserId: SURVEYOR }).expect(201);
+    expect(res.body).toMatchObject({ status: 'Planned', date: '2027-01-20', auditorUserId: SURVEYOR, person: 'Rahul Menon' });
+    const people = await http().get('/v1/sea/auditors').set('Authorization', await as(MANAGER)).expect(200);
+    expect(people.body.map((p: { name: string }) => p.name)).toEqual(['Grace Okafor', 'Rahul Menon']);
+    expect(res.body.ref).toMatch(/^AUD-S-\d+$/);
+    auditId = res.body.id;
+    expect(await a.t.prisma.auditLog.count({ where: { action: 'audit.plan', entityId: auditId } })).toBe(1);
+  });
+
+  it('shows an audit only to its auditor and to people who see all audits', async () => {
+    await http().get(`/v1/audits/${auditId}`).set('Authorization', await as(OTHER)).expect(404);
+    await http().get(`/v1/audits/${auditId}`).set('Authorization', await as(INLAND)).expect(404);
+    const mine = await http().get('/v1/sea/audits').set('Authorization', await as(SURVEYOR)).expect(200);
+    expect(mine.body.map((x: { id: string }) => x.id)).toEqual([auditId]);
+    expect((await http().get('/v1/sea/audits').set('Authorization', await as(OTHER)).expect(200)).body).toEqual([]);
+    expect((await http().get('/v1/sea/audits').set('Authorization', await as(MANAGER)).expect(200)).body).toHaveLength(1);
+  });
+
+  it('keeps the documents and notes of an audit', async () => {
+    const put = async (u: string, body: object) => http().put(`/v1/audits/${auditId}/documents`).set('Authorization', await as(u)).send(body);
+    expect((await put(OTHER, { notes: 'x' })).status).toBe(404);
+    const r = await put(SURVEYOR, { done: 'agenda', notes: 'Ask for the waste log' });
+    expect(r.status).toBe(200);
+    expect(r.body.documents).toMatchObject({ agenda: new Date().toISOString().slice(0, 10), note: null, notes: 'Ask for the waste log' });
+    expect((await put(MANAGER, { done: 'report' })).status).toBe(403); // the person doing the audit marks it
+    expect((await put(SURVEYOR, { done: 'report' })).status).toBe(409); // only once approved
+    expect((await put(SURVEYOR, { done: 'letter' })).status).toBe(403);
+    expect((await put(SURVEYOR, {})).status).toBe(400);
+    const seen = await http().get(`/v1/audits/${auditId}`).set('Authorization', await as(MANAGER)).expect(200);
+    expect(seen.body.documents.notes).toBe('Ask for the waste log');
+  });
+
+  it('saves answers, refuses stale and unknown ones, and refuses early submit', async () => {
+    const cl = await a.t.prisma.checklistItem.findMany({ where: { checklist: { audits: { some: { id: auditId } } } }, include: { question: true }, orderBy: { position: 'asc' } });
+    keys = cl.map((i) => i.question.key);
+    const first = cl[0];
+    const ok = await http().put(`/v1/audits/${auditId}/answers`).set('Authorization', await as(SURVEYOR)).send({ answers: [{ question: first.question.key, value: first.type === 'visual' ? 'ok' : 'yes', remark: 'Checked' }] }).expect(200);
+    expect(ok.body.status).toBe('In progress');
+    expect(ok.body.answers[first.question.key]).toMatchObject({ remark: 'Checked', version: 1 });
+    await http().put(`/v1/audits/${auditId}/answers`).set('Authorization', await as(SURVEYOR)).send({ answers: [{ question: first.question.key, value: first.type === 'visual' ? 'nok' : 'no', version: 5 }] }).expect(409);
+    await http().put(`/v1/audits/${auditId}/answers`).set('Authorization', await as(SURVEYOR)).send({ answers: [{ question: 'NOPE-1', value: 'yes' }] }).expect(400);
+    await http().put(`/v1/audits/${auditId}/answers`).set('Authorization', await as(OTHER)).send({ answers: [] }).expect(404);
+    await http().post(`/v1/audits/${auditId}/submit`).set('Authorization', await as(SURVEYOR)).expect(409);
+  });
+
+  it('submits when every question is answered, scores it on the server, then approves', async () => {
+    const items = await a.t.prisma.checklistItem.findMany({ where: { checklist: { audits: { some: { id: auditId } } } }, include: { question: true } });
+    await http().put(`/v1/audits/${auditId}/answers`).set('Authorization', await as(SURVEYOR))
+      .send({ answers: items.map((i) => ({ question: i.question.key, value: i.type === 'visual' ? 'ok' : 'yes' })) }).expect(200);
+    const sub = await http().post(`/v1/audits/${auditId}/submit`).set('Authorization', await as(SURVEYOR)).expect(200);
+    expect(sub.body.status).toBe('Submitted');
+    expect(typeof sub.body.score).toBe('number');
+    await http().put(`/v1/audits/${auditId}/answers`).set('Authorization', await as(SURVEYOR)).send({ answers: [] }).expect(409);
+    await http().post(`/v1/audits/${auditId}/approve`).set('Authorization', await as(SURVEYOR)).expect(403);
+    const ok = await http().post(`/v1/audits/${auditId}/approve`).set('Authorization', await as(MANAGER)).expect(200);
+    expect(ok.body.status).toBe('Approved');
+    await http().post(`/v1/audits/${auditId}/approve`).set('Authorization', await as(MANAGER)).expect(409);
+  });
+
+  it('raises and closes findings', async () => {
+    await http().post(`/v1/audits/${auditId}/findings`).set('Authorization', await as(SURVEYOR)).send({ severity: 'Minor', text: 'Late' }).expect(409); // approved
+    const second = await http().post('/v1/sea/audits').set('Authorization', await as(MANAGER)).send({ vesselId, auditType: auditType(), plannedDate: '2027-02-01', auditorUserId: SURVEYOR }).expect(201);
+    const f = await http().post(`/v1/audits/${second.body.id}/findings`).set('Authorization', await as(SURVEYOR)).send({ severity: 'Major', text: 'Fire door held open', question: keys[0] }).expect(201);
+    expect(f.body).toMatchObject({ severity: 'Major', status: 'Open' });
+    expect((await http().get('/v1/sea/findings').set('Authorization', await as(SURVEYOR)).expect(200)).body).toHaveLength(1);
+    await http().post(`/v1/findings/${f.body.id}/close`).set('Authorization', await as(SURVEYOR)).send({ note: 'Fixed' }).expect(403);
+    const closed = await http().post(`/v1/findings/${f.body.id}/close`).set('Authorization', await as(MANAGER)).send({ note: 'Fixed and checked on board' }).expect(200);
+    expect(closed.body.status).toBe('Closed');
+  });
+
+  it('sets and withdraws the finding on a question, and shows it on the audit', async () => {
+    const third = await http().post('/v1/sea/audits').set('Authorization', await as(MANAGER)).send({ vesselId, auditType: auditType(), plannedDate: '2027-03-01', auditorUserId: SURVEYOR }).expect(201);
+    const url = `/v1/audits/${third.body.id}/findings/${encodeURIComponent(keys[0])}`;
+    await http().put(url).set('Authorization', await as(OTHER)).send({ severity: 'Major' }).expect(404);
+    const raised = await http().put(url).set('Authorization', await as(SURVEYOR)).send({ severity: 'Major' }).expect(200);
+    expect(raised.body.finding).toMatchObject({ severity: 'Major', question: keys[0], status: 'Open' });
+    await http().put(url).set('Authorization', await as(SURVEYOR)).send({ severity: 'Minor' }).expect(200);
+    const audit = await http().get(`/v1/audits/${third.body.id}`).set('Authorization', await as(SURVEYOR)).expect(200);
+    expect(audit.body.findings).toEqual([expect.objectContaining({ question: keys[0], severity: 'Minor' })]);
+    await http().put(url).set('Authorization', await as(SURVEYOR)).send({ severity: 'Bad' }).expect(400);
+    await http().put(url).set('Authorization', await as(SURVEYOR)).send({}).expect(400);
+    await http().put(url).set('Authorization', await as(SURVEYOR)).send({ severity: null }).expect(200);
+    expect((await http().get(`/v1/audits/${third.body.id}`).set('Authorization', await as(SURVEYOR)).expect(200)).body.findings).toEqual([]);
+    await http().put(`/v1/audits/${third.body.id}/findings/NOPE-1`).set('Authorization', await as(SURVEYOR)).send({ severity: 'Minor' }).expect(400);
+    expect(await a.t.prisma.auditLog.count({ where: { action: { in: ['finding.raise', 'finding.severity', 'finding.withdraw'] } } })).toBeGreaterThanOrEqual(3);
+  });
+
+  it('shows the client response and the closing note on the audit, and closes a responded finding', async () => {
+    const audit = await a.t.prisma.audit.findFirstOrThrow({ where: { findings: { some: { status: 'Closed' } } } });
+    const mk = await a.t.prisma.finding.create({ data: { scheme: 'sea', auditId: audit.id, severity: 'Minor', text: 'Logbook gap', status: 'Responded', response: 'Logbook completed and signed.', respondedAt: new Date() } });
+    const before = await http().get(`/v1/audits/${audit.id}`).set('Authorization', await as(MANAGER)).expect(200);
+    expect(before.body.findings.find((f: { id: string }) => f.id === mk.id)).toMatchObject({ status: 'Responded', response: 'Logbook completed and signed.' });
+    await http().post(`/v1/findings/${mk.id}/close`).set('Authorization', await as(MANAGER)).send({ note: 'x' }).expect(400);
+    await http().post(`/v1/findings/${mk.id}/close`).set('Authorization', await as(MANAGER)).send({ note: 'Evidence accepted' }).expect(200);
+    const after = await http().get(`/v1/audits/${audit.id}`).set('Authorization', await as(MANAGER)).expect(200);
+    expect(after.body.findings.find((f: { id: string }) => f.id === mk.id)).toMatchObject({ status: 'Closed', closedNote: 'Evidence accepted', response: 'Logbook completed and signed.' });
+    await http().post(`/v1/findings/${mk.id}/close`).set('Authorization', await as(MANAGER)).send({ note: 'Again' }).expect(409);
+  });
+
+  it('lets a surveyor plan an audit for themselves', async () => {
+    const res = await http().post('/v1/sea/audits').set('Authorization', await as(SURVEYOR)).send({ vesselId, auditType: auditType(), plannedDate: '2027-03-02' }).expect(201);
+    expect(res.body).toMatchObject({ status: 'Planned', auditorUserId: SURVEYOR, person: 'Rahul Menon' });
+  });
+});

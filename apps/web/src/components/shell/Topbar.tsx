@@ -1,0 +1,130 @@
+'use client';
+/* eslint-disable @next/next/no-img-element -- static export, small SVG logo */
+
+import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { SchemeKey } from '@gaf/checklist-schema';
+import { Icon, type IconName } from '../Icon';
+import { useWorkspace } from '@/lib/platform';
+import { allFindings, countGaps } from '@/lib/findings';
+import { applicationTitle, isOpen } from '@/lib/applications';
+import { routes } from '@/lib/routes';
+import { useLocalRegister } from '@/lib/register-local';
+import { isActive } from '@/lib/api-data';
+import { can, seesAudit, visibleAudits } from '@/lib/access';
+import { atName, typeName } from '@/lib/schemes';
+import { useTheme, type ThemeChoice } from '@/lib/theme';
+import { LANGS } from '@gaf/translations';
+import { setLang, useLang, useT } from '@/lib/i18n';
+
+interface Result { k: string; label: string; meta: string; to: string; s: string }
+
+export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; drawer: boolean; onOpenDrawer: () => void }) {
+  const { S, sd, ix, user, remote, companies } = useWorkspace(scheme);
+  const local = useLocalRegister(scheme, S.vessels);
+  const companyList = remote ? companies.filter((c) => (c.state ?? 'active') === 'active') : local.companies;
+  const shipList = S.vessels.filter(isActive);
+  const lang = useLang();
+  const t = useT();
+  const router = useRouter();
+  const { theme, setTheme } = useTheme();
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [act, setAct] = useState(0);
+  const [bell, setBell] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); input.current?.focus(); setOpen(true); }
+      if (e.key === 'Escape') { setOpen(false); setBell(false); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const needle = q.trim().toLowerCase();
+  const results = useMemo<Result[]>(() => !needle ? [] : [
+    ...visibleAudits(user, sd.audits).map((a) => {
+      const v = S.vessels.find((x) => x.id === a.vesselId)!;
+      return { k: `a${a.id}`, label: `${v.name} · ${atName(S, a.auditType)}`, meta: a.ref, to: routes.auditSheet(scheme, a.id), s: `${v.name} ${a.ref} ${v.company}`.toLowerCase() };
+    }),
+    ...(can(user, 'applications.view') ? sd.applications.filter(isOpen) : []).map((a) => ({ k: `p${a.id}`, label: `${applicationTitle(a)} · application`, meta: a.ref, to: routes.applications(scheme, a.id), s: `${applicationTitle(a)} ${a.company} ${a.ref} ${a.ship?.number ?? ''}`.toLowerCase() })),
+    ...(can(user, 'register.view') ? shipList : []).map((v) => ({ k: `v${v.id}`, label: v.name, meta: remote ? v.company : typeName(S, v.type), to: routes.ships(scheme, v.ref), s: `${v.name} ${v.ref} ${v.company} ${typeName(S, v.type)}`.toLowerCase() })),
+    ...(can(user, 'register.view') ? companyList : []).map((c) => ({ k: `c${c.id}`, label: c.name, meta: 'Company', to: routes.companies(scheme, c.id), s: `${c.name} ${c.country ?? ''} ${c.vat ?? ''}`.toLowerCase() })),
+    ...(can(user, 'checklists.manage') ? sd.questions.map((x) => ({ k: `q${x.id}`, label: x.text, meta: x.code, to: routes.questions(scheme), s: `${x.code} ${x.text}`.toLowerCase() })) : []),
+  ].filter((r) => r.s.includes(needle)).slice(0, 8), [needle, sd, S, scheme, user, companyList, shipList, remote]);
+
+  const findings = useMemo(() => allFindings(S, sd, ix).filter((f) => seesAudit(user, f.audit)).length, [S, sd, ix, user]);
+  const gaps = countGaps(S, sd);
+  const fresh = sd.applications.filter((a) => a.status === 'New').length;
+  const notes = [
+    ...(fresh && can(user, 'applications.decide') ? [{ k: 'p', t: `${fresh} new application${fresh > 1 ? 's' : ''}`, m: 'Waiting for review', to: routes.applications(scheme) }] : []),
+    ...(can(user, 'audits.fillOwn') && !can(user, 'audits.viewAll') ? sd.audits.filter((a) => a.person === user.name && (a.status === 'Planned' || a.status === 'In progress')).map((a) => {
+      const v = S.vessels.find((x) => x.id === a.vesselId)!;
+      return { k: `m${a.id}`, t: `${v.name}: assigned to you`, m: `${a.ref} · ${a.status}`, to: routes.auditSheet(scheme, a.id) };
+    }) : []),
+    ...(can(user, 'audits.review') ? sd.audits : []).filter((a) => a.status === 'Submitted').map((a) => {
+      const v = S.vessels.find((x) => x.id === a.vesselId)!;
+      return { k: a.id, t: `${v.name} is waiting for review`, m: `${a.ref} · ${atName(S, a.auditType)}`, to: routes.auditSheet(scheme, a.id) };
+    }),
+    ...(findings && can(user, 'findings.view') ? [{ k: 'f', t: `${findings} open finding${findings > 1 ? 's' : ''}`, m: `Raised during ${S.audits.toLowerCase()}`, to: routes.findings(scheme) }] : []),
+    ...(can(user, 'checklists.manage') && gaps ? [{ k: 'g', t: `${gaps} ${S.unit.toLowerCase()} and ${S.audit.toLowerCase()} type${gaps === 1 ? ' pair has' : ' pairs have'} no checklist`, m: 'Assignment matrix', to: routes.matrix(scheme) }] : []),
+  ];
+
+  const pick = (r: Result) => { setQ(''); setOpen(false); (document.activeElement as HTMLElement | null)?.blur(); router.push(r.to); };
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!results.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setAct((i) => Math.min(results.length - 1, i + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setAct((i) => Math.max(0, i - 1)); }
+    else if (e.key === 'Enter') { e.preventDefault(); pick(results[Math.min(act, results.length - 1)]); }
+  };
+  const themes: [ThemeChoice, IconName, string][] = [['light', 'sun', 'Light theme'], ['dark', 'moon', 'Dark theme'], ['system', 'monitor', 'System theme']];
+
+  return (
+    <header className="topbar">
+      <button className="hamburger" aria-label="Open menu" aria-controls="side-nav" aria-expanded={drawer} onClick={onOpenDrawer}><Icon n="menu" s={20} /></button>
+      <img src="/brand/green-award-logo.svg" alt="Green Award" className="tb-mark" />
+      <div className="search">
+        <span className="s-ico"><Icon n="search" s={17} /></span>
+        <input ref={input} id="gsearch" aria-label="Search" value={q}
+          placeholder={`Search ${[can(user, 'register.view') ? `${S.units.toLowerCase()}, companies` : '', can(user, 'audits.viewAll') || can(user, 'audits.fillOwn') ? S.audits.toLowerCase() : '', can(user, 'applications.view') ? 'applications' : '', can(user, 'checklists.manage') ? 'requirements' : ''].filter(Boolean).join(', ') || 'this scheme'}`}
+          role="combobox" aria-expanded={open && !!needle} aria-controls="gsearch-results" aria-autocomplete="list" aria-activedescendant={open && results.length ? `gsr-${Math.min(act, results.length - 1)}` : undefined} autoComplete="off"
+          onChange={(e) => { setQ(e.target.value); setOpen(true); setAct(0); }}
+          onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={onKeyDown} />
+        <span className="kbd"><kbd>Ctrl</kbd><kbd>K</kbd></span>
+        {open && needle ? (
+          <div className="results" id="gsearch-results" role="listbox" aria-label="Search results">
+            {results.length ? results.map((r, i) => (
+              <button key={r.k} id={`gsr-${i}`} role="option" aria-selected={i === act} tabIndex={-1} className={i === act ? 'act' : ''} onMouseDown={(e) => { e.preventDefault(); pick(r); }}>
+                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
+                <span className="small muted mono" style={{ flex: 'none' }}>{r.meta}</span>
+              </button>
+            )) : <div className="small muted" style={{ padding: '8px 10px' }}>No matches in the {S.name} scheme.</div>}
+          </div>
+        ) : null}
+      </div>
+      <div className="tb-right">
+        <select className="input lang-select" aria-label={t('lang.label')} title={t('lang.label')} value={lang} onChange={(e) => setLang(e.target.value as typeof lang)}
+          style={{ width: 'auto', minWidth: 64, padding: '6px 8px' }}>
+          {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+        </select>
+        <div className="iconseg" role="radiogroup" aria-label="Theme">
+          {themes.map(([k, ic, label]) => (
+            <button key={k} role="radio" aria-checked={theme === k} aria-label={label} title={label} className={theme === k ? 'on' : ''} onClick={() => setTheme(k)}><Icon n={ic} s={16} /></button>
+          ))}
+        </div>
+        <div style={{ position: 'relative' }}>
+          <button className="bell" aria-label={`To do, ${notes.length} item${notes.length === 1 ? '' : 's'}`} title="To do" aria-expanded={bell} onClick={() => setBell(!bell)}><Icon n="bell" s={19} />{notes.length ? <i /> : null}</button>
+          {bell ? (
+            <div className="menu pop" role="menu">
+              {notes.length ? notes.map((n) => (
+                <button key={n.k} role="menuitem" onClick={() => { setBell(false); router.push(n.to); }}><span style={{ fontWeight: 600 }}>{n.t}</span><span className="small muted">{n.m}</span></button>
+              )) : <div className="small muted" style={{ padding: '8px 10px' }}>Nothing needs your attention.</div>}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </header>
+  );
+}

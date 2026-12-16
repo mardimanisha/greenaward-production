@@ -1,0 +1,210 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { api } from '@gaf/auth';
+import { applies, type SchemeKey } from '@gaf/checklist-schema';
+import { PageHead } from '@/components/PageHead';
+import { useWorkspace } from '@/lib/platform';
+import { can } from '@/lib/access';
+import { routes } from '@/lib/routes';
+import { atName, personFor, typeName } from '@/lib/schemes';
+import { availabilityOn } from '@/lib/availability';
+import { fmtDate, TODAY } from '@/lib/format';
+import { engineScore } from '@gaf/scoring-engine';
+import { useOps } from '@/lib/ops-store';
+import { isActive, planAudit } from '@/lib/api-data';
+
+/** The register can hold thousands of ships: the list shows this many, the search finds the rest. */
+const MAX_SHOWN = 48;
+
+export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
+  const { S: base, sd, ix, user, update, toast, remote, auditors: loadedAuditors } = useWorkspace(scheme);
+  // The list of surveyors is read again here, so someone who accepted their invitation after sign-in is offered too.
+  const [fresh, setFresh] = useState<{ userId: string; name: string }[] | null>(null);
+  useEffect(() => {
+    if (!remote) return;
+    let live = true;
+    api<{ userId: string; name: string }[]>(`/${scheme}/auditors`).then((r) => { if (live) setFresh(r); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [remote, scheme]);
+  const auditors = fresh ?? loadedAuditors;
+  const S = fresh ? { ...base, people: fresh.map((a) => a.name) } : base;
+  const router = useRouter();
+  const qs = useSearchParams();
+  const pre = qs.get('vessel');
+  const { ops, save } = useOps();
+  const proposal = qs.get('proposal');
+  const preVessel = pre && S.vessels.some((v) => v.id === pre) ? pre : null;
+  const [step, setStep] = useState(preVessel ? 2 : 1);
+  const [vid, setVid] = useState<string | null>(preVessel);
+  const [at, setAt] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [date, setDate] = useState(qs.get('date') ?? TODAY);
+  const [picked, setPicked] = useState(qs.get('person') ?? '');
+  const [notify, setNotify] = useState(true);
+  const vessel = S.vessels.find((v) => v.id === vid);
+
+  const resolve = (atId: string) => {
+    if (!vessel) return null;
+    const cl = sd.checklists.find((c) => c.id === sd.assignments[`${vessel.type}|${atId}`]);
+    if (!cl) return null;
+    const n = cl.items.filter((id) => { const x = ix.q.get(id); return !!x && applies(x, [vessel.type]); }).length;
+    return { cl, n };
+  };
+  const res = at ? resolve(at) : null;
+  /* Only people free on the chosen date can be picked; a choice that is no longer free falls back to the first free person. */
+  /* Surveyors, inspectors and office auditors plan for themselves only; the certification team plans for anyone. */
+  const selfOnly = !can(user, 'audits.viewAll');
+  const days = (date ? availabilityOn(S, sd, date, ops.leave) : []).filter((d) => !selfOnly || d.name === user.name);
+  const free = days.filter((d) => d.available);
+  const busy = days.filter((d) => !d.available);
+  const person = free.some((d) => d.name === picked) ? picked : free[0]?.name ?? '';
+
+  /* An office audit is done by an auditor, a ship survey by a surveyor. */
+  const who = at ? personFor(S, at) : S.person;
+  const planning = useRef(false);
+  const create = async () => {
+    if (!vessel || !at || !res || !person || planning.current) return;
+    if (remote) {
+      planning.current = true;
+      // Saved in the Green Award API, which pins the checklist from the matrix and gives the reference.
+      try {
+        const audit = await planAudit(scheme, { vesselId: vessel.id, auditType: at, plannedDate: date, auditorUserId: auditors.find((a) => a.name === person)?.userId, notifyClient: notify });
+        update((d) => ({ ...d, audits: [audit, ...d.audits] }));
+        if (proposal) save((o) => ({ ...o, proposals: o.proposals.map((p) => (p.id === proposal ? { ...p, planned: true } : p)) }));
+        toast(`Planned ${atName(S, at).toLowerCase()} for ${vessel.name} with ${res.cl.name} v${res.cl.version}.`);
+        router.push(routes.auditSheet(scheme, audit.id));
+      } catch (e) {
+        toast(e instanceof Error ? e.message : `The ${S.audit.toLowerCase()} could not be planned.`, 'error');
+        planning.current = false;
+      }
+      return;
+    }
+    const n = sd.seq + 1;
+    const id = `${scheme === 'sea' ? 'A' : 'B'}${n}`;
+    const prefix = scheme === 'sea' ? (at === 'office' ? 'OFF' : 'SUR') : 'INS';
+    update((d) => ({ ...d, seq: n, audits: [{ id, ref: `${prefix}-2026-0${n}`, vesselId: vessel.id, auditType: at, checklistId: res.cl.id, person, date, status: 'Planned', answers: {}, engines: [] }, ...d.audits] }));
+    if (proposal) save((o) => ({ ...o, proposals: o.proposals.map((p) => (p.id === proposal ? { ...p, planned: true } : p)) }));
+    toast(`Planned ${atName(S, at).toLowerCase()} for ${vessel.name} with ${res.cl.name} v${res.cl.version}.`);
+    router.push(routes.auditSheet(scheme, id));
+  };
+
+  const matches = S.vessels.filter((v) => isActive(v)).filter((v) => !q || `${v.name} ${v.company} ${typeName(S, v.type)} ${v.ref}`.toLowerCase().includes(q.toLowerCase()));
+  const vessels = matches.slice(0, MAX_SHOWN);
+  const stepPill = (n: number, label: string) => <span className={`step ${step === n ? 'on' : step > n ? 'done' : ''}`}><i>{step > n ? '✓' : n}</i>{label}</span>;
+
+  return (
+    <>
+      <PageHead icon="plus" title={`Plan ${S.audit.toLowerCase()}`} sub={`Choose the ${S.unit.toLowerCase()} and the ${S.audit.toLowerCase()} type. The checklist for that combination is found for you, and its version stays the same for this ${S.audit.toLowerCase()}.`} />
+      <div className="steps">{stepPill(1, `Choose ${S.unit.toLowerCase()}`)}{stepPill(2, `Choose ${S.audit.toLowerCase()} type`)}{stepPill(3, 'Plan and confirm')}</div>
+
+      {step === 1 ? (
+        <div style={{ display: 'grid', gap: 12 }}>
+          {scheme === 'sea' ? <p className="hint">For an office audit, choose any ship of the company. The office audit is for its manager.</p> : null}
+          <input className="input" id="vq" aria-label={`Search ${S.units.toLowerCase()}`} style={{ maxWidth: 420 }} placeholder={`Search by name, company, type or ${S.idLabel}`} value={q} onChange={(e) => setQ(e.target.value)} />
+          {matches.length > MAX_SHOWN ? <p className="hint">Showing {MAX_SHOWN} of {matches.length} {S.units.toLowerCase()}. Search to find the one you need.</p> : null}
+          <div className="pick">
+            {vessels.map((v) => {
+              const has = S.auditTypes.some((t) => sd.assignments[`${v.type}|${t.id}`]);
+              return (
+                <button key={v.id} className={`opt${vid === v.id ? ' on' : ''}`} onClick={() => { setVid(v.id); setAt(null); setStep(2); }}>
+                  <div className="row"><h3>{v.name}</h3><span className="tag">{typeName(S, v.type)}</span></div>
+                  <div className="small muted">{v.company}</div>
+                  <div className="small mono muted">{v.type === 'terminal' ? 'Site ID' : S.idLabel} {v.ref} · {v.flag}</div>
+                  {has ? null : <div className="small" style={{ color: 'var(--warn)' }}>No checklist for this type yet</div>}
+                </button>
+              );
+            })}
+          </div>
+          {!vessels.length ? <p className="empty card">{S.vessels.length ? `No ${S.units.toLowerCase()} match.` : `No ${S.units.toLowerCase()} on the register yet.`} If the {S.unit.toLowerCase()} is new, <Link href={routes.ships(scheme)}>register it first</Link>.</p> : null}
+        </div>
+      ) : null}
+
+      {step === 2 && vessel ? (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div className="card" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div><b>{vessel.name}</b> <span className="muted">· {typeName(S, vessel.type)} · {vessel.company}</span></div>
+            <button className="btn sm" onClick={() => setStep(1)}>Change {S.unit.toLowerCase()}</button>
+          </div>
+          <div className="pick">
+            {S.auditTypes.map((t) => {
+              const r = resolve(t.id);
+              return (
+                <button key={t.id} className={`opt${at === t.id ? ' on' : ''}`} disabled={!r} onClick={() => { setAt(t.id); setStep(3); }}>
+                  <div className="row"><h3>{t.name}</h3></div>
+                  <div className="small muted">{t.where}. {t.when}.</div>
+                  <div className="resolve">
+                    {r ? <><span className="pill brand">Checklist</span><span>{r.cl.name} <span className="mono muted">v{r.cl.version}</span> · {r.n} requirements</span></>
+                      : <><span className="pill warn">No checklist</span><span className="muted">Nothing assigned for {typeName(S, vessel.type)} and {t.name.toLowerCase()}.</span></>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {S.auditTypes.some((t) => !resolve(t.id)) ? (
+            <p className="hint">{user.perms.includes('checklists.manage') ? <>Assign the missing checklists in the <Link href={routes.matrix(scheme)}>assignment matrix</Link>.</> : 'Ask an administrator to assign the missing checklists.'}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {step === 3 && vessel && at && res ? (
+        <div className="grid2">
+          <div className="card" style={{ padding: 18, display: 'grid', gap: 14 }}>
+            <h2>Plan</h2>
+            <div className="field"><label htmlFor="dt">Date</label><input className="input" type="date" id="dt" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+            <div className="field">
+              <label htmlFor="per">{who}</label>
+              <select className="input" id="per" value={person} disabled={!date || !free.length} onChange={(e) => setPicked(e.target.value)}>
+                {!date ? <option value="">Choose a date first</option> : !free.length ? <option value="">No {who.toLowerCase()} available</option> : free.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
+              </select>
+              {date ? (
+                <span className="hint">
+                  <b>{free.length} of {days.length}</b> available on {fmtDate(date)}.
+                  {busy.length ? <> Not available: {busy.map((d, i) => <span key={d.name}>{i ? ', ' : ''}{d.name} <span className="muted">({d.reason})</span></span>)}.</> : null}
+                </span>
+              ) : <span className="hint">Pick a date to see who is available.</span>}
+            </div>
+            {remote ? (
+              <label className={`af-check${notify ? ' on' : ''}`} style={{ marginBottom: 12 }}>
+                <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+                <span><b>Email the date to the client</b><br /><span className="small muted">To the main contacts of the {S.unit.toLowerCase()} and its company, asking them to confirm.</span></span>
+              </label>
+            ) : null}
+            <div style={{ display: 'flex', gap: 8 }}><button className="btn" onClick={() => setStep(2)}>Back</button><button className="btn primary" disabled={!person} onClick={create}>{remote && notify ? 'Plan and email client' : `Plan ${S.audit.toLowerCase()}`}</button></div>
+          </div>
+          <div className="card" style={{ padding: 18, display: 'grid', gap: 10, alignContent: 'start' }}>
+            <h2>Summary</h2>
+            <div className="kv"><span className="muted">{S.unit}</span><b>{vessel.name}</b></div>
+            <div className="kv"><span className="muted">{S.unit} type</span><span>{typeName(S, vessel.type)}</span></div>
+            <div className="kv"><span className="muted">{S.audit} type</span><span>{atName(S, at)}</span></div>
+            <div className="kv"><span className="muted">Checklist</span><span>{res.cl.name} <span className="mono muted">v{res.cl.version}</span></span></div>
+            <div className="kv"><span className="muted">Requirements</span><span className="num">{res.n}</span></div>
+            <div className="kv"><span className="muted">Date</span><span>{date ? fmtDate(date) : '–'}</span></div>
+            <div className="kv"><span className="muted">{who}</span><span>{person || '–'}</span></div>
+            <p className="hint">If the checklist gets a new version later, this {S.audit.toLowerCase()} stays on v{res.cl.version}.</p>
+            {(() => {
+              /* Inland: the vessel's last engine table, so the inspector sees what was recorded before. */
+              if (scheme !== 'inland' || !res.cl.engine) return null;
+              const prev = sd.audits.filter((a) => a.vesselId === vessel.id && a.engines.length).sort((x, y) => y.date.localeCompare(x.date))[0];
+              if (!prev) return <p className="hint">No earlier engine table on record for {vessel.name}.</p>;
+              const sc = engineScore(prev.engines);
+              return (
+                <div style={{ display: 'grid', gap: 6, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
+                  <b>Previous engine table</b>
+                  <span className="small muted">{prev.ref} · {fmtDate(prev.date)} · {sc.score} / {sc.max} points</span>
+                  <div style={{ overflowX: 'auto' }}><table>
+                    <thead><tr><th>Engine</th><th>Application</th><th>Fuel</th><th>NOx</th><th>PM</th><th>kW</th><th>h/year</th></tr></thead>
+                    <tbody>{prev.engines.map((e, i) => <tr key={i}><td>{e.name}</td><td>{e.app}</td><td>{e.fuel}</td><td>{e.nox}</td><td>{e.pm}</td><td className="num">{e.kw}</td><td className="num">{e.hours}</td></tr>)}</tbody>
+                  </table></div>
+                  <span className="hint">On the inspection sheet you can copy it as a starting point.</span>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}

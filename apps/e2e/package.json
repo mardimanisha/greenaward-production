@@ -1,0 +1,12 @@
+{
+  "name": "@gaf/e2e",
+  "private": true,
+  "description": "Browser tests of the staff console (role preview) and the Client Portal (sample data)",
+  "scripts": {
+    "e2e": "playwright test",
+    "e2e:report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
+}

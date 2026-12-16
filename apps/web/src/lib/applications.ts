@@ -1,0 +1,87 @@
+/**
+ * Applications waiting for Green Award: ships asking to be registered, and companies that signed up
+ * in the Client Portal. Sample records until the public website and portal send them through the API.
+ */
+import type { SchemeKey, Vessel } from '@gaf/checklist-schema';
+import { TODAY } from './format';
+
+export type ApplicationStatus = 'New' | 'Under review' | 'More information needed' | 'Accepted' | 'Rejected';
+export type ApplicationKind = 'ship' | 'company';
+
+export interface ApplicationEvent { date: string; by: string; status: ApplicationStatus; note?: string }
+
+export interface Application {
+  id: string;
+  kind: ApplicationKind;
+  ref: string;
+  company: string;
+  contact: string;
+  email: string;
+  received: string;
+  source: 'Public website' | 'Client Portal';
+  status: ApplicationStatus;
+  /** For the Ship Waste module (Regulation (EU) 2022/91) instead of certification: verified on board, no survey or certificate. */
+  shipWaste?: boolean;
+  /** Ship applications only. */
+  ship?: { name: string; type: string; number: string; flag: string };
+  /** Company registrations only. */
+  organisation?: { type: string; country: string };
+  history: ApplicationEvent[];
+  /** Documents the client sent; `uploaded` is false when only the file's details reached Green Award. */
+  files?: { id: string; name: string; size: number | null; uploaded: boolean }[];
+}
+
+export const APPLICATION_STATUSES: ApplicationStatus[] = ['New', 'Under review', 'More information needed', 'Accepted', 'Rejected'];
+
+export const applicationTone = (s: ApplicationStatus): string =>
+  ({ New: 'brand', 'Under review': 'warn', 'More information needed': 'warn', Accepted: 'good', Rejected: 'bad' })[s];
+
+/** The word staff and clients both see. The email to the client also says "not accepted". */
+export const applicationStatusLabel = (s: ApplicationStatus): string => (s === 'Rejected' ? 'Not accepted' : s);
+
+export const isOpen = (a: Application) => a.status !== 'Accepted' && a.status !== 'Rejected';
+
+export const applicationTitle = (a: Application) => a.ship?.name ?? a.company;
+
+/** What a reviewer can do next from each status. */
+export const NEXT_STATUSES: Record<ApplicationStatus, ApplicationStatus[]> = {
+  New: ['Under review'],
+  'Under review': ['Accepted', 'More information needed', 'Rejected'],
+  'More information needed': ['Under review', 'Rejected'],
+  Accepted: [],
+  Rejected: [],
+};
+
+/** These decisions must say why, so the applicant can be told. */
+export const needsNote = (s: ApplicationStatus) => s === 'More information needed' || s === 'Rejected';
+
+export const decide = (a: Application, status: ApplicationStatus, by: string, note?: string): Application => ({
+  ...a, status, history: [...a.history, { date: TODAY, by, status, ...(note ? { note } : {}) }],
+});
+
+export const vesselFrom = (a: Application): Vessel | null =>
+  a.ship ? { id: `v-${a.id}`, name: a.ship.name, type: a.ship.type, ref: a.ship.number, company: a.company, flag: a.ship.flag } : null;
+
+type Sample = Omit<Application, 'history' | 'status'> & { status?: ApplicationStatus; note?: string };
+
+/** Adds the history that leads to each sample's status. */
+function sample({ status = 'New', note, ...a }: Sample): Application {
+  const history: ApplicationEvent[] = [{ date: a.received, by: a.contact, status: 'New' }];
+  if (status !== 'New') history.push({ date: '2026-11-18', by: 'Manisha Mardi', status: 'Under review' });
+  if (status === 'More information needed') history.push({ date: '2026-11-19', by: 'Manisha Mardi', status, note });
+  return { ...a, status, history };
+}
+
+export const sampleApplications = (scheme: SchemeKey): Application[] => (scheme === 'sea'
+  ? [
+    sample({ id: 'ap1', kind: 'ship', ref: 'APP-2026-0041', company: 'Halvorsen Tankers AS', contact: 'Ingrid Halvorsen', email: 'ingrid@example.org', received: '2026-11-23', source: 'Public website', ship: { name: 'Bergen Star', type: 'oil', number: '9856321', flag: 'NO' } }),
+    sample({ id: 'ap2', kind: 'ship', ref: 'APP-2026-0040', company: 'Adriatica Chemical Shipping', contact: 'Marco Bellini', email: 'marco@example.org', received: '2026-11-21', source: 'Public website', ship: { name: 'Marina Aurea', type: 'chem', number: '9778410', flag: 'MT' } }),
+    sample({ id: 'ap3', kind: 'ship', ref: 'APP-2026-0038', company: 'Meridian Gas Carriers', contact: 'Eleni Pappas', email: 'eleni@example.org', received: '2026-11-15', source: 'Public website', status: 'Under review', ship: { name: 'Aegean Gas', type: 'lpg', number: '9790126', flag: 'GR' } }),
+    sample({ id: 'ap4', kind: 'ship', ref: 'APP-2026-0036', company: 'Westerly Container Lines', contact: 'Daniel Tan', email: 'daniel@example.org', received: '2026-11-12', source: 'Public website', status: 'More information needed', note: 'Please send the IMO number certificate and the ship manager’s details.', ship: { name: 'Orion Voyager', type: 'cont', number: '9712204', flag: 'SG' } }),
+    sample({ id: 'cr1', kind: 'company', ref: 'REG-2026-0012', company: 'Fjordline Tankers AS', contact: 'Sven Olsen', email: 'sven@example.org', received: '2026-11-22', source: 'Client Portal', organisation: { type: 'Ship owner or ship manager', country: 'Norway' } }),
+  ]
+  : [
+    sample({ id: 'ap11', kind: 'ship', ref: 'APP-2026-0042', company: 'Van Dijk Binnenvaart', contact: 'Joost van Dijk', email: 'joost@example.org', received: '2026-11-22', source: 'Public website', ship: { name: 'Rijnvaart 12', type: 'dry', number: '02341188', flag: 'NL' } }),
+    sample({ id: 'ap12', kind: 'ship', ref: 'APP-2026-0039', company: 'Rheinland Tankschiff GmbH', contact: 'Katrin Vogel', email: 'katrin@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Lorelei', type: 'tanker', number: '04812290', flag: 'DE' } }),
+    sample({ id: 'cr11', kind: 'company', ref: 'REG-2026-0013', company: 'Waal Cargo BV', contact: 'Mila Peeters', email: 'mila@example.org', received: '2026-11-20', source: 'Client Portal', organisation: { type: 'Inland vessel owner or operator', country: 'Netherlands' } }),
+  ]);

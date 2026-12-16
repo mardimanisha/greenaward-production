@@ -1,0 +1,17 @@
+**/node_modules
+**/dist
+**/.next
+**/out
+**/.turbo
+**/.vercel
+**/.data
+**/coverage
+**/*.tsbuildinfo
+# Secrets and personal data never go into the image.
+**/.env
+**/.env.*
+apps/api/data
+apps/web/public/register-data
+apps/api/src/generated
+docs
+infra

@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { PERMISSIONS, permissionsFor } from './index';
+
+describe('permissionsFor', () => {
+  it('gives the administrator everything', () => expect(permissionsFor(['admin']).sort()).toEqual([...PERMISSIONS].sort()));
+  it('adds up several roles without repeats', () => {
+    const p = permissionsFor(['surveyor', 'viewer']);
+    expect(p).toContain('audits.fillOwn');
+    expect(p).toContain('results.view');
+    expect(new Set(p).size).toBe(p.length);
+  });
+  it('ignores unknown roles', () => expect(permissionsFor(['owner', 'root'])).toEqual([]));
+  it('does not let a surveyor see every audit', () => expect(permissionsFor(['surveyor'])).not.toContain('audits.viewAll'));
+  it('lets surveyors and office auditors plan audits (the API limits them to themselves)', () => {
+    expect(permissionsFor(['surveyor'])).toContain('audits.plan');
+    expect(permissionsFor(['office-auditor'])).toContain('audits.plan');
+  });
+  it('gives finance every invoice right and no audit or certificate-issuing rights', () => {
+    const p = permissionsFor(['finance']);
+    expect(p).toEqual(expect.arrayContaining(['invoices.view', 'invoices.manage']));
+    expect(p).not.toContain('audits.plan');
+    expect(p).not.toContain('certificates.issue');
+    expect(p).not.toContain('users.manage');
+  });
+});

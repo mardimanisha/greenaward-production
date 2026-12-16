@@ -1,0 +1,278 @@
+'use client';
+
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
+import { apiDownload, ApiError } from '@gaf/auth';
+import type { SchemeKey } from '@gaf/checklist-schema';
+import { Drawer } from '@/components/Drawer';
+import { Pager } from '@/features/register/Pager';
+import { PageHead } from '@/components/PageHead';
+import { can } from '@/lib/access';
+import {
+  issueCertificate, markAmendmentsSent, reviewCertificate, revokeCertificate, sendCertificate,
+} from '@/lib/api-data';
+import { fmtDate, relDays, TODAY } from '@/lib/format';
+import { amendments, awaitingLevel, certificates, certStatus, certStatusLabel, certTone, invoices, portOf, type Certificate } from '@/lib/operations';
+import { useOps } from '@/lib/ops-store';
+import { useWorkspace } from '@/lib/platform';
+import { routes } from '@/lib/routes';
+import { downloadCsv } from '@/lib/vessel-report';
+import { CertificateDoc, useCertPrint, type CertSheet } from './CertificateDoc';
+
+type Tab = 'all' | 'expiring' | 'amendments';
+type Mode = 'revoke';
+const MODE_TEXT: Record<Mode, { title: string; label: string; button: string }> = {
+  revoke: { title: 'Withdraw certificate', label: 'Withdrawn on', button: 'Withdraw and email client' },
+};
+const INLAND_LEVELS = ['Silver', 'Gold', 'Platinum', 'Platinum – Zero Emission'];
+
+/**
+ * Certificates with their validity and versions, and the monthly amendment list Business Support sends to incentive providers.
+ */
+export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
+  const { S, sd, user, toast, remote, setCertificates, companies } = useWorkspace(scheme);
+  const { ops, save } = useOps();
+  const issue = can(user, 'certificates.issue');
+  const sendAmend = can(user, 'invoices.manage') || issue;
+  const certs = useMemo(() => certificates(S, ops, sd), [S, ops, sd]);
+  const [tab, setTab] = useState<Tab>('all');
+  const [act, setAct] = useState<{ c: Certificate; mode: Mode; date: string; note: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [review, setReview] = useState<Certificate | null>(null);
+  /** Inland: the level picked for each waiting vessel. Nothing is created until the button is pressed. */
+  const [levels, setLevels] = useState<Record<string, string>>({});
+  const month = TODAY.slice(0, 7);
+  const am = amendments(S, month, ops);
+  const certPrint = useCertPrint();
+  /** What the certificate shows, from the register and the completed surveys (as on the example certificates). */
+  const sheetOf = (c: Certificate): CertSheet => {
+    const v = S.vessels.find((x) => x.id === c.vesselId);
+    const OFFICE_LABEL: Record<string, string> = { oil: 'Oil tankers', chem: 'Chemical tankers', bulk: 'Bulk carriers', gcc: 'Bulk carriers', cement: 'Bulk carriers', cont: 'Container carriers', lng: 'LNG carriers', lpg: 'LPG carriers', off: 'Offshore supply ship', roro: 'Ro-Ro cargo ship' };
+    const surveys = !v ? [] : sd.audits
+      .filter((a) => a.vesselId === v.id && (a.status === 'Approved' || a.status === 'Submitted') && ['annual1', 'annual2', 'intermediate'].includes(a.auditType) && a.date >= c.issued)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((a) => ({ kind: a.auditType as 'annual1' | 'annual2' | 'intermediate', date: a.date, place: portOf(v.id), surveyor: a.person }));
+    return {
+      scheme, cert: c, holder: v?.name ?? c.company, owner: v?.owner ?? v?.company ?? c.company, manager: c.company,
+      refLabel: v?.type === 'terminal' ? 'Site ID' : S.idLabel, ref: v?.ref ?? '',
+      address: companies.find((x) => x.name === c.company)?.address ?? undefined,
+      officeTypes: c.kind === 'Office' ? [...new Set(S.vessels.filter((x) => x.company === c.company).map((x) => OFFICE_LABEL[x.type]).filter(Boolean))] : undefined,
+      surveys,
+    };
+  };
+  const ownerOf = (c: Certificate) => (c.kind === 'Office' ? null : S.vessels.find((v) => v.id === c.vesselId)?.owner ?? null);
+  const vesselName = (c: Certificate) => S.vessels.find((v) => v.id === c.vesselId)?.name ?? c.company;
+  const [size, setSize] = useState(20);
+  const [page, setPage] = useState(0);
+  const expiring = certs.filter((c) => ['Expiring', 'Expired', 'Extended'].includes(certStatus(c)));
+  const listed = tab === 'expiring' ? expiring : certs;
+  const shown = listed.slice(page * size, page * size + size);
+  const sea = scheme === 'sea';
+
+  /** Runs an API change on one certificate and puts its new state into the lists. */
+  const apply = async (job: () => Promise<Certificate>, done: (c: Certificate) => string, after?: () => void) => {
+    setBusy(true); setError('');
+    try {
+      const saved = await job();
+      setCertificates((r) => ({ ...r, certs: r.certs.some((x) => x.id === saved.id) ? r.certs.map((x) => (x.id === saved.id ? saved : x)) : [saved, ...r.certs] }));
+      toast(done(saved));
+      after?.();
+    } catch (e) {
+      const text = e instanceof ApiError ? e.message : 'The certificate was not changed. Check the connection and try again.';
+      setError(text);
+      if (!act && !review) toast(text, 'error');
+    } finally { setBusy(false); }
+  };
+  const submitAct = () => {
+    if (!act || !act.date || !act.note.trim()) return;
+    if (remote) {
+      const { c, date, note } = act;
+      const job = () => revokeCertificate(c.id, date, note.trim());
+      void apply(job, (x) => `Certificate ${x.no} withdrawn. Earlier versions stay on file.`, () => setAct(null));
+      return;
+    }
+    save((o) => ({ ...o, certEvents: { ...o.certEvents, [act.c.id]: [...(o.certEvents[act.c.id] ?? []), { date: act.date, kind: 'Revoked', note: act.note }] } }));
+    toast(`Certificate ${act.c.no} withdrawn. Earlier versions stay on file.`);
+    setAct(null);
+  };
+  /* A review or send only counts for the version it was done on. */
+  const dispatch = (c: Certificate) => (remote
+    ? (c.reviewedOn ? { version: c.version, reviewed: c.reviewedOn, sent: c.sentOn } : undefined)
+    : (ops.certDispatch[c.id]?.version === c.version ? ops.certDispatch[c.id] : undefined));
+  const markReviewed = (c: Certificate) => {
+    if (remote) { void apply(() => reviewCertificate(c.id), (x) => `${x.no} reviewed. It can now be sent to the client.`, () => setReview(null)); return; }
+    save((o) => ({ ...o, certDispatch: { ...o.certDispatch, [c.id]: { version: c.version, reviewed: TODAY } } }));
+    toast(`${c.no} reviewed. It can now be sent to the client.`);
+    setReview(null);
+  };
+  const send = (c: Certificate) => {
+    if (remote) { void apply(() => sendCertificate(c.id), (x) => `Certificate ${x.no} sent to the client.`); return; }
+    save((o) => ({ ...o, certDispatch: { ...o.certDispatch, [c.id]: { ...o.certDispatch[c.id], sent: TODAY } } }));
+    toast(`Certificate ${c.no} marked as sent to the client.`);
+  };
+  /** The PDF of the current version, as the client receives it (GA-S-2026-0001-v1.pdf). Only with the API. */
+  const download = (c: Certificate) => {
+    apiDownload(`/certificates/${c.id}/pdf`, `${c.no}-v${c.version}.pdf`).catch((e: Error) => toast(e.message, 'error'));
+  };
+  const exportAmendments = () => downloadCsv(`gaf-${scheme}-amendments-${month}.csv`, [['Date', 'Certificate', S.unit, 'Company', 'Change', 'Expiry date'],
+    ...am.map((r) => [r.date, r.cert.no, r.cert.vesselId ? vesselName(r.cert) : '', r.cert.company, r.change, r.cert.extendedTo ?? r.cert.expires])]);
+  const sentOn = (S.amendmentsSent ?? ops.amendments)[month];
+  const markSent = async () => {
+    if (!remote) { save((o) => ({ ...o, amendments: { ...o.amendments, [month]: TODAY } })); toast('Recorded: the amendment list of this month was sent to the incentive providers.'); return; }
+    try {
+      const r = await markAmendmentsSent(scheme, month);
+      setCertificates((c) => ({ ...c, amendmentsSent: { ...c.amendmentsSent, [r.month]: r.sentOn } }));
+      toast('Recorded: the amendment list of this month was sent to the incentive providers.');
+    } catch (e) { toast(e instanceof ApiError ? e.message : 'It was not recorded that the list was sent. Check the connection and try again.', 'error'); }
+  };
+
+  /* Certificates are generated automatically once the information is complete and the invoice is paid. Inland certificates
+     also need their level: until it is recorded the ship waits here, and choosing the level completes the information. */
+  const invs = useMemo(() => invoices(S, sd, ops), [S, sd, ops]);
+  const paid = (a: { id: string; ref: string }) => {
+    const mine = remote ? invs.filter((i) => i.what.startsWith(a.ref)) : invs.filter((i) => i.id === `inv-${a.id}`);
+    return mine.length > 0 && mine.every((i) => i.status === 'Paid');
+  };
+  const waiting = useMemo(() => awaitingLevel(S, sd, certs, paid, (v) => !remote && !!ops.levels[v.id]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [S, sd, certs, invs, ops.levels, remote]);
+  const chooseLevel = (v: { id: string; name: string }, auditId: string, level: string) => {
+    if (!level) return;
+    if (remote) { void apply(() => issueCertificate(scheme, { scope: 'ship', vesselId: v.id, auditId, level }), (x) => `${x.no} created for ${v.name}. Review it, then send it to the client.`); return; }
+    save((o) => ({ ...o, levels: { ...o.levels, [v.id]: level } }));
+    toast(`Level recorded for ${v.name}. The certificate is created now.`);
+  };
+
+  return (
+    <>
+      <PageHead icon="award" title="Certificates" sub={`${sea ? 'Ship and office' : 'Vessel and terminal'} certificates: validity and version history. A certificate is created automatically once its information is complete and the invoice is paid.${issue ? ' Each change creates a new version; superseded versions stay on file.' : ''}`} />
+      {issue && waiting.length ? (
+        <section className="card" style={{ padding: 16, marginBottom: 14 }} aria-label="Waiting for information">
+          <h2>Waiting for information</h2>
+          <p className="small muted">These {S.units.toLowerCase()} are approved and paid for. Choose the level, then create the certificate.</p>
+          <div className="list">
+            {waiting.map(({ vessel, audit }) => (
+              <div key={vessel.id} className="sched">
+                <div><b>{vessel.name}</b><div className="small muted">{audit.ref} · {vessel.company}</div></div>
+                <div className="chips">
+                  <select className="input" style={{ width: 'auto', minWidth: 200 }} aria-label={`Certificate level for ${vessel.name}`} value={levels[vessel.id] ?? ''} disabled={busy} onChange={(e) => setLevels((l) => ({ ...l, [vessel.id]: e.target.value }))}>
+                    <option value="">Choose the level…</option>{INLAND_LEVELS.map((l) => <option key={l}>{l}</option>)}
+                  </select>
+                  <button className="btn primary" disabled={busy || !levels[vessel.id]} aria-label={`Create certificate for ${vessel.name}`} onClick={() => chooseLevel(vessel, audit.id, levels[vessel.id] ?? '')}>Create certificate</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      <div className="toolbar">
+        <div className="seg" role="tablist" aria-label="Certificates view">
+          {([['all', `All (${certs.length})`], ['expiring', `Expiring or expired (${expiring.length})`], ['amendments', 'Monthly amendments']] as [Tab, string][]).map(([id, l]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => { setTab(id); setPage(0); }}>{l}</button>)}
+        </div>
+      </div>
+
+      {tab !== 'amendments' ? (
+        <div className="tablewrap">
+          <table>
+            <thead><tr><th>Certificate</th><th>{S.unit} / company</th><th>Ship owner</th><th>Level</th><th>Issue date</th><th>Expiry date</th>{sea ? <th>GHG label</th> : null}{sea ? <th title="An intermediate survey can replace annual surveys 1 and 2.">Intermediate survey</th> : null}<th>Status</th>{issue || remote ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
+            <tbody>
+              {shown.map((c) => {
+                const st = certStatus(c);
+                const end = c.extendedTo ?? c.expires;
+                const d = dispatch(c);
+                return (
+                  <tr key={c.id}>
+                    <td><div className="mono" style={{ fontWeight: 600 }}>{c.no}</div><div className="small muted">{c.kind} · version {c.version}</div></td>
+                    <td><div>{c.vesselId ? <Link href={routes.vesselReport(scheme, c.vesselId, 'certification')} title="Certification record">{vesselName(c)}</Link> : vesselName(c)}</div>{c.vesselId ? <div className="small muted">{c.company}</div> : null}</td>
+                    <td className="small">{ownerOf(c) ?? <span className="muted">–</span>}</td>
+                    <td>{c.interim ? <span className="pill neutral">Interim</span> : c.level.startsWith('Platinum') ? <span className="pill good">{c.level}</span> : c.level}</td>
+                    <td className="num small">{fmtDate(c.issued)}</td>
+                    <td className="num small">{fmtDate(end)}{c.extendedTo ? <div className="small muted">extended from {fmtDate(c.expires)}</div> : <div className="small muted">{relDays(end)}</div>}{c.dateChange ? <div className="small muted">date changed: {c.dateChange.reason}</div> : null}</td>
+                    {sea ? <td>{c.ghg ? <span className="tag">{c.ghg}</span> : '–'}</td> : null}
+                    {sea ? <td className="small">{c.kind === 'Office' ? '–' : c.intermediate ? 'Eligible' : 'Not eligible'}</td> : null}
+                    <td><span className={`pill status ${certTone(st)}`}>{certStatusLabel(st)}</span></td>
+                    {issue || remote ? <td style={{ whiteSpace: 'nowrap' }}>{remote ? <><button className="btn sm" title={`Download ${c.no} version ${c.version} as a PDF`} onClick={() => download(c)}>Download</button>{' '}</> : null}{issue && st !== 'Revoked' ? <>
+                      <button className="btn sm" onClick={() => setReview(c)}>{d ? 'Reviewed' : 'Review'}</button>{' '}
+                      {d?.sent ? <span className="pill status good">Sent {fmtDate(d.sent)}</span>
+                        : <button className="btn sm primary" disabled={!d} title={d ? undefined : 'Review the certificate first'} onClick={() => send(c)}>Send certificate to client</button>}{' '}
+                      <button className="btn sm ghost" style={{ color: 'var(--bad)' }} onClick={() => { setError(''); setAct({ c, mode: 'revoke', date: TODAY, note: '' }); }}>Withdraw</button>
+                    </> : null}</td> : null}
+                  </tr>
+                );
+              })}
+              {!shown.length ? <tr><td colSpan={11} className="empty">{certs.length ? 'No certificates in this view.' : 'No certificates yet.'}</td></tr> : null}
+            </tbody>
+          </table>
+          <Pager total={listed.length} size={size} page={page} onSize={(n) => { setSize(n); setPage(0); }} onPage={setPage} label="Certificates per page" />
+        </div>
+      ) : (
+        <div className="card">
+          <div className="card-h">
+            <div><h2>Amendments · {new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2><p className="small muted">New, renewed, expired and withdrawn certificates this month, for the incentive providers (ports, charterers).{!sentOn && sendAmend ? ' Recording it as sent does not send the list. Export it and email it yourself first.' : ''}</p></div>
+            <div className="chips">
+              <button className="btn" disabled={!am.length} title={am.length ? undefined : 'No changes to export this month'} onClick={exportAmendments}>Export (CSV)</button>
+              {sentOn ? <span className="pill status good">Sent {fmtDate(sentOn)}</span>
+                : sendAmend ? <button className="btn primary" disabled={!am.length} onClick={() => void markSent()}>Record as sent</button> : null}
+            </div>
+          </div>
+          <div className="tablewrap" style={{ border: 0, borderRadius: 0 }}>
+            <table>
+              <thead><tr><th>Date</th><th>Certificate</th><th>{S.unit} / company</th><th>Change</th></tr></thead>
+              <tbody>
+                {am.map((r, i) => <tr key={i}><td className="num small">{fmtDate(r.date)}</td><td className="mono">{r.cert.no}</td><td>{vesselName(r.cert)}</td><td><span className="tag">{r.change}</span></td></tr>)}
+                {!am.length ? <tr><td colSpan={4} className="empty">No changes this month.</td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {review ? (
+        <Drawer label="Review certificate" style={{ width: 'min(1040px, 100vw)', maxWidth: '100vw' }} onClose={() => setReview(null)}>
+            <h2>Review certificate</h2>
+            <p className="small muted">{review.no} · {vesselName(review)}</p>
+            <div className="cert-review">
+              <div>
+                {([
+                  ['Company', review.company],
+                  ...(ownerOf(review) ? [['Ship owner', ownerOf(review)!]] : []),
+                  ['Type', `${review.kind}${review.interim ? ' (interim)' : ''} · version ${review.version}`],
+                  ['Level', review.interim ? `Interim, expected ${review.expectedLevel ?? 'Silver'}` : review.level],
+                  ['Issue date', fmtDate(review.issued)],
+                  ['Expiry date', fmtDate(review.extendedTo ?? review.expires)],
+                  ...(sea && review.ghg ? [['GHG label', review.ghg]] : []),
+                  ['Status', certStatusLabel(certStatus(review))],
+                ] as [string, string][]).map(([label, value]) => <div key={label} className="field"><span className="small muted">{label}</span><b>{value}</b></div>)}
+                {error ? <div className="notice small" role="alert">{error}</div> : null}
+                <p className="small muted">Check the certificate on the right before marking it as reviewed: it is the PDF the client receives when the certificate is sent.</p>
+                <div className="chips">
+                  {dispatch(review) ? <span className="pill status good">Reviewed {fmtDate(dispatch(review)!.reviewed)}</span> : <button className="btn primary" disabled={busy} onClick={() => markReviewed(review)}>Mark as reviewed</button>}
+                  <button className="btn" onClick={() => certPrint.print(sheetOf(review))}>Print or save as PDF</button>
+                  {remote ? <button className="btn" onClick={() => download(review)}>Download PDF</button> : null}
+                  <button className="btn ghost" onClick={() => setReview(null)}>Close</button>
+                </div>
+              </div>
+              <div className="cert-frame" aria-label="Certificate preview">
+                <div style={{ width: 794 * 0.55, height: 1123 * 0.55 }}><div style={{ transform: 'scale(0.55)', transformOrigin: 'top left', width: 794 }}><CertificateDoc sheet={sheetOf(review)} preview /></div></div>
+              </div>
+            </div>
+        </Drawer>
+      ) : null}
+      {certPrint.node()}
+
+      {act ? (
+        <Drawer label={MODE_TEXT[act.mode].title} onClose={() => setAct(null)}>
+            <h2>{MODE_TEXT[act.mode].title}</h2>
+            <p className="small muted">{act.c.no} · {vesselName(act.c)}</p>
+            <p>The certificate is no longer valid from the date below. The main contacts of {vesselName(act.c)} get an email with the date and the reason. This cannot be undone here.</p>
+            <div className="field"><label htmlFor="ce-d">{MODE_TEXT[act.mode].label}</label><input id="ce-d" type="date" className="input" value={act.date} onChange={(e) => setAct({ ...act, date: e.target.value })} /></div>
+            <div className="field"><label htmlFor="ce-n">Reason</label><input id="ce-n" className="input" value={act.note} onChange={(e) => setAct({ ...act, note: e.target.value })} /></div>
+            {error ? <div className="notice small" role="alert">{error}</div> : null}
+            <div className="chips"><button className="btn" style={act.mode === 'revoke' ? { background: 'var(--bad)', color: '#fff' } : undefined} disabled={!act.date || !act.note.trim() || busy} onClick={submitAct}>{MODE_TEXT[act.mode].button}</button><button className="btn ghost" onClick={() => setAct(null)}>Cancel</button></div>
+        </Drawer>
+      ) : null}
+
+    </>
+  );
+}

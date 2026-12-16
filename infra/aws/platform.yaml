@@ -1,0 +1,97 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Green Award platform, first part, created once. Holds the container registry and the role that lets GitHub Actions
+  publish the API without any stored AWS key. Create this before environment.yaml.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  GitHubSubject:
+    Type: String
+    Description: How GitHub names this repository in its sign-in tokens, with the owner and repository ids.
+    AllowedPattern: '^repo:[A-Za-z0-9_.@/-]+$'
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Lets GitHub Actions sign in to AWS with short-lived tokens, so no AWS key is stored in GitHub.
+        must: Only one provider for this address can exist in an account. If one is already there, import it instead.
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+
+  ProductionRepository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The API images.
+        must: Keep the name. environment.yaml and the deploy workflow use it.
+    Properties:
+      RepositoryName: gaf-api-production
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"Keep the 15 newest images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":15},"action":{"type":"expire"}}]}
+
+  ProductionDeployRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Used by the GitHub workflow "Deploy API". Production is only published from the main branch.
+        must: Keep it limited to this registry and service.
+    Properties:
+      RoleName: gaf-deploy-production
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !GetAtt GitHubOidcProvider.Arn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub '${GitHubSubject}:ref:refs/heads/main'
+      Policies:
+        - PolicyName: publish-api
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt ProductionRepository.Arn
+              - Effect: Allow
+                Action:
+                  - ecs:DescribeServices
+                  - ecs:UpdateService
+                Resource: !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/gaf-production/api'
+
+Outputs:
+  AccountId:
+    Description: Set as the GitHub variable AWS_ACCOUNT_ID.
+    Value: !Ref AWS::AccountId
+  Region:
+    Description: Set as the GitHub variable AWS_REGION.
+    Value: !Ref AWS::Region

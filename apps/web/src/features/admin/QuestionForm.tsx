@@ -1,0 +1,208 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
+import type { Element, Question, RequirementType, Scope, Section } from '@gaf/checklist-schema';
+import { useDialog } from '@/components/use-dialog';
+import type { WorkspaceProps } from '@/lib/platform';
+
+export const DEFAULT_TAGS = ['Hardware', 'Documentation', 'Procedure', 'Crew', 'Environment', 'Safety'];
+
+/** Free tags on a requirement (hardware, documentation …): pick suggestions or type your own. */
+export function TagPicker({ value, onChange, known }: { value: string[]; onChange: (v: string[]) => void; known: string[] }) {
+  const [nv, setNv] = useState('');
+  const has = (t: string) => value.some((x) => x.toLowerCase() === t.toLowerCase());
+  const add = (t: string) => { const v = t.trim(); if (v && !has(v)) onChange([...value, v]); setNv(''); };
+  const suggestions = [...new Set([...DEFAULT_TAGS, ...known])].filter((t) => !has(t));
+  return (
+    <div className="field"><label htmlFor="ftag">Tags</label>
+      <div className="chips">
+        {value.map((t) => <button type="button" key={t} className="chip on" aria-label={`Remove tag ${t}`} onClick={() => onChange(value.filter((x) => x !== t))}>{t} ×</button>)}
+        {suggestions.slice(0, 10).map((t) => <button type="button" key={t} className="chip" onClick={() => add(t)}>+ {t}</button>)}
+      </div>
+      <div style={{ display: 'flex', gap: 6 }}>
+        <input className="input" id="ftag" placeholder="Add your own tag" value={nv} onChange={(e) => setNv(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(nv); } }} />
+        <button type="button" className="btn sm" onClick={() => add(nv)}>Add</button>
+      </div>
+      <span className="hint">Tags group requirements, for example by hardware or documentation, and can be used to filter the question bank.</span>
+    </div>
+  );
+}
+
+/** Inland: the element (sub-group) inside a section, picked from the section's existing ones or created on the spot. */
+function SubElementField({ id, value, onChange, options, newName, onNewName }: { id: string; value: string; onChange: (v: string) => void; options: string[]; newName: string; onNewName: (v: string) => void }) {
+  const list = value && value !== '__new' && !options.includes(value) ? [value, ...options] : options;
+  return (
+    <>
+      <div className="field"><label htmlFor={id}>Element</label>
+        <select className="input" id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="">No element (directly in the section)</option>
+          {list.map((o) => <option key={o} value={o}>{o}</option>)}
+          <option value="__new">New element…</option>
+        </select>
+      </div>
+      {value === '__new' ? <div className="field"><label htmlFor={`${id}-new`}>Element name</label><input className="input" id={`${id}-new`} value={newName} onChange={(e) => onNewName(e.target.value)} placeholder="e.g. Alternative fuels" /></div> : null}
+    </>
+  );
+}
+
+/** Drawer form to add a requirement to the question bank, or edit an existing one. */
+export function QuestionForm({ ws, editing, onClose, onSave }: {
+  ws: WorkspaceProps; editing?: Question; onClose: () => void;
+  onSave: (q: Question, extra: { element?: Element | null; section?: Section | null }) => void;
+}) {
+  const { S, sd, ix } = ws;
+  const box = useDialog<HTMLFormElement>(onClose);
+  const sea = S.key === 'sea';
+  const [scope, setScope] = useState<Scope>(editing?.scope ?? 'ship');
+  const [type, setType] = useState<RequirementType>(editing?.type ?? 'ranking');
+  const [section, setSection] = useState(editing ? editing.section : '');
+  const [element, setElement] = useState(editing ? editing.element : '');
+  const [newSecCode, setNewSecCode] = useState('');
+  const [newSecName, setNewSecName] = useState('');
+  const [newCode, setNewCode] = useState('');
+  const [newName, setNewName] = useState('');
+  /* Inland: the element inside the section ('' = none, '__new' = type a name). */
+  const [subEl, setSubEl] = useState(editing?.subElement ?? '');
+  const [newSubEl, setNewSubEl] = useState('');
+  const [text, setText] = useState(editing?.text ?? '');
+  const [points, setPoints] = useState(String(editing?.points ?? 5));
+  const [guidance, setGuidance] = useState(editing?.guidance ?? '');
+  const [all, setAll] = useState(editing ? editing.ship === 'all' : !sea);
+  const [ships, setShips] = useState<string[]>(editing && editing.ship !== 'all' ? editing.ship : sea ? ['oil'] : []);
+  const [tags, setTags] = useState<string[]>(editing?.tags ?? []);
+  const [error, setError] = useState('');
+
+  /* Sea: sections hold elements. Inland: a section is itself the element (B10, B20 …). */
+  const sections = sea ? sd.sections.filter((s) => s.scope === scope && s.type === type) : sd.elements;
+  const sectionCode = section || sections[0]?.code || '__new';
+  const newSection = !editing && sectionCode === '__new';
+  const elements = sea && !newSection ? sd.elements.filter((e) => e.scope === scope && e.type === type && e.section === sectionCode) : [];
+  const elementCode = sea ? (newSection ? '__new' : element || elements[0]?.code || '__new') : sectionCode;
+  const reset = (fn: () => void) => { fn(); setSection(''); setElement(''); };
+  const subElements = !sea ? [...new Set(sd.questions.filter((q) => q.element === elementCode && q.subElement).map((q) => q.subElement as string))] : [];
+  const knownTags = [...new Set(sd.questions.flatMap((q) => q.tags ?? []))];
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return setError('Write the requirement text.');
+    if (!all && !ships.length) return setError(`Pick at least one ${S.unit.toLowerCase()} type.`);
+    const t: RequirementType = sea ? type : 'ranking';
+    const chosenSub = sea ? undefined : subEl === '__new' ? newSubEl.trim() : subEl;
+    if (!sea && subEl === '__new' && !chosenSub) return setError('Give the new element a name.');
+    if (editing) {
+      return onSave({
+        ...editing, text: text.trim(), points: t === 'ranking' ? Number(points) || 0 : undefined,
+        guidance: t === 'visual' ? guidance : editing.guidance, ship: all ? 'all' : ships, tags: tags.length ? tags : undefined,
+        subElement: sea ? editing.subElement : chosenSub || undefined,
+      }, {});
+    }
+    let secCode = sectionCode;
+    let newSec: Section | null = null;
+    let elCode = elementCode;
+    let newEl: Element | null = null;
+    if (sea && newSection) {
+      if (!/^\d+$/.test(newSecCode) || !newSecName.trim()) return setError('Give the new section a number code and a name.');
+      secCode = newSecCode;
+      newSec = { key: `${scope}|${type}|${secCode}`, code: secCode, name: newSecName.trim(), scope, type };
+      if (ix.sec.has(newSec.key)) return setError(`Section ${secCode} already exists.`);
+    }
+    if (!sea && sectionCode === '__new') {
+      const code = newSecCode.trim().toUpperCase();
+      if (!/^B\d+$/.test(code) || !newSecName.trim()) return setError('Give the new section a code like B80 and a name.');
+      elCode = code;
+      newEl = { key: `ship|ranking|${code}`, code, name: newSecName.trim() };
+      if (ix.el.has(newEl.key)) return setError(`Section ${code} already exists.`);
+    }
+    if (sea && elementCode === '__new') {
+      if (!/^\d+$/.test(newCode) || !newName.trim()) return setError('Give the new element a number code and a name.');
+      elCode = newCode;
+      newEl = { key: `${scope}|${type}|${elCode}`, code: elCode, name: newName.trim(), section: secCode, roles: [], scope, type };
+      if (ix.el.has(newEl.key)) return setError(`Element ${elCode} already exists.`);
+    }
+    let code: string, id: string;
+    if (sea) {
+      const n = sd.questions.filter((x) => x.scope === scope && x.type === type && x.element === elCode).length + 1;
+      code = `${elCode}.${n + 100}`;
+      id = `${scope[0].toUpperCase()}${type[0].toUpperCase()}-${code}`;
+    } else {
+      const used = sd.questions.filter((x) => x.element === elCode).map((x) => x.code.split(' ')[1]);
+      const letter = 'abcdefghijklmnopqrstuvwxyz'.split('').find((l) => !used.includes(l)) ?? 'z';
+      code = `${elCode} ${letter}`;
+      id = `IB-${elCode}${letter}`;
+    }
+    onSave({
+      id, code, scope: sea ? scope : 'ship', type: t, section: sea ? secCode : elCode, element: elCode, text: text.trim(),
+      points: t === 'ranking' ? Number(points) || 0 : undefined, guidance: t === 'visual' ? guidance : undefined,
+      ship: all ? 'all' : ships, added: true, tags: tags.length ? tags : undefined, subElement: chosenSub || undefined,
+    }, { element: newEl, section: newSec });
+  };
+
+  const title = editing ? `Edit ${editing.code}` : 'Add requirement';
+  return (
+    <div className="drawer-back" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <form className={`drawer ws-${S.key}`} onSubmit={submit} role="dialog" aria-modal="true" aria-label={title} ref={box}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2>{title}</h2><button type="button" className="btn sm ghost" onClick={onClose}>Close</button></div>
+        {editing ? (
+          <div className="notice small">Section and element stay as they are, so the code does not change. Published checklists keep the wording they were published with; new checklists use this version.</div>
+        ) : null}
+        {sea && !editing ? (
+          <>
+            <div className="field"><label>Used in</label>
+              <div className="seg">{S.scopes.map((s) => <button type="button" key={s.id} className={scope === s.id ? 'on' : ''} onClick={() => reset(() => { setScope(s.id); if (s.id === 'office' && type === 'visual') setType('ranking'); })}>{s.name}</button>)}</div>
+            </div>
+            <div className="field"><label>Part</label>
+              <div className="seg">{S.parts.filter((p) => scope === 'ship' || p.id !== 'visual').map((p) => <button type="button" key={p.id} className={type === p.id ? 'on' : ''} onClick={() => reset(() => setType(p.id as RequirementType))}>{p.name}</button>)}</div>
+              <span className="hint">{S.parts.find((p) => p.id === type)?.hint}</span>
+            </div>
+          </>
+        ) : null}
+        {!editing ? (
+          <>
+            <div className="field"><label htmlFor="fsec">Section</label>
+              <select className="input" id="fsec" value={sectionCode} onChange={(e) => { setSection(e.target.value); setElement(''); }}>
+                {sections.map((s) => <option key={s.key} value={s.code}>{s.code} {s.name}</option>)}<option value="__new">New section…</option>
+              </select>
+            </div>
+            {sectionCode === '__new' ? (
+              <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 8 }}>
+                <div className="field"><label htmlFor="fnsc">Code</label><input className="input" id="fnsc" value={newSecCode} onChange={(e) => setNewSecCode(e.target.value)} placeholder={sea ? 'e.g. 1900' : 'e.g. B80'} /></div>
+                <div className="field"><label htmlFor="fnsn">Section name</label><input className="input" id="fnsn" value={newSecName} onChange={(e) => setNewSecName(e.target.value)} /></div>
+              </div>
+            ) : null}
+            {!sea && !newSection ? <SubElementField id="fsub" value={subEl} onChange={setSubEl} options={subElements} newName={newSubEl} onNewName={setNewSubEl} /> : null}
+            {sea ? (
+              <>
+                <div className="field"><label htmlFor="fel">Element</label>
+                  <select className="input" id="fel" value={elementCode} disabled={newSection} onChange={(e) => setElement(e.target.value)}>
+                    {elements.map((x) => <option key={x.key} value={x.code}>{x.code} {x.name}</option>)}<option value="__new">New element…</option>
+                  </select>
+                </div>
+                {elementCode === '__new' ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 8 }}>
+                    <div className="field"><label htmlFor="fnc">Code</label><input className="input" id="fnc" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="e.g. 1810" /></div>
+                    <div className="field"><label htmlFor="fnn">Element name</label><input className="input" id="fnn" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </>
+        ) : null}
+        {editing && !sea ? <SubElementField id="fsub" value={subEl} onChange={setSubEl} options={subElements} newName={newSubEl} onNewName={setNewSubEl} /> : null}
+        <div className="field"><label htmlFor="ft">Requirement (required)</label><textarea className="input" id="ft" value={text} onChange={(e) => setText(e.target.value)} /></div>
+        {!sea || type === 'ranking' ? <div className="field"><label htmlFor="fpt">Points</label><input className="input num" style={{ maxWidth: 120 }} type="number" min={0} id="fpt" value={points} onChange={(e) => setPoints(e.target.value)} /></div> : null}
+        {sea && type === 'visual' ? <div className="field"><label htmlFor="fg">Inspection focus</label><textarea className="input" id="fg" value={guidance} onChange={(e) => setGuidance(e.target.value)} /></div> : null}
+        {sea ? (
+          <div className="field"><label>Applies to</label>
+            <div className="chips">
+              <button type="button" className={`chip${all ? ' on' : ''}`} onClick={() => setAll(!all)}>All types</button>
+              {!all ? S.shipTypes.map((t) => <button type="button" key={t.id} className={`chip${ships.includes(t.id) ? ' on' : ''}`} onClick={() => setShips((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : [...p, t.id]))}>{t.name}</button>) : null}
+            </div>
+          </div>
+        ) : null}
+        <TagPicker value={tags} onChange={setTags} known={knownTags} />
+        {error ? <div className="pill bad" role="alert" style={{ justifySelf: 'start' }}>{error}</div> : null}
+        <div style={{ display: 'flex', gap: 8 }}><button type="submit" className="btn primary">{editing ? 'Save changes' : 'Add to question bank'}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
+      </form>
+    </div>
+  );
+}

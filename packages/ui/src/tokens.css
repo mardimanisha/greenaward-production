@@ -1,0 +1,29 @@
+/* @gaf/ui: colour, font and workspace tokens shared by the web app (and later the public site). */
+/* Green Award theme tokens. Console layout: Sidebar on the same light blue-grey ground as the work area (logo #F2F5FC), logo emblem plus wordmark, workspace accent Sea blue #0081C6 or Inland lime #9DAD20, logo red #EE3D42 for alerts. Fonts follow greenaward.org: Source Sans + Roboto. */
+:root{
+  --bg:#F2F5FC; --surface:#FFFFFF; --surface-2:#EEF2F8; --ink:#0B2340; --muted:#56677D; --line:#DCE3EE; --line-2:#E8EDF5;
+  --nav-active:#E8EEF7;
+  --side-bg:color-mix(in srgb,var(--brand) 4%,var(--bg)); --side-ink:var(--ink); --side-mute:var(--muted); --side-hover:var(--nav-active); --side-active:var(--nav-active); --side-line:var(--line);
+  --good:#2E7D32; --good-tint:#E3F2E4; --warn:#9A5B00; --warn-tint:#FFF1DA; --bad:#D6303A; --bad-tint:#FDE8E9;
+  --sea:#0081C6; --sea-ink:#006BA6; --sea-tint:#E0F0FA; --inland:#9DAD20; --inland-ink:#5E690C; --inland-tint:#EFF3D3;
+  --brand:#0081C6; --brand-ink:#006BA6; --brand-tint:#E0F0FA; --on-brand:#FFFFFF;
+  --phone:#0B1B2B;
+  --f-display:var(--font-display,"Roboto"),"Segoe UI",system-ui,sans-serif;
+  --f-body:var(--font-body,"Source Sans 3"),"Source Sans Pro","Segoe UI",system-ui,sans-serif;
+  --f-mono:var(--font-mono,"Roboto Mono"),ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#06111F; --surface:#0B1A2C; --surface-2:#10223A; --ink:#E6EDF5; --muted:#93A6BD; --line:#1A2E47; --line-2:#142740;
+  --nav-active:#132A45;
+  --good:#5CCB7A; --good-tint:#10301B; --warn:#F5B85A; --warn-tint:#2E2210; --bad:#FF6B70; --bad-tint:#3A1518;
+  --sea-ink:#5BBDF0; --sea-tint:#0A2A44; --inland-ink:#C6D64A; --inland-tint:#232B0B;
+  --brand-ink:#5BBDF0; --brand-tint:#0A2A44; --phone:#000000; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#06111F; --surface:#0B1A2C; --surface-2:#10223A; --ink:#E6EDF5; --muted:#93A6BD; --line:#1A2E47; --line-2:#142740;
+  --nav-active:#132A45;
+  --good:#5CCB7A; --good-tint:#10301B; --warn:#F5B85A; --warn-tint:#2E2210; --bad:#FF6B70; --bad-tint:#3A1518;
+  --sea-ink:#5BBDF0; --sea-tint:#0A2A44; --inland-ink:#C6D64A; --inland-tint:#232B0B;
+  --brand-ink:#5BBDF0; --brand-tint:#0A2A44; --phone:#000000; color-scheme:dark}
+
+.ws-sea{--brand:var(--sea);--brand-ink:var(--sea-ink);--brand-tint:var(--sea-tint);--on-brand:#FFFFFF}
+.ws-inland{--brand:var(--inland);--brand-ink:var(--inland-ink);--brand-tint:var(--inland-tint);--on-brand:#1D2305}

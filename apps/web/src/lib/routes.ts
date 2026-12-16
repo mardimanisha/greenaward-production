@@ -1,0 +1,61 @@
+import type { SchemeKey } from '@gaf/checklist-schema';
+
+/** All in-app links. Pages are statically exported, so record ids travel as query parameters. */
+export const routes = {
+  dashboard: (s: SchemeKey) => `/${s}/`,
+  audits: (s: SchemeKey) => `/${s}/audits/`,
+  newAudit: (s: SchemeKey, vesselId?: string) => `/${s}/audits/new/${vesselId ? `?vessel=${vesselId}` : ''}`,
+  /** `focus` opens the sheet on one requirement (`q`) or ranking element (`el`) and highlights it. */
+  auditSheet: (s: SchemeKey, id: string, focus?: { q?: string; el?: string }) =>
+    `/${s}/audits/sheet/?id=${id}${focus?.q ? `&q=${encodeURIComponent(focus.q)}` : ''}${focus?.el ? `&el=${encodeURIComponent(focus.el)}` : ''}`,
+  findings: (s: SchemeKey) => `/${s}/findings/`,
+  applications: (s: SchemeKey, id?: string) => `/${s}/applications/${id ? `?id=${id}` : ''}`,
+  /** `id` opens that company's details. */
+  companies: (s: SchemeKey, id?: string) => `/${s}/companies/${id ? `?id=${encodeURIComponent(id)}` : ''}`,
+  /** `find` opens the list filtered to that name or number. */
+  ships: (s: SchemeKey, find?: string) => `/${s}/ships/${find ? `?q=${encodeURIComponent(find)}` : ''}`,
+  types: (s: SchemeKey) => `/${s}/types/`,
+  questions: (s: SchemeKey) => `/${s}/admin/questions/`,
+  builder: (s: SchemeKey, fromId?: string) => `/${s}/admin/builder/${fromId ? `?from=${fromId}` : ''}`,
+  checklists: (s: SchemeKey) => `/${s}/admin/checklists/`,
+  matrix: (s: SchemeKey) => `/${s}/admin/matrix/`,
+  users: (s: SchemeKey) => `/${s}/admin/users/`,
+  /** Survey / inspection assignment sheet (SSA, OAA): the briefing for one audit. */
+  brief: (s: SchemeKey, id: string) => `/${s}/audits/brief/?id=${id}`,
+  planning: (s: SchemeKey) => `/${s}/planning/`,
+  reports: (s: SchemeKey) => `/${s}/reports/`,
+  reportDoc: (s: SchemeKey, id: string, kind: string) => `/${s}/reports/doc/?id=${id}&kind=${kind}`,
+  sync: (s: SchemeKey) => `/${s}/sync/`,
+  library: (s: SchemeKey) => `/${s}/library/`,
+  certificates: (s: SchemeKey) => `/${s}/certificates/`,
+  invoices: (s: SchemeKey) => `/${s}/invoices/`,
+  statistics: (s: SchemeKey) => `/${s}/statistics/`,
+  vesselReport: (s: SchemeKey, vesselId: string, tab: 'benchmark' | 'history' | 'certification' = 'benchmark') => `/${s}/statistics/vessel/?id=${encodeURIComponent(vesselId)}${tab === 'benchmark' ? '' : `&tab=${tab}`}`,
+  co2: (s: SchemeKey) => `/${s}/co2/`,
+  /** Ship waste verification (seagoing only). `imo` opens that ship's criteria. */
+  shipWaste: (s: SchemeKey, imo?: string) => `/${s}/ship-waste/${imo ? `?imo=${encodeURIComponent(imo)}` : ''}`,
+};
+
+export type PageId = 'dashboard' | 'audits' | 'new' | 'findings' | 'applications' | 'companies' | 'ships' | 'types' | 'questions' | 'builder' | 'checklists' | 'matrix' | 'users'
+  | 'planning' | 'reports' | 'sync' | 'library' | 'certificates' | 'invoices' | 'statistics' | 'vessel' | 'co2' | 'shipwaste';
+
+/** Which sidebar item a path belongs to. */
+export function pageFromPath(path: string): PageId {
+  const p = path.replace(/^\/(sea|inland)/, '').replace(/\/+$/, '');
+  if (p.startsWith('/audits/new')) return 'new';
+  if (p.startsWith('/audits')) return 'audits';
+  if (p.startsWith('/findings')) return 'findings';
+  if (p.startsWith('/applications')) return 'applications';
+  if (p.startsWith('/companies')) return 'companies';
+  if (p.startsWith('/ships')) return 'ships';
+  if (p.startsWith('/types')) return 'types';
+  if (p.startsWith('/admin/questions')) return 'questions';
+  if (p.startsWith('/admin/builder')) return 'builder';
+  if (p.startsWith('/admin/checklists')) return 'checklists';
+  if (p.startsWith('/admin/matrix')) return 'matrix';
+  if (p.startsWith('/admin/users')) return 'users';
+  if (p.startsWith('/statistics/vessel')) return 'vessel';
+  if (p.startsWith('/ship-waste')) return 'shipwaste';
+  for (const id of ['planning', 'reports', 'sync', 'library', 'certificates', 'invoices', 'statistics', 'co2'] as const) if (p.startsWith(`/${id}`)) return id;
+  return 'dashboard';
+}

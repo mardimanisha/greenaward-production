@@ -1,0 +1,9 @@
+{
+  "SupabaseUrl": "CHANGE-ME",
+  "SupabaseAnonKey": "CHANGE-ME",
+  "ConsoleUrl": "CHANGE-ME",
+  "PortalUrl": "CHANGE-ME",
+  "StaffTwoFactor": "off",
+  "MailTransport": "log",
+  "AlertEmail": ""
+}

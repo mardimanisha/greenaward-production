@@ -1,0 +1,6 @@
+# Prisma client, written by `prisma generate` (runs on npm install)
+src/generated/
+# Built-in development database files
+.data/
+# Green Award register exports (personal data). They go into the database, never into Git.
+/data/

@@ -1,0 +1,81 @@
+'use client';
+
+import { useState } from 'react';
+import { ENGINE_DEFAULT, type EngineConfig } from '@gaf/scoring-engine';
+import type { EmissionLevel } from '@gaf/checklist-schema';
+
+/** A list of options the audit sheet offers: rename, remove, add. */
+function ListEditor({ title, hint, items, onChange, idp }: { title: string; hint?: string; items: string[]; onChange: (v: string[]) => void; idp: string }) {
+  const [nv, setNv] = useState('');
+  const add = () => { const v = nv.trim(); if (!v || items.includes(v)) return; onChange([...items, v]); setNv(''); };
+  return (
+    <div className="field">
+      <span className="flabel">{title}</span>
+      {hint ? <span className="hint">{hint}</span> : null}
+      <div style={{ display: 'grid', gap: 6 }}>
+        {items.map((it, i) => (
+          <div key={i} style={{ display: 'flex', gap: 6 }}>
+            <input className="input" id={`${idp}-${i}`} aria-label={`${title} ${i + 1}`} value={it} onChange={(e) => onChange(items.map((x, j) => (j === i ? e.target.value : x)))} />
+            <button type="button" className="btn sm ghost" aria-label={`Remove ${it}`} disabled={items.length < 2} onClick={() => onChange(items.filter((_, j) => j !== i))}>Remove</button>
+          </div>
+        ))}
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input className="input" id={`${idp}-new`} aria-label={`New ${title.toLowerCase()}`} placeholder="Add an option" value={nv} onChange={(e) => setNv(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
+          <button type="button" className="btn sm" onClick={add}>Add</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const asInt = (raw: string, fallback: number) => { const n = Number(raw); return raw === '' || raw === '-' || Number.isNaN(n) ? fallback : Math.round(n); };
+
+/** Inland List A: the engine table's points and option lists, editable like the requirements below it. */
+export function EngineConfigCard({ cfg, onChange, onReset }: { cfg: EngineConfig; onChange: (patch: Partial<EngineConfig>) => void; onReset: () => void }) {
+  const [open, setOpen] = useState(true);
+  const edited = JSON.stringify(cfg) !== JSON.stringify(ENGINE_DEFAULT);
+  const points = (id: string, label: string, value: number, set: (n: number) => void, min?: number) => (
+    <input className="input num" style={{ maxWidth: 110 }} id={id} aria-label={label} type="number" step={1} min={min} value={value} onChange={(e) => set(asInt(e.target.value, value))} />
+  );
+  return (
+    <div className="card" style={{ display: 'grid', marginBottom: 16 }}>
+      <div className="card-h">
+        <div>
+          <h2>A. Engine performance</h2>
+          <p className="small muted">Scoring table and option lists. <b>Changes apply to the score straight away, also for inspections already started.</b> Points per engine come from its NOx and PM level, weighted by its share of the vessel&apos;s energy use.</p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {edited ? <span className="pill warn">Edited</span> : null}
+          <button className="btn sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Edit table'}</button>
+        </div>
+      </div>
+      {open ? (
+        <div style={{ padding: '4px 16px 16px', display: 'grid', gap: 16 }}>
+          <div className="tablewrap">
+            <table>
+              <thead><tr><th>Emission level</th><th>Points (NOx and PM, each)</th></tr></thead>
+              <tbody>
+                {(Object.entries(cfg.levels) as [EmissionLevel, number][]).map(([k, v]) => (
+                  <tr key={k}><td>{k}</td><td>{points(`lv-${k.replace(/\W+/g, '_')}`, `${k} points`, v, (n) => onChange({ levels: { ...cfg.levels, [k]: n } }))}</td></tr>
+                ))}
+                <tr><td>CCR 2 with SCR (NOx) or DPF (PM)</td><td>{points('eng-bonus', 'After-treatment points', cfg.ccr2Bonus, (n) => onChange({ ccr2Bonus: n }))}</td></tr>
+                <tr><td>Full electric (battery)</td><td>{points('eng-electric', 'Full electric points', cfg.electric, (n) => onChange({ electric: n }))}</td></tr>
+                <tr><td><b>Maximum score for part A</b></td><td>{points('eng-max', 'Maximum score for part A', cfg.max, (n) => onChange({ max: Math.max(0, n) }), 0)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 16 }}>
+            <ListEditor title="Applications" idp="ea" items={cfg.applications} onChange={(v) => onChange({ applications: v })} />
+            <ListEditor title="Fuels" idp="ef" hint="Fuels or applications containing the word battery score as full electric." items={cfg.fuels} onChange={(v) => onChange({ fuels: v })} />
+            <ListEditor title="After-treatment" idp="ex" hint="Names containing SCR or DPF earn the after-treatment points." items={cfg.afterTreatment} onChange={(v) => onChange({ afterTreatment: v })} />
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="btn" disabled={!edited} onClick={onReset}>Reset to GAF defaults</button>
+            <span className="hint">A Drive engine with an unknown NOx level always stays a show stopper.</span>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

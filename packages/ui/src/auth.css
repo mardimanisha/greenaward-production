@@ -1,0 +1,99 @@
+/* @gaf/ui account pages: sign up, sign in, two-factor code, password reset, invitations */
+/* The page is one screen tall: the brand panel stays put and only the form column scrolls. */
+.auth{height:100vh;height:100dvh;overflow:hidden;display:grid;grid-template-columns:minmax(300px,420px) minmax(0,1fr);background:var(--bg)}
+.auth-brand{position:relative;overflow:hidden;min-height:0;background:#003767;color:#FFFFFF;display:flex;flex-direction:column;justify-content:space-between;gap:32px;padding:40px 40px 48px;padding-left:max(40px,env(safe-area-inset-left,0px))}
+.auth-brand::after{content:"";position:absolute;left:0;right:0;bottom:0;height:8px;background:linear-gradient(90deg,#0081C6 0 50%,#9DAD20 50% 100%)}
+.auth-logo{display:inline-flex;align-items:center;gap:12px;color:#FFFFFF;text-decoration:none;font-family:var(--f-display);font-weight:700;font-size:20px}
+.auth-logo img{display:block;height:49px;width:auto;box-sizing:content-box;padding:5px 6px;background:#FFFFFF;border-radius:8px}
+.auth-logo span{display:grid;line-height:1.1}
+.auth-logo small{font-family:var(--f-body);font-weight:500;font-size:13px;color:#C9D8E8}
+.auth-pitch{display:grid;gap:10px;max-width:30ch}
+.auth-pitch h2{font-size:30px;font-weight:700;line-height:1.15;color:#FFFFFF}
+.auth-pitch p{color:#C9D8E8;font-size:16px;line-height:1.5}
+.auth-tagline{color:#9DB3CB;font-size:13px;letter-spacing:.04em}
+.auth-main{position:relative;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:28px;padding-block:48px 32px;padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}
+/* Short forms sit in the middle; long ones start at the top and scroll (never cut off above). */
+.auth-card{width:100%;max-width:480px;display:grid;gap:22px;margin-top:auto}
+.auth-foot{margin-top:auto}
+.auth-card.wide{max-width:560px}
+.auth-foot{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;font-size:12.5px;color:var(--muted)}
+.auth-foot a{color:var(--muted)}
+.auth-heading{display:grid;gap:6px}
+.auth-heading h1{font-size:28px;font-weight:700;letter-spacing:-.01em}
+.auth-heading p{color:var(--muted);font-size:15px;max-width:54ch}
+.auth-form{display:grid;gap:16px}
+.auth-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.auth-row > *{min-width:0}
+.auth-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px}
+.auth-actions .btn{padding:10px 18px;font-size:14.5px}
+.btn.block{width:100%;justify-content:center}
+.auth-links{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px}
+.auth-note{font-size:14px;color:var(--muted)}
+.auth-note a,.auth-links a{color:var(--sea-ink);font-weight:600}
+.auth-divider{height:1px;background:var(--line)}
+.btn:disabled,.btn[aria-busy="true"]{opacity:.65;cursor:progress}
+
+/* fields */
+.af-field{display:grid;gap:6px}
+.af-head{display:grid;gap:6px}
+/* Two fields side by side share rows (label and hint, input, notes and error), so their inputs line up
+   even when only one has a hint or a label that wraps. */
+@media (min-width:521px){
+  .auth-row:has(> .af-field){row-gap:0}
+  .auth-row > .af-field{grid-row:span 4;grid-template-rows:subgrid;row-gap:0}
+  .auth-row > .af-field > * + *{margin-top:6px}
+  .auth-row > .af-field > .af-rules{margin-top:8px}
+}
+.af-field label,.af-code legend,.af-group legend{font-size:14px;font-weight:600;color:var(--ink)}
+.af-optional{font-weight:400;color:var(--muted)}
+.af-hint{font-size:13px;color:var(--muted)}
+.af-field .input,.af-code .input{padding:10px 12px;font-size:15px;border-radius:8px;background:var(--surface)}
+.af-field .input:focus,.af-code .input:focus{outline:2px solid var(--sea);outline-offset:0;border-color:var(--sea)}
+.has-error .input{border-color:var(--bad)}
+.af-error{font-size:13px;color:var(--bad);font-weight:500}
+.af-password{position:relative;display:flex}
+.af-password .input{padding-right:70px}
+.af-reveal{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:var(--sea-ink);font-weight:600;font-size:13px;padding:6px 8px;border-radius:6px}
+.af-reveal:hover{background:var(--nav-active)}
+.af-rules{list-style:none;margin:2px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:13px;color:var(--muted)}
+.af-rules li{display:flex;gap:6px;align-items:baseline}
+.af-rules li.ok{color:var(--good)}
+.af-code{border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}
+.af-code-boxes{display:flex;gap:8px}
+.af-code-boxes .input{width:48px;height:56px;text-align:center;font-size:22px;font-family:var(--f-mono);padding:0}
+.af-group{border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}
+.af-check{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;line-height:1.4;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer}
+.af-check input{width:18px;height:18px;margin:1px 0 0;accent-color:var(--sea);flex:none}
+.af-check.on{border-color:var(--sea);background:var(--sea-tint)}
+.af-checks{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.af-summary{border:1px solid var(--bad);background:var(--bad-tint);border-radius:10px;padding:14px 16px;display:grid;gap:6px;color:var(--ink)}
+.af-summary:focus{outline:2px solid var(--bad);outline-offset:2px}
+.af-summary ul{margin:0;padding-left:18px;display:grid;gap:2px}
+.af-summary a{color:var(--bad);font-weight:500}
+.af-alert{border-radius:10px;padding:12px 14px;font-size:14px;border:1px solid}
+.af-alert.bad{border-color:var(--bad);background:var(--bad-tint);color:var(--bad)}
+.af-alert.good{border-color:var(--good);background:var(--good-tint);color:var(--good)}
+.af-alert.info{border-color:var(--line);background:var(--surface);color:var(--muted)}
+
+/* sign-up steps */
+.af-steps{display:flex;gap:6px;list-style:none;margin:0;padding:0}
+.af-steps li{flex:1;display:grid;gap:6px;font-size:12.5px;color:var(--muted)}
+.af-steps li::before{content:"";height:4px;border-radius:99px;background:var(--line)}
+.af-steps li.done::before,.af-steps li.on::before{background:var(--sea)}
+.af-steps li.on{color:var(--ink);font-weight:600}
+.af-review{display:grid;gap:4px;font-size:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.af-review .kv span:first-child{color:var(--muted)}
+
+@media (max-width:860px){
+  .auth{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .auth-brand{flex-direction:row;align-items:center;padding:16px max(16px,env(safe-area-inset-left,0px)) 20px}
+  .auth-pitch,.auth-tagline{display:none}
+  .auth-logo{font-size:18px}
+  .auth-logo img{height:40px}
+  .auth-main{padding-block:28px 24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+}
+@media (max-width:520px){
+  .auth-row,.af-checks,.af-rules{grid-template-columns:minmax(0,1fr)}
+  .af-code-boxes{gap:6px}
+  .af-code-boxes .input{width:42px;height:50px}
+}

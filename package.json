@@ -1,0 +1,27 @@
+{
+  "name": "gaf-production",
+  "private": true,
+  "description": "Green Award production: staff console, client portal and API, on Vercel and AWS",
+  "packageManager": "npm@11.12.0",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev --filter=@gaf/web --filter=@gaf/portal",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "dev:web": "turbo run dev --filter=@gaf/web",
+    "dev:portal": "turbo run dev --filter=@gaf/portal",
+    "e2e": "npm run e2e --workspace @gaf/e2e"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.0",
+    "typescript": "~5.9.3"
+  }
+}

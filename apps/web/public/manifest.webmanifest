@@ -1,0 +1,12 @@
+{
+  "name": "Green Award",
+  "short_name": "Green Award",
+  "description": "Green Award certification platform: Seagoing and Inland audits",
+  "start_url": "/sea/",
+  "display": "standalone",
+  "background_color": "#F2F5FC",
+  "theme_color": "#003767",
+  "icons": [
+    { "src": "/brand/green-award-icon.jpg", "sizes": "192x192", "type": "image/jpeg" }
+  ]
+}

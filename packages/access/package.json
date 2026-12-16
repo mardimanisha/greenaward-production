@@ -1,0 +1,20 @@
+{
+  "name": "@gaf/access",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Staff roles and permissions, shared by the console and the API so both apply one set of rules",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

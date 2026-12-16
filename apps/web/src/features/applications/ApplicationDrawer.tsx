@@ -1,0 +1,129 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import { apiDownload } from '@gaf/auth';
+import { useDialog } from '@/components/use-dialog';
+import { applicationStatusLabel, applicationTitle, applicationTone, needsNote, NEXT_STATUSES, type Application, type ApplicationStatus } from '@/lib/applications';
+import { fmtDate } from '@/lib/format';
+import { routes } from '@/lib/routes';
+import { typeName, type SchemeConfig } from '@/lib/schemes';
+
+const actionLabel = (from: ApplicationStatus, to: ApplicationStatus, kind: Application['kind']): string => {
+  if (to === 'Under review') return from === 'New' ? 'Start initial review' : 'Information received';
+  if (to === 'Accepted') return kind === 'ship' ? 'Accept and email client' : 'Approve company and email client';
+  if (to === 'More information needed') return 'Email client for information';
+  return 'Reject and email client';
+};
+
+/** One application: details, history and the reviewer's next step. */
+export function ApplicationDrawer({ S, app, canDecide, canPlan, onClose, onDecide }: {
+  S: SchemeConfig; app: Application; canDecide: boolean; canPlan: boolean; onClose: () => void;
+  onDecide: (status: ApplicationStatus, note?: string) => string | null | Promise<string | null>;
+}) {
+  const box = useDialog<HTMLDivElement>(onClose);
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<ApplicationStatus | null>(null);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const next = NEXT_STATUSES[app.status];
+  const vessel = app.ship ? S.vessels.find((v) => v.ref === app.ship!.number) : undefined;
+  const rows: [string, string][] = [
+    ...(app.ship
+      ? [[`${S.unit} type`, typeName(S, app.ship.type)], [S.idLabel, app.ship.number], ['Flag', app.ship.flag || '–'], ['Company', app.company]] as [string, string][]
+      : [['Organisation type', app.organisation?.type ?? '–'], ['Country', app.organisation?.country ?? '–']] as [string, string][]),
+    ['Contact person', app.contact],
+    ['Email', app.email],
+    ['Received', fmtDate(app.received)],
+    ['Source', app.source],
+  ];
+
+  const act = async (status: ApplicationStatus) => {
+    if (busy) return;
+    setError('');
+    if (needsNote(status) && asking !== status) { setAsking(status); return; }
+    if (needsNote(status) && !note.trim()) return setError(status === 'Rejected' ? 'Give the reason for rejecting.' : 'Say what information is needed.');
+    setBusy(true);
+    const problem = await onDecide(status, needsNote(status) ? note.trim() : undefined);
+    setBusy(false);
+    if (problem) return setError(problem);
+    setAsking(null);
+    setNote('');
+  };
+
+  return (
+    <div className="drawer-back" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`drawer ws-${S.key}`} role="dialog" aria-modal="true" ref={box} aria-label={`Application ${app.ref}`}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div>
+            <div className="small mono muted">{app.ref} · {app.shipWaste ? 'Ship Waste module' : app.kind === 'ship' ? `${S.unit} registration` : 'Company registration'}</div>
+            <h2>{applicationTitle(app)}</h2>
+          </div>
+          <button type="button" className="btn sm ghost" onClick={onClose}>Close</button>
+        </div>
+        <span className={`pill status ${applicationTone(app.status)}`} style={{ justifySelf: 'start' }}>{applicationStatusLabel(app.status)}</span>
+        <div className="card" style={{ padding: '12px 16px', display: 'grid', gap: 8 }}>
+          {rows.map(([k, v]) => <div key={k} className="kv"><span className="muted">{k}</span><span style={{ textAlign: 'right', overflowWrap: 'anywhere' }}>{v}</span></div>)}
+        </div>
+
+        {app.files?.length ? (
+          <div style={{ display: 'grid', gap: 8 }}>
+            <h3>Documents</h3>
+            {app.files.map((f) => (
+              <div key={f.id} className="kv small">
+                <span style={{ overflowWrap: 'anywhere' }}>{f.name}{f.size ? <span className="muted"> · {Math.max(1, Math.round(f.size / 1024))} KB</span> : null}</span>
+                {f.uploaded
+                  ? <button type="button" className="btn sm" onClick={() => { setError(''); apiDownload(`/documents/${f.id}/content`, f.name).catch((e: Error) => setError(e.message)); }}>Download</button>
+                  : <span className="muted">Not uploaded</span>}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <div style={{ display: 'grid', gap: 8 }}>
+          <h3>History</h3>
+          {app.history.map((h, i) => (
+            <div key={i} className="small">
+              <b>{h.status === 'New' ? 'Received' : applicationStatusLabel(h.status)}</b> <span className="muted">· {fmtDate(h.date)} · {h.by}</span>
+              {h.note ? <div className="muted">“{h.note}”</div> : null}
+            </div>
+          ))}
+        </div>
+
+        {app.status === 'Accepted' && app.shipWaste ? <p className="hint">Agree the date and port of the onboard verification with the client by email. It is not planned as a certification {S.audit.toLowerCase()}.</p> : null}
+        {app.status === 'Accepted' && vessel && !app.shipWaste ? (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {canPlan ? <Link className="btn primary" href={routes.newAudit(S.key, vessel.id)}>Plan {S.audit.toLowerCase()}</Link> : null}
+            <Link className="btn" href={routes.ships(S.key)}>View {S.units.toLowerCase()}</Link>
+          </div>
+        ) : null}
+
+        {asking ? (
+          <div className="field">
+            <label htmlFor="ap-note">{asking === 'Rejected' ? 'Reason for rejecting' : 'What is needed from the applicant?'}</label>
+            <textarea className="input" id="ap-note" autoFocus aria-describedby="ap-note-h" value={note} onChange={(e) => setNote(e.target.value)} />
+            <span className="hint" id="ap-note-h">{app.email ? `${app.contact || 'The client'} gets this text by email (${app.email}).` : 'The client gets this text by email.'}</span>
+          </div>
+        ) : null}
+        {error ? <div className="notice small" role="alert">{error}</div> : null}
+
+        {!canDecide && next.length ? <p className="hint">Only an administrator, certification manager or certification officer can decide on applications.</p> : null}
+        {canDecide && next.length ? (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {asking ? (
+              <>
+                <button type="button" className="btn primary" disabled={busy} onClick={() => void act(asking)}>{asking === 'Rejected' ? 'Send rejection to client' : 'Send request to client'}</button>
+                <button type="button" className="btn" onClick={() => { setAsking(null); setError(''); }}>Back</button>
+              </>
+            ) : next.map((s, i) => (
+              <button key={s} type="button" className={`btn${i === 0 ? ' primary' : ''}`} style={s === 'Rejected' ? { color: 'var(--bad)' } : undefined} disabled={busy} onClick={() => void act(s)}>
+                {actionLabel(app.status, s, app.kind)}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {canDecide && next.includes('Accepted') && !asking ? <p className="hint">The client is emailed as soon as you accept, ask for information or reject.</p> : null}
+      </div>
+    </div>
+  );
+}
