@@ -21,7 +21,7 @@ const SEVERITIES: Severity[] = ['Critical', 'Major', 'Minor', 'Observation'];
  * answer earns, and the remark and finding below when used. Keys C / N / A (or Y, 1, 2, 3) answer the requirement that has
  * the focus and move on to the next open one.
  */
-export function ItemCard({ S, q, a, locked, findingOpen, onChange, focused, onLocate, compact }: { S: SchemeConfig; q: Question; a?: Answer; locked: boolean; /** A reviewer can still raise findings on a submitted sheet. */ findingOpen?: boolean; onChange: (patch: Partial<Answer>) => void; focused?: boolean; onLocate?: () => void; /** Field-app view: short answer words. */ compact?: boolean }) {
+export function ItemCard({ S, q, a, locked, findingOpen, onChange, focused, onLocate, compact, roles }: { S: SchemeConfig; q: Question; a?: Answer; locked: boolean; /** A reviewer can still raise findings on a submitted sheet. */ findingOpen?: boolean; onChange: (patch: Partial<Answer>) => void; focused?: boolean; onLocate?: () => void; /** Field-app view: short answer words. */ compact?: boolean; /** Who to interview, from the element when the requirement has none of its own. */ roles?: string[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const findingLocked = locked && !findingOpen;
   const [showRemark, setShowRemark] = useState(!!a?.remark);
@@ -91,7 +91,7 @@ export function ItemCard({ S, q, a, locked, findingOpen, onChange, focused, onLo
       {shown.prompt ? <div className="small muted">{shown.prompt}</div> : null}
       <div className="q-text" lang={shown.text === q.text ? 'en' : lang}>{shown.text}</div>
       {q.guidance ? <div className="q-guid"><b>{t('q.focus')}</b> {q.guidance}</div> : null}
-      {q.interview?.length ? <div className="roles"><span className="small muted">{t('el.interview')}</span>{q.interview.map((r) => <span key={r} className="role">{r}</span>)}</div> : null}
+      {(q.interview?.length ? q.interview : roles ?? []).length ? <div className="roles"><span className="small muted">{t('el.interview')}</span>{(q.interview?.length ? q.interview : roles!).map((r) => <span key={r} className="role">{r}</span>)}</div> : null}
       {inland ? (
         <div className="score-row" role="group" aria-label={`Points for ${q.code}`}>
           <label className="score-in" htmlFor={`pt-${q.id}`}>

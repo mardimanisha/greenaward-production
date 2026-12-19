@@ -58,29 +58,20 @@ export function Shortfall({ score, items }: { score: ElementScore; items: Elemen
 
 const TONE: Record<ElementScore['status'], string> = { pass: 'good', below: 'bad', open: 'neutral', na: 'neutral' };
 
-/** Element (norm group) header: name, who to interview on one line and, for ranking, the element score on one line. */
-export function ElementHead({ el, score, compact, items }: { el: Pick<Element, 'code' | 'name' | 'roles'>; score?: ElementScore; compact?: boolean; /** Seagoing: the element's requirements and answers, to explain a shortfall. */ items?: ElementItem[] }) {
+/** Element (norm group) header on one line: code and name, then for ranking "65 / 80 · min 80" and, when short, "15 short". Who to interview is on each requirement. */
+export function ElementHead({ el, score, compact }: { el: Pick<Element, 'code' | 'name' | 'roles'>; score?: ElementScore; compact?: boolean; items?: ElementItem[] }) {
   const lang = useLang();
   const t = useT();
-  const roles = el.roles ?? [];
+  const scored = score && score.status !== 'na';
+  const short = scored && score.min ? Math.max(0, score.min - score.score) : 0;
   return (
-    <div className={`el-h${score ? ' scored' : ''}`}>
-      <div className="el-name">
-        <div style={{ fontWeight: 650 }}><span className="mono muted">{el.code}</span> {elementName(lang, el.code, el.name)}</div>
-        <div className="el-sub">
-          {score?.status === 'pass' ? <span className="pts-flag good">✓ {t('el.pass')}</span> : null}
-          {score?.status === 'na' ? <span className="pts-flag req">{t('el.na')}</span> : null}
-          {!compact && roles.length ? (
-            <span className="small muted el-roles" title={roles.join(', ')}>{t('el.interview')} {roles.slice(0, 3).join(', ')}{roles.length > 3 ? ` +${roles.length - 3}` : ''}</span>
-          ) : null}
-        </div>
+    <div className={`el-h one${compact ? ' compact' : ''}`}>
+      <div className="el-line">
+        <span className="el-title"><span className="mono">{el.code}</span> {elementName(lang, el.code, el.name)}</span>
+        {scored ? <span className={`el-score num ${TONE[score.status]}`}><b>{score.score}</b> / {score.max} · {score.min ? `min ${score.min}` : 'no minimum'}</span> : null}
+        {score?.status === 'na' ? <span className="pts-flag req">{t('el.na')}</span> : null}
+        {short ? <span className={`pts-flag ${score?.status === 'below' ? 'bad' : 'short'}`}>{short} short</span> : null}
       </div>
-      {score && score.status !== 'na' ? (
-        <div className="el-pts">
-          <PointsLine score={score.score} max={score.max} min={score.min} tone={TONE[score.status]} />
-          {items ? <Shortfall score={score} items={items} /> : null}
-        </div>
-      ) : null}
     </div>
   );
 }

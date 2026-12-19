@@ -5,10 +5,11 @@ import type { SchemeConfig } from '@/lib/schemes';
 import { lostItems, openPoints } from './ElementHead';
 
 /**
- * Live score for the audit sheet, verdict first: passing or not and by how much, then what to fix (or, once submitted,
- * the findings to be issued), then the totals. Same numbers in the laptop and field-app views.
+ * The panel beside the questions. Seagoing: the minimum of every section first (the one place section scores and minimums
+ * are shown), then what to fix or, once submitted, the findings to be issued. The administration also sees the audit's
+ * total and verdict at the top. Inland: List A and List B points. Same numbers in the laptop and field-app views.
  */
-export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNextOpen, onLocate, totals = true }: {
+export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNextOpen, onLocate, totals = true, current }: {
   S: SchemeConfig; r: AuditScore; ix: BankIndex; onJump: (e: ElementScore) => void;
   answers?: Record<string, Answer>;
   /** Filling: what is left and what will fall short. Review: the findings to be issued. */
@@ -17,6 +18,8 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
   onLocate?: (q: Question) => void;
   /** The audit's total points and overall minimum (administration). Surveyors see the minimum of each section only. */
   totals?: boolean;
+  /** Key of the section open in the sheet, highlighted in the list. */
+  current?: string;
 }) {
   const sea = S.key === 'sea';
   const enginePts = r.engine?.score ?? 0;
@@ -24,7 +27,6 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
   const items = (e: ElementScore) => r.qs.filter((q) => q.type === 'ranking' && elKey(q) === e.key).map((q) => ({ q, a: answers[q.id] }));
   /* Ranking elements grouped by section (1000 General, 2000 Navigation …): score, maximum and minimum of each. */
   const ranked = r.els.filter((e) => e.status !== 'na' && e.key.split('|')[1] === 'ranking');
-  const allRequired = ranked.filter((e) => e.min > 0 && e.min === e.max).length;
   const bySection: { key: string; code: string; name: string; score: number; max: number; min: number; below: number; first: ElementScore }[] = [];
   for (const e of ranked) {
     const key = `${e.key.split('|')[0]}|ranking|${e.section}`;
@@ -43,35 +45,37 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
   const verdict = failing ? (open ? 'Not passing yet' : 'Not passing') : r.score >= r.min ? (open ? 'On track' : 'Passing') : 'Not passing yet';
   const vTone = failing ? 'bad' : r.score >= r.min ? (open ? 'brand' : 'good') : 'neutral';
   const pct = (v: number) => `${r.max ? Math.min(100, (v / r.max) * 100) : 0}%`;
-  const fixTitle = mode === 'review' ? 'Findings to be issued' : 'What to fix';
-  const sectionList = (title: string) => (bySection.length ? (
-    <div className="sec">
-      <span className="small" style={{ fontWeight: 600 }}>{title}</span>
-      <div className="by-sec">
-        {bySection.map((g) => (
-          <button key={g.key} onClick={() => onJump(g.first)} title={`Open ${g.code} ${g.name}`}>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><span className="mono muted">{g.code}</span> {g.name}</span>
-            <span className={`num${g.below ? ' bad' : g.score >= g.min ? ' good' : ''}`}><b>{g.score}</b> / {g.max}</span>
-            <span className={`min${g.below ? ' bad' : ''}`}>{!g.min ? 'No minimum' : `Minimum ${g.min}`}{!g.min ? '' : g.below ? ` · ${g.below} below minimum` : g.score >= g.min ? ' · met' : ` · ${g.min - g.score} to go`}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  ) : null);
+  const fixTitle = mode === 'review' ? 'Findings to be issued' : 'Below minimum';
 
   return (
     <div className="card score">
       {sea && totals ? (
-        <div className="sec verdict">
-          <div className="verdict-top"><span className={`pill ${vTone}`}>{verdict}</span><span className="small muted">Ranking, live</span></div>
-          <div className="verdict-num"><b className="num">{r.score}</b> <span className="muted">of {r.max} points</span></div>
+        <div className={`sec verdict tot ${vTone}`}>
+          <div className="verdict-top"><span className="small muted">Audit total</span><span className={`pill ${vTone}`}>{verdict}</span></div>
+          <div className="verdict-num"><b className="num">{r.score}</b> <span className="muted">/ {r.max} · min {r.min}</span></div>
           <div className="pts-bar" role="img" aria-label={`${r.score} of ${r.max} points, minimum ${r.min}`}>
             <i className={vTone === 'brand' ? '' : vTone} style={{ width: pct(r.score) }} /><em style={{ left: pct(r.min) }} title={`Minimum ${r.min}`} />
           </div>
-          <div className="verdict-foot small"><span className="muted">Minimum {r.min}</span>
-            {short ? <b className="bad">{short} points short</b> : <b className="good">✓ {r.score - r.min} above minimum</b>}</div>
+          <div className="verdict-foot small">{short ? <b className="bad">{short} points short</b> : <b className="good">✓ {r.score - r.min} above minimum</b>}</div>
         </div>
-      ) : !sea ? (
+      ) : null}
+
+      {sea && bySection.length ? (
+        <div className="sec mins">
+          <span className="mins-h">Minimum per section</span>
+          <div className="by-sec">
+            {bySection.map((g) => (
+              <button key={g.key} className={current === g.key ? 'on' : ''} aria-current={current === g.key ? 'true' : undefined} onClick={() => onJump(g.first)} title={`Open ${g.code} ${g.name}`}>
+                <span className="nm"><span className="mono muted">{g.code}</span> {g.name}</span>
+                <span className={`num${g.below ? ' bad' : g.min && g.score >= g.min ? ' good' : ''}`}><b>{g.score}</b> / {g.max}</span>
+                <span className={`min${g.below ? ' bad' : ''}`}>{!g.min ? 'No minimum' : `Minimum ${g.min}`}{!g.min ? '' : g.below ? ` · ${g.below} element${g.below === 1 ? '' : 's'} below` : g.score >= g.min ? ' · met' : ` · ${g.min - g.score} to go`}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {!sea ? (
         <div className="sec">
           <div className="ring">
             <Ring pct={enginePts / 6} label={enginePts} />
@@ -83,9 +87,7 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
         </div>
       ) : null}
 
-      {sea && !totals ? sectionList('Minimum per section') : null}
-
-      {mode === 'fill' && open ? (
+      {!sea && mode === 'fill' && open ? (
         <div className="sec left-box">
           <div className="kv"><span><b>{open}</b> requirement{open === 1 ? '' : 's'} still open</span>{onNextOpen ? <button className="btn sm" onClick={onNextOpen}>Next open →</button> : null}</div>
         </div>
@@ -114,33 +116,39 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
         </div>
       ) : null}
 
-      {sea ? (
-        <div className="sec">
-          <div className="kv"><span>Basic requirements</span><span className={`num${r.basic.failed ? ' bad' : r.basic.met === r.basic.total ? ' good' : ''}`}>{r.basic.met} / {r.basic.total} met{r.basic.met === r.basic.total ? ' ✓' : ''}</span></div>
-          {totals ? <>
-            <div className="kv"><span>Maximum obtainable</span><span className="num">{r.max}</span></div>
-            <div className="kv"><span>Minimum required</span><span className="num">{r.min}</span></div>
-          </> : null}
-          {allRequired ? <div className="kv"><span>Min = Max elements</span><span className="num">{allRequired}</span></div> : null}
-          {r.visual.total ? <div className="kv"><span>Visual satisfactory</span><span className="num">{r.visual.ok} / {r.visual.total}{r.visual.nok ? ` · ${r.visual.nok} not` : ''}</span></div> : null}
-          <div className="kv"><span>Answered</span><span className="num">{r.answered} / {r.total}</span></div>
-          <div className="bar"><i style={{ width: `${r.total ? (r.answered / r.total) * 100 : 0}%` }} /></div>
-        </div>
-      ) : (
-        <div className="sec">
-          <div className="kv"><span>List A · engines</span><span className="num"><b>{enginePts}</b> / {getEngineConfig().max}</span></div>
-          <div className="kv"><span>List B · additional</span><span className="num"><b>{r.score}</b> / {r.max}</span></div>
-          <div className="kv"><span>Answered</span><span className="num">{r.answered} / {r.total}</span></div>
-          <div className="bar"><i style={{ width: `${r.total ? (r.answered / r.total) * 100 : 0}%` }} /></div>
-        </div>
-      )}
-
-      {sea && totals ? sectionList('Points by section') : null}
-      <div className="sec hint">
-        {sea ? 'Each element is scored on its own and capped at its maximum, because alternative items exclude each other. An element below its minimum raises a finding.'
-          : 'List B sections are capped at their maximum, because alternatives exclude each other.'}
-        {sea ? ' Keyboard: C complied or yes, N not complied or no, A N/A; it moves on to the next open requirement.' : ''}
-      </div>
+      {!sea ? (
+        <>
+          <div className="sec">
+            <div className="kv"><span>List A · engines</span><span className="num"><b>{enginePts}</b> / {getEngineConfig().max}</span></div>
+            <div className="kv"><span>List B · additional</span><span className="num"><b>{r.score}</b> / {r.max}</span></div>
+            <div className="kv"><span>Answered</span><span className="num">{r.answered} / {r.total}</span></div>
+            <div className="bar"><i style={{ width: `${r.total ? (r.answered / r.total) * 100 : 0}%` }} /></div>
+          </div>
+          <div className="sec hint">List B sections are capped at their maximum, because alternatives exclude each other.</div>
+        </>
+      ) : null}
     </div>
+  );
+}
+
+/** How scoring works, once, behind a link in the toolbar instead of repeated across the sheet. */
+export function ScoringHelp({ sea }: { sea: boolean }) {
+  return (
+    <details className="score-help">
+      <summary>? How scoring works</summary>
+      <div className="score-help-pop small" role="note">
+        {sea ? (
+          <>
+            <p><b>Basic</b> requirements are statutory: every one must be met.</p>
+            <p><b>Ranking</b> requirements earn points. They are grouped in elements, and every element has its own minimum; an element below its minimum raises a finding. Each section&apos;s minimum is the sum of its elements&apos; minimums. Min = Max means every item in the element must score.</p>
+            <p>N/A and Not complied both earn no points. An element is capped at its maximum, because alternative items exclude each other.</p>
+            <p><b>Visual</b> items are inspection guidance and are not scored.</p>
+            <p className="muted">Keyboard: C complied or yes, N not complied or no, A N/A; the sheet moves on to the next open requirement.</p>
+          </>
+        ) : (
+          <p>List A scores the engines. List B sections are capped at their maximum, because alternatives exclude each other.</p>
+        )}
+      </div>
+    </details>
   );
 }

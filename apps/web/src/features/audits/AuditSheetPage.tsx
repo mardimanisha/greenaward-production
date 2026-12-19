@@ -12,12 +12,12 @@ import { routes } from '@/lib/routes';
 import { can, canFill, seesAudit } from '@/lib/access';
 import { atName, personFor, typeName, type Part } from '@/lib/schemes';
 import { ItemCard } from './ItemCard';
-import { ElementHead, PointsLine } from './ElementHead';
-import { PartCards, SectionNav, type PartCard, type SectionItem } from './SheetParts';
+import { ElementHead } from './ElementHead';
+import { PartCards, PartNav, type NavPart, type PartCard, type SectionItem } from './SheetParts';
 import { RescheduleDialog } from './RescheduleDialog';
 import { EngineTable } from './EngineTable';
 import { usePrintJob } from './ChecklistPrint';
-import { ScorePanel } from './ScorePanel';
+import { ScorePanel, ScoringHelp } from './ScorePanel';
 import { useT } from '@/lib/i18n';
 import { AdminActions } from '@/components/shell/admin';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -76,8 +76,8 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   }, [remote, auditId]);
   const [part, setPart] = useState<PartId>(target ? (target.type as PartId) : scheme === 'sea' ? 'basic' : 'engine');
   const [sec, setSec] = useState<string | null>(target ? groupKey(target) : null);
-  /* Which requirements are listed: all (by part and section), or across all parts those that need attention, are open or lost points. */
-  const [view, setView] = useState<'all' | 'attention' | 'open' | 'lost'>('all');
+  /* Which requirements are listed: all (by part and section), or across all parts those that are open or need attention. */
+  const [view, setView] = useState<'all' | 'attention' | 'open'>('all');
   const attention = view !== 'all';
   const setAttention = (on: boolean) => setView(on ? 'attention' : 'all');
   const [confirm, setConfirm] = useState(false);
@@ -153,10 +153,13 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   /* Local change only: used to undo a finding the server refused. */
   const setAnswerLocal = (qid: string, patch: Partial<Answer>) =>
     update((d) => ({ ...d, audits: d.audits.map((a) => (a.id !== audit.id ? a : { ...a, answers: { ...a.answers, [qid]: { ...(a.answers[qid] ?? {}), ...patch } } })) }));
+  /* When this person last changed an answer, for "Saved 10:42" in the header. */
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
   /* A reviewer can raise findings on a submitted sheet (answers stay locked). */
   const findingOpen = audit.status === 'Submitted' && can(user, 'audits.review');
   const setAnswer = (qid: string, patch: Partial<Answer>) => {
     if (readOnly && !(findingOpen && Object.keys(patch).every((k) => k === 'finding'))) return;
+    setSavedAt(new Date());
     const next = { ...(audit.answers[qid] ?? {}), ...patch };
     update((d) => ({ ...d, audits: d.audits.map((a) => (a.id !== audit.id ? a : { ...a, status: touched(a.status), answers: { ...a.answers, [qid]: next } })) }));
     if (remote) {
@@ -240,12 +243,21 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   /* parts, sections and elements present in this checklist */
   const parts = S.parts.filter((p) => (p.id === 'engine' ? !!cl?.engine : r.qs.some((q) => q.type === p.id)));
   const partQs = r.qs.filter((q) => q.type === part);
+  /* Code and name of a section. Some visual requirements carry no section in the checklist: those are named after their
+     elements' range and the section the codes fall in (8101–8105 → "8100 Machinery · 8101–8105"). */
+  const secLabel = (q: Question, k: string, qs: Question[]) => {
+    if (q.section) { const meta = scheme === 'sea' ? ix.sec.get(k) : ix.el.get(k); return { code: q.section, name: meta?.name ?? q.section }; }
+    const codes = [...new Set(qs.filter((x) => groupKey(x) === k).map((x) => elKey(x).split('|')[2]))].sort();
+    const hundred = codes[0] ? `${codes[0].slice(0, -2)}00` : '';
+    const near = r.qs.find((x) => x.type === q.type && x.section === hundred);
+    const name = near ? ix.sec.get(groupKey(near))?.name : undefined;
+    return { code: hundred || '–', name: `${name ? `${name} · ` : ''}${codes[0] ?? ''}${codes.length > 1 ? `–${codes[codes.length - 1]}` : ''}` };
+  };
   const seaRanking = scheme === 'sea' && part === 'ranking' && showScore;
   const sections: SectionItem[] = [];
   for (const q of partQs) {
     const k = groupKey(q);
     if (sections.some((s) => s.key === k)) continue;
-    const meta = scheme === 'sea' ? ix.sec.get(k) : ix.el.get(k);
     const qs = partQs.filter((x) => groupKey(x) === k);
     const done = qs.filter((x) => audit.answers[x.id]?.v).length;
     const failed = part === 'basic' ? qs.filter((x) => audit.answers[x.id]?.v === 'no').length : 0;
@@ -258,7 +270,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
       pts = els.reduce((t, e) => ({ ...t, score: t.score + e.score, max: t.max + e.max, min: t.min + e.min }), { score: 0, max: 0, min: 0, below });
       dot = done === 0 ? 'open' : below ? 'bad' : els.length && els.every((e) => e.status === 'pass') ? 'good' : 'partial';
     }
-    sections.push({ key: k, code: q.section, name: meta?.name ?? q.section, n: qs.length, done, dot, pts, failed });
+    sections.push({ key: k, ...secLabel(q, k, partQs), n: qs.length, done, dot, pts, failed });
   }
   const curSec = sections.some((s) => s.key === sec) ? sec : sections[0]?.key;
   const secQs = partQs.filter((q) => groupKey(q) === curSec);
@@ -266,14 +278,25 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   const elScore = new Map(r.els.map((e) => [e.key, e]));
   /* Seagoing: an element's requirements and answers, so its header can say why it is short of the minimum. */
   const elItems = (k: string) => (scheme === 'sea' ? r.qs.filter((q) => q.type === 'ranking' && elKey(q) === k).map((q) => ({ q, a: audit.answers[q.id] })) : undefined);
-  /* Points of the open section (seagoing ranking): the sum of its elements, as in the checklist's Total Score Review. */
-  const secEls = scheme === 'sea' && part === 'ranking' && showScore ? elementKeys.map((k) => elScore.get(k)).filter((e) => !!e && e.status !== 'na') : [];
-  const secPts = secEls.length ? secEls.reduce((t, e) => ({ score: t.score + e!.score, max: t.max + e!.max, min: t.min + e!.min, below: t.below + (e!.status === 'below' ? 1 : 0) }), { score: 0, max: 0, min: 0, below: 0 }) : null;
-  const curSecMeta = sections.find((s) => s.key === curSec);
   const choosePart = (p: PartId) => { setPart(p); setSec(null); };
+  /* Left bar: every part with its sections (names only), so any section of any part is one click away. */
+  const navParts: NavPart[] = parts.filter((p) => p.id !== 'engine').map((p) => {
+    const qs = r.qs.filter((q) => q.type === p.id);
+    const secs: NavPart['sections'] = [];
+    for (const q of qs) {
+      const k = groupKey(q);
+      if (secs.some((x) => x.key === k)) continue;
+      secs.push({ key: k, ...secLabel(q, k, qs) });
+    }
+    const done = qs.filter((q) => audit.answers[q.id]?.v).length;
+    return { id: p.id, name: p.name, count: `${done} / ${qs.length}`, sections: secs };
+  });
+  const pickFromNav = (p: string, k: string) => { if (p !== part) setPart(p as PartId); setSec(k); contentRef.current?.scrollIntoView({ block: 'start' }); };
   /* Choose a section and bring its first requirement into view (the bar sits at the end of the long list on tablets and phones). */
   const pickSection = (k: string) => { setSec(k); contentRef.current?.scrollIntoView({ block: 'start' }); };
   const secIndex = sections.findIndex((s) => s.key === curSec);
+  /* Phone: the open section's score and minimum sit beside its name (there is no room for the panel). */
+  const curPts = sections[secIndex]?.pts;
   const prevSec = sections[secIndex - 1];
   const nextSec = sections[secIndex + 1];
   const jump = (e: ElementScore) => { setPart('ranking'); setSec(scheme === 'sea' ? `${e.key.split('|').slice(0, 2).join('|')}|${e.section}` : e.key); };
@@ -287,7 +310,9 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
     if (scheme === 'inland') { const p = inlandPoints(q, a); return p != null && p < (q.points ?? 0); }
     return a.v === 'no' || a.v === 'na';
   });
-  const listed = view === 'open' ? openQs : view === 'lost' ? lostQs : needs;
+  /* Needs attention: a finding, a negative answer, or a ranking requirement that lost its points. */
+  const attentionQs = r.qs.filter((q) => needs.includes(q) || lostQs.includes(q));
+  const listed = view === 'open' ? openQs : attentionQs;
   const needEls = [...new Set(listed.map(elKey))];
   const locate = (q: Question) => { setAttention(false); setPart(q.type as PartId); setSec(groupKey(q)); setFocus({ q: q.id, el: null }); };
   const focusQuestion = focus?.q ? ix.q.get(focus.q) : undefined;
@@ -312,7 +337,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
     if (p.id === 'ranking' && scheme === 'sea' && showScore && !showTotals) {
       const below = r.below.length;
       return { ...base, pill: below ? { text: `${below} below minimum`, tone: 'bad' } : done === n ? { text: '✓ Minimums met', tone: 'good' } : { text: `${n - done} open`, tone: 'neutral' },
-        sub: 'Each section has its own minimum', right: { text: `${done} / ${n}` }, bar: { pct: pc(done, n), tone: below ? 'bad' : done === n ? 'good' : 'brand' } };
+        sub: 'Each section has its own minimum', right: { text: `${done} / ${n} answered` }, bar: { pct: pc(done, n), tone: below ? 'bad' : done === n ? 'good' : 'brand' } };
     }
     if (p.id === 'ranking' && scheme === 'sea' && showScore) {
       const short = Math.max(0, r.min - r.score);
@@ -322,15 +347,14 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
     }
     if (p.id === 'visual') {
       return { ...base, pill: r.visual.nok ? { text: `${r.visual.nok} not satisfactory`, tone: 'warn' } : { text: 'Not scored', tone: 'neutral' },
-        sub: 'Inspection guidance', right: { text: `${done} / ${n}` }, bar: { pct: pc(done, n), tone: 'brand' } };
+        sub: 'Inspection guidance', right: { text: `${done} / ${n} answered` }, bar: { pct: pc(done, n), tone: 'brand' } };
     }
     return { ...base, sub: p.id === 'engine' ? (audit.engines.length ? `${audit.engines.length} engine${audit.engines.length === 1 ? '' : 's'} entered` : 'No engine entered yet') : `${n - done} open`,
       right: { text: `${done} / ${n}` }, bar: { pct: pc(done, n), tone: done === n ? 'good' : 'brand' } };
   });
-  const listEmpty = view === 'open' ? 'Nothing is open: every requirement has an answer.' : view === 'lost' ? 'No points lost so far.' : 'Nothing needs attention: no findings raised and no negative answers yet.';
+  const listEmpty = view === 'open' ? 'Nothing is open: every requirement has an answer.' : 'Nothing needs attention: no findings raised, no negative answers and no points lost yet.';
   const listBanner = view === 'open' ? <><b>Open:</b> {openQs.length} requirement{openQs.length === 1 ? '' : 's'} without an answer, across all parts.</>
-    : view === 'lost' ? <><b>Lost points:</b> {lostQs.length} ranking requirement{lostQs.length === 1 ? '' : 's'} that did not earn their points.</>
-    : <><b>Needs attention:</b> {needs.length} requirement{needs.length === 1 ? '' : 's'} with a finding raised or a negative answer, across all parts.</>;
+    : <><b>Needs attention:</b> {attentionQs.length} requirement{attentionQs.length === 1 ? '' : 's'} with a finding, a negative answer or lost points, across all parts.</>;
   const reviewMode = locked || !filler;
   const backLabel = (can(user, 'audits.viewAll') ? S.audits : `my ${S.audits}`).toLowerCase();
   const printIcon = <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4 6V2h8v4M4 12H2.5V6.5h11V12H12M4.5 9.5h7V14h-7z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
@@ -344,7 +368,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
         return (
           <div key={k} className="el">
             <ElementHead el={el} score={showScore && qs[0].type === 'ranking' ? elScore.get(k) : undefined} compact={compact} items={elItems(k)} />
-            {qs.map((q) => <ItemCard key={q.id} S={S} q={q} a={audit.answers[q.id]} locked={readOnly} findingOpen={findingOpen} compact={compact} onChange={(patch) => setAnswer(q.id, patch)} onLocate={() => locate(q)} />)}
+            {qs.map((q) => <ItemCard key={q.id} S={S} q={q} a={audit.answers[q.id]} locked={readOnly} findingOpen={findingOpen} compact={compact} onChange={(patch) => setAnswer(q.id, patch)} onLocate={() => locate(q)} roles={ix.el.get(k)?.roles} />)}
           </div>
         );
       }) : <div className="empty card">{listEmpty}</div>}
@@ -355,23 +379,13 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
     ? <EngineTable engines={audit.engines} onChange={setEngines} locked={readOnly} compact={compact} notes={audit.engineNotes} onNotes={setEngineNotes} previous={previousEngines} />
     : (
       <div className="qlist">
-        {secPts && curSecMeta ? (
-          <div className="sec-pts">
-            <div style={{ minWidth: 0 }}>
-              <div className="small muted">Section points</div>
-              <div style={{ fontWeight: 700 }}><span className="mono">{curSecMeta.code}</span> {curSecMeta.name}</div>
-              <div className="small muted">{secEls.length} element{secEls.length === 1 ? '' : 's'}, each scored on its own</div>
-            </div>
-            <PointsLine label="Section · score / max · min" score={secPts.score} max={secPts.max} min={secPts.min} below={secPts.below} tone={secPts.below ? 'bad' : secEls.every((e) => e!.status === 'pass') ? 'good' : 'neutral'} />
-          </div>
-        ) : null}
         {elementKeys.map((k) => {
           const el = ix.el.get(k) ?? { code: k.split('|')[2], name: '' };
           return (
             <div key={k} id={`el-${k}`} className={`el${focus?.el === k ? ' focus' : ''}`}>
               <ElementHead el={el} score={showScore && part === 'ranking' ? elScore.get(k) : undefined} compact={compact} items={elItems(k)} />
               {secQs.filter((q) => elKey(q) === k).map((q) => (
-                <ItemCard key={q.id} S={S} q={q} a={audit.answers[q.id]} locked={readOnly} findingOpen={findingOpen} focused={focus?.q === q.id} compact={compact} onChange={(patch) => setAnswer(q.id, patch)} />
+                <ItemCard key={q.id} S={S} q={q} a={audit.answers[q.id]} locked={readOnly} findingOpen={findingOpen} focused={focus?.q === q.id} compact={compact} onChange={(patch) => setAnswer(q.id, patch)} roles={ix.el.get(k)?.roles} />
               ))}
             </div>
           );
@@ -381,16 +395,10 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
 
   const filterSeg = (
     <div className="seg attention-seg" role="group" aria-label="Show requirements">
-      <button className={view === 'all' ? 'on' : ''} aria-pressed={view === 'all'} onClick={() => setView('all')}>All requirements</button>
-      <button className={view === 'attention' ? 'on' : ''} aria-pressed={view === 'attention'} onClick={() => setView('attention')}>Needs attention <span className={`count${needs.length ? ' hot' : ''}`}>{needs.length}</span></button>
+      <button className={view === 'all' ? 'on' : ''} aria-pressed={view === 'all'} onClick={() => setView('all')}>All</button>
+      <button className={view === 'open' ? 'on' : ''} aria-pressed={view === 'open'} onClick={() => setView('open')}>Open <span className="count">{openQs.length}</span></button>
+      <button className={view === 'attention' ? 'on' : ''} aria-pressed={view === 'attention'} onClick={() => setView('attention')}>Needs attention <span className={`count${attentionQs.length ? ' hot' : ''}`}>{attentionQs.length}</span></button>
     </div>
-  );
-  const extraFilters = (
-    <span className="also" role="group" aria-label="Also show">
-      <span className="small muted">Also show</span>
-      <button className={`fchip${view === 'open' ? ' on' : ''}`} aria-pressed={view === 'open'} onClick={() => setView(view === 'open' ? 'all' : 'open')}>Open <span className="count">{openQs.length}</span></button>
-      <button className={`fchip${view === 'lost' ? ' on' : ''}`} aria-pressed={view === 'lost'} onClick={() => setView(view === 'lost' ? 'all' : 'lost')}>Lost points <span className={`count${lostQs.length ? ' hot' : ''}`}>{lostQs.length}</span></button>
-    </span>
   );
 
   return (
@@ -401,17 +409,16 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
             <Link className="btn icon sheet-back" href={routes.audits(scheme)} aria-label={`Back to ${backLabel}`} title={`Back to ${backLabel}`}>‹</Link>
             <div className="sheet-id">
               <h1>{vessel.name} · {atName(S, audit.auditType)} <span className="mono small muted">{audit.ref}</span></h1>
-              <div className="audit-meta small">
+              <div className="audit-meta small" title={cl ? `Checklist ${cl.name} v${cl.version}, fixed for this ${S.audit.toLowerCase()}` : undefined}>
                 <span>{typeName(S, vessel.type)}</span><span>{vessel.company}</span><span>{who} <b>{audit.person}</b></span><span>{fmtDate(audit.date)}</span>
-                <span title={`This checklist version is fixed for this ${S.audit.toLowerCase()}`}>Checklist <b>{cl?.name ?? '–'}</b> <span className="mono">v{cl?.version}</span></span>
+                {audit.status !== 'In progress' ? <span className="meta-state" title={statusHelp(audit.status)}><span className={`tone-dot ${statusTone(audit.status)}`} aria-hidden="true" />{statusLabel(audit.status)}</span> : null}
+                {filler ? <span role="status" className={online ? '' : 'bad'}>{online ? `Saved${savedAt ? ` ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}` : t('sheet.offlineQueued', { n: queue })}</span> : null}
               </div>
             </div>
             <div className="sheet-actions">
-              {filler ? <span className={`conn ${online ? 'on' : 'off'}`} role="status">{online ? 'Saved' : t('sheet.offlineQueued', { n: queue })}</span> : null}
-              <span className={`pill status ${statusTone(audit.status)}`} role="status" title={statusHelp(audit.status)}>{statusLabel(audit.status)}</span>
               {!readOnly ? <>
-                <span className="submit-left small" role="status">{complete ? <b className="ok">✓ All {r.total} answered</b> : <><b>{r.answered}</b> / {r.total} answered · <b>{unanswered} left</b></>}</span>
-                {!complete ? <button className="btn" onClick={goNextOpen}>{unanswered <= 5 && firstOpen ? `Go to ${firstOpen.code}` : 'Go to next open'} →</button> : null}
+                <span className="submit-left small" role="status">{complete ? <b className="ok">✓ All {r.total} answered</b> : <><b>{r.answered}</b> / {r.total} · <b>{unanswered} left</b></>}</span>
+                {!complete ? <button className="btn" onClick={goNextOpen}>{unanswered <= 5 && firstOpen ? `Go to ${firstOpen.code}` : 'Next open'} →</button> : null}
                 <button className={`btn ${complete ? 'primary' : 'submit-locked'}`} aria-disabled={!complete} title={submitHint}
                   onClick={() => { if (complete) setConfirm(true); }}>
                   {!complete ? <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2M3.5 7h9v7h-9z" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg> : null}
@@ -427,13 +434,8 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
             </div>
           </div>
           <div className="sheet-tools">
-            <div className="st-group">{filterSeg}{extraFilters}</div>
+            <div className="st-group">{filterSeg}<ScoringHelp sea={scheme === 'sea'} /></div>
             <div className="st-group">
-              {/* The drawn phone and the offline switch are for demonstrations. In live use the sheet itself works on a phone and notices a lost connection. */}
-              {!remote ? <div className="seg device-toggle" role="group" aria-label="Device">
-                {(['laptop', 'app'] as const).map((k) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{k === 'laptop' ? t('sheet.laptop') : t('sheet.app')}</button>)}
-              </div> : null}
-              {filler && !remote ? <button className="btn" onClick={toggleOnline} aria-pressed={!online}>{online ? t('sheet.goOffline') : t('sheet.reconnect')}</button> : null}
               <button className="btn" onClick={() => printSheet(false)}>{printIcon}Print or save as PDF</button>
               <button className="btn" onClick={() => printSheet(true)} title="A blank copy of this checklist to fill in by hand">{blankIcon}Print a blank copy</button>
               <AdminActions row>
@@ -507,17 +509,16 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
         ) : null}
         {confirm && mode === 'laptop' ? confirmBar : null}
         {mode === 'laptop' && !attention ? (
-          <PartCards cards={partCards} current={part} onPick={(id) => choosePart(id as PartId)} answered={{ answered: r.answered, total: r.total }} />
+          <PartCards cards={partCards} current={part} onPick={(id) => choosePart(id as PartId)} />
         ) : null}
       </div>
 
       {mode === 'laptop' ? (
         <div className={`audit-grid${part === 'engine' || attention ? ' noside' : ''}${showScore ? '' : ' noscore'}`}>
           {part === 'engine' || attention ? null : (
-            <SectionNav sections={sections} current={curSec ?? undefined} onPick={setSec} ranking={seaRanking} />
+            <PartNav parts={navParts} part={part} current={curSec ?? undefined} onPick={pickFromNav} />
           )}
           <div ref={contentRef} className="sheet-content" id="part-panel" role={attention ? undefined : 'tabpanel'} aria-labelledby={attention ? undefined : `part-${part}`}>
-            {!attention && part !== 'engine' && sections.length ? <div className="small muted">{S.parts.find((p) => p.id === part)?.hint}</div> : null}
             {body(false)}
             {/* Tablets and phones: the section list is hidden, so this bar stays at the bottom of the screen to move between sections and show the score. */}
             <div className="sheet-bar" role="navigation" aria-label="Sections and score">
@@ -537,7 +538,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
               ) : <span className="sheet-bar-score num muted" aria-label="Answered">{r.answered}/{r.total} answered</span>}
             </div>
           </div>
-          {showScore ? <div ref={scoreRef} className="score-wrap"><ScorePanel S={S} r={r} ix={ix} onJump={jump} answers={audit.answers} mode={reviewMode ? 'review' : 'fill'} onNextOpen={!readOnly && !complete ? goNextOpen : undefined} onLocate={locate} totals={showTotals} /></div> : null}
+          {showScore ? <div ref={scoreRef} className="score-wrap"><ScorePanel S={S} r={r} ix={ix} onJump={jump} answers={audit.answers} mode={reviewMode ? 'review' : 'fill'} onNextOpen={!readOnly && !complete ? goNextOpen : undefined} onLocate={locate} totals={showTotals} current={!attention && part === 'ranking' ? curSec ?? undefined : undefined} /></div> : null}
         </div>
       ) : (
         <div className="phone-stage">
@@ -552,13 +553,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
             <div className="app-head">
               <div className="app-head-row"><span className="t">{vessel.name}</span>
                 <span className="app-ico"><button aria-label="Print or save as PDF" title="Print or save as PDF" onClick={() => printSheet(false)}>{printIcon}</button><button aria-label="Print a blank copy" title="Print a blank copy" onClick={() => printSheet(true)}>{blankIcon}</button></span></div>
-              <span className="s">{atName(S, audit.auditType)} · {cl ? `${cl.name} v${cl.version}` : ''}</span>
-            </div>
-            {/* Mini summary: stays at the top while the requirements scroll. */}
-            <div className="app-score">
-              {showTotals && scheme === 'sea' ? <span className="num"><b>{r.score}</b> <span className="muted">/ {r.max} · min {r.min}</span></span> : <span className="small muted">Answered</span>}
-              {showScore ? (r.below.length ? <span className="pill bad">{r.below.length} below min</span> : <span className={`pill ${r.tone}`}>{r.result}</span>) : null}
-              <span className="muted num">{r.answered}/{r.total}</span>
+              <span className="s">{atName(S, audit.auditType)} · <b>{r.answered}</b> / {r.total} · <b>{unanswered} left</b>{showTotals && scheme === 'sea' ? <> · total {r.score} / {r.max} · min {r.min}</> : null}</span>
             </div>
             <div className="app-cats">
               {parts.map((p) => <button key={p.id} className={`chip${!attention && part === p.id ? ' on' : ''}`} onClick={() => { setAttention(false); choosePart(p.id); }}>{p.name}</button>)}
@@ -568,8 +563,9 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
               <div className="app-sec">
                 <button className="btn icon" aria-label="Previous section" disabled={!prevSec} onClick={() => prevSec && setSec(prevSec.key)}>‹</button>
                 <select className="input" id="phone-sec" aria-label="Section" value={curSec ?? ''} onChange={(e) => setSec(e.target.value)}>
-                  {sections.map((s) => <option key={s.key} value={s.key}>{s.dot === 'bad' ? '● ' : s.dot === 'good' ? '✓ ' : ''}{s.code} {s.name} ({s.pts ? `${s.pts.score}/${s.pts.max}` : `${s.done}/${s.n}`}{s.pts?.below ? ` · ${s.pts.below} below` : ''})</option>)}
+                  {sections.map((s) => <option key={s.key} value={s.key}>{s.code} {s.name}</option>)}
                 </select>
+                {curPts ? <span className={`app-sec-min num${curPts.below ? ' bad' : curPts.min && curPts.score >= curPts.min ? ' good' : ''}`} title={`${curPts.below} element${curPts.below === 1 ? '' : 's'} below minimum`}><b>{curPts.score}</b> / {curPts.max}<br /><span className="muted">{curPts.min ? `min ${curPts.min}` : 'no min'}</span></span> : null}
                 <button className="btn icon" aria-label="Next section" disabled={!nextSec} onClick={() => nextSec && setSec(nextSec.key)}>›</button>
               </div>
             ) : null}
@@ -586,6 +582,16 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
           </div>
         </div>
       )}
+      {/* Role preview only: the drawn phone and a simulated lost connection, for demonstrations. Live, the sheet itself works on a phone and notices a lost connection. */}
+      {!remote ? (
+        <div className="preview-tools small">
+          <span className="muted">Preview tools</span>
+          <div className="seg device-toggle" role="group" aria-label="Device">
+            {(['laptop', 'app'] as const).map((k) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{k === 'laptop' ? t('sheet.laptop') : t('sheet.app')}</button>)}
+          </div>
+          {filler ? <button className="btn sm" onClick={toggleOnline} aria-pressed={!online}>{online ? t('sheet.goOffline') : t('sheet.reconnect')}</button> : null}
+        </div>
+      ) : null}
       {approving ? (
         <ConfirmDialog title={`Approve ${audit.ref}?`} confirm="Approve and email client" onClose={() => setApproving(false)} onConfirm={approve}>
           <p>Result: <b>{r.result}</b></p>

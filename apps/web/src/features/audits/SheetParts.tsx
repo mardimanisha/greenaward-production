@@ -1,4 +1,6 @@
-/* The audit sheet's part cards (Basic, Ranking, Visual …) and section list, each showing its result, not only a count. */
+import { useEffect, useState } from 'react';
+
+/* The audit sheet's part cards (Basic, Ranking, Visual …), which are its tabs, and the section list beside the questions. */
 
 export type Tone = 'good' | 'bad' | 'warn' | 'neutral' | 'brand';
 
@@ -15,8 +17,7 @@ export interface PartCard {
 
 const pc = (n: number) => `${Math.max(0, Math.min(100, n))}%`;
 
-export function PartCards({ cards, current, onPick, answered }: { cards: PartCard[]; current: string | null; onPick: (id: string) => void; answered: { answered: number; total: number } }) {
-  const open = answered.total - answered.answered;
+export function PartCards({ cards, current, onPick }: { cards: PartCard[]; current: string | null; onPick: (id: string) => void }) {
   return (
     <div className="pcards" role="tablist" aria-label="Parts of the checklist">
       {cards.map((c) => (
@@ -26,11 +27,6 @@ export function PartCards({ cards, current, onPick, answered }: { cards: PartCar
           <span className="pts-bar thin"><i className={c.bar.tone} style={{ width: pc(c.bar.pct) }} />{c.bar.min != null ? <em style={{ left: pc(c.bar.min) }} /> : null}</span>
         </button>
       ))}
-      <div className="pcard info" role="status">
-        <span className="pcard-h"><b>Answered</b><span className="small muted num">{open ? `${open} open` : '✓ All answered'}</span></span>
-        <span className="pcard-l small"><span className="muted">{answered.answered} of {answered.total} requirements</span><b className="num">{answered.total ? Math.round((answered.answered / answered.total) * 100) : 0}%</b></span>
-        <span className="pts-bar thin"><i className={open ? '' : 'good'} style={{ width: pc(answered.total ? (answered.answered / answered.total) * 100 : 0) }} /></span>
-      </div>
     </div>
   );
 }
@@ -48,26 +44,51 @@ export interface SectionItem {
   failed?: number;
 }
 
-const DOT_LABEL: Record<SectionItem['dot'], string> = { good: 'Minimum met', bad: 'Below minimum', open: 'Not started', partial: 'In progress' };
-
-export function SectionNav({ sections, current, onPick, ranking }: { sections: SectionItem[]; current?: string; onPick: (k: string) => void; ranking: boolean }) {
+/** The sections of the open part, by name only: it is for moving around. Scores and minimums are in the panel on the right. */
+export function SectionNav({ sections, current, onPick, title }: { sections: SectionItem[]; current?: string; onPick: (k: string) => void; title?: string }) {
   return (
-    <nav className="secnav" aria-label="Sections">
-      {ranking ? <div className="secnav-h">Ranking sections</div> : null}
+    <nav className="secnav names" aria-label="Sections">
+      {title ? <div className="secnav-h">{title}</div> : null}
       {sections.map((s) => (
-        <button key={s.key} className={`${current === s.key ? 'on' : ''} dot-${s.dot}`} onClick={() => onPick(s.key)} title={`${s.code} ${s.name}${s.pts ? ` · ${s.pts.score} / ${s.pts.max} · minimum ${s.pts.min}` : ''}`}>
-          <span className="sn-row">
-            <span className={`sn-dot ${s.dot}`} role="img" aria-label={DOT_LABEL[s.dot]} />
-            <span className="sn-name"><span className="mono muted">{s.code}</span> {s.name}</span>
-            <span className="c">{s.pts ? `${s.pts.score}/${s.pts.max}` : `${s.done}/${s.n}`}</span>
-          </span>
-          {s.pts ? (
-            <span className="pts-bar thin"><i className={s.pts.below ? 'bad' : s.dot === 'good' ? 'good' : ''} style={{ width: pc(s.pts.max ? (s.pts.score / s.pts.max) * 100 : 0) }} />{s.pts.min && s.pts.min !== s.pts.max ? <em style={{ left: pc((s.pts.min / s.pts.max) * 100) }} /> : null}</span>
-          ) : null}
-          {s.pts?.below ? <span className="sn-below">{s.pts.below} below minimum</span> : s.failed ? <span className="sn-below">{s.failed} not met</span> : null}
+        <button key={s.key} className={current === s.key ? 'on' : ''} aria-current={current === s.key ? 'true' : undefined} onClick={() => onPick(s.key)} title={`${s.code} ${s.name}`}>
+          <span className="sn-name"><span className="mono muted">{s.code}</span> {s.name}</span>
         </button>
       ))}
-      <div className="sn-legend small muted"><span><i className="sn-dot good" /> Met</span><span><i className="sn-dot bad" /> Below</span><span><i className="sn-dot open" /> Not started</span></div>
+    </nav>
+  );
+}
+
+export interface NavPart { id: string; name: string; count?: string; sections: { key: string; code: string; name: string }[] }
+
+/**
+ * Every part of the checklist (Basic, Ranking, Visual) as a collapsible group with its sections, so any section is one click away.
+ * The open part starts expanded; the others open on a click and stay as the user left them.
+ */
+export function PartNav({ parts, part, current, onPick }: { parts: NavPart[]; part: string; current?: string; onPick: (part: string, sec: string) => void }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({ [part]: true });
+  useEffect(() => { setOpen((o) => (o[part] ? o : { ...o, [part]: true })); }, [part]);
+  return (
+    <nav className="secnav names partnav" aria-label="Parts and sections">
+      {parts.map((p) => {
+        const isOpen = !!open[p.id];
+        return (
+          <div key={p.id} className={`pn-group${p.id === part ? ' cur' : ''}`}>
+            <button className="pn-head" aria-expanded={isOpen} onClick={() => setOpen({ ...open, [p.id]: !isOpen })}>
+              <span className="pn-caret" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+              <span className="pn-name">{p.name}</span>
+              {p.count ? <span className="pn-count small muted">{p.count}</span> : null}
+            </button>
+            {isOpen ? p.sections.map((s) => {
+              const on = p.id === part && current === s.key;
+              return (
+                <button key={s.key} className={on ? 'on' : ''} aria-current={on ? 'true' : undefined} onClick={() => onPick(p.id, s.key)} title={`${s.code} ${s.name}`}>
+                  <span className="sn-name"><span className="mono muted">{s.code}</span> {s.name}</span>
+                </button>
+              );
+            }) : null}
+          </div>
+        );
+      })}
     </nav>
   );
 }
