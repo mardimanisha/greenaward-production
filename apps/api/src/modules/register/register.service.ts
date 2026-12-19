@@ -48,22 +48,6 @@ export class RegisterService {
     return this.db.shipType.findMany({ where: { scheme }, select: { code: true, name: true, note: true }, orderBy: { name: 'asc' } });
   }
 
-  /** Ships verified against the ship waste criteria (sea only), with the criteria themselves. */
-  async shipWaste() {
-    const ymd = (d: Date) => d.toISOString().slice(0, 10);
-    const [criteria, ships] = await Promise.all([
-      this.db.shipWasteCriterion.findMany({ orderBy: { number: 'asc' } }),
-      this.db.shipWasteVerification.findMany({ orderBy: [{ name: 'asc' }, { imo: 'asc' }], include: { company: { select: { name: true } } } }),
-    ]);
-    return {
-      criteria: criteria.map((c) => ({ n: c.number, code: c.code, text: c.text, annex: c.annex, mandatory: c.mandatory })),
-      ships: ships.map((s) => ({
-        id: s.id, imo: s.imo, name: s.name, type: s.shipType, company: s.company?.name ?? s.companyName, companyId: s.companyId, vesselId: s.vesselId,
-        issued: ymd(s.issuedOn), validUntil: ymd(s.validUntil), met: s.met,
-      })),
-    };
-  }
-
   async createCompany(actor: Actor, scheme: SchemeKey, dto: CreateCompanyDto) {
     const name = dto.name.trim();
     if (await this.db.company.findFirst({ where: { scheme, name }, orderBy: { state: 'asc' } })) throw new ConflictException('A company with this name is already registered in this scheme.');

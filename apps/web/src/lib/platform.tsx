@@ -13,7 +13,7 @@ import { migrateSaved, seed, type PlatformData, type SchemeData } from './seed';
 import { readJson, writeStorage } from './storage';
 import { SCHEMES, type SchemeConfig, type User } from './schemes';
 import { findStaff, loadStaff, toUser, type RoleId } from './staff';
-import { previewUser, readPreview } from './preview';
+import { previewUser, readPreview, REVIEW_SITE } from './preview';
 import { loadApiScheme, takeEmailedNote, type ApiScheme, type Company } from './api-data';
 import { setLiveToday } from './format';
 import { loadSnapshot, saveSnapshot } from './snapshots';
@@ -75,7 +75,8 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
       const staff = session?.audience === 'staff' ? findStaff(session.email) : undefined;
       if (staff?.status === 'Active') { setUser(toUser(staff)); return; }
       if (session) await authService.signOut();
-      router.replace('/sign-in/');
+      // A review build sends people to the role picker: the client looks at the console without an account.
+      router.replace(REVIEW_SITE ? '/preview/' : '/sign-in/');
     })();
     return () => { live = false; };
   }, [router]);

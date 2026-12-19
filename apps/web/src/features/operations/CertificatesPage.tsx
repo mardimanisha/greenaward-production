@@ -17,9 +17,11 @@ import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { downloadCsv } from '@/lib/vessel-report';
+import { extensions } from '@/lib/extensions';
+import { ExtendDrawer, ExtensionsTable } from './Extensions';
 import { CertificateDoc, useCertPrint, type CertSheet } from './CertificateDoc';
 
-type Tab = 'all' | 'expiring' | 'amendments';
+type Tab = 'all' | 'expiring' | 'extensions' | 'amendments';
 type Mode = 'revoke';
 const MODE_TEXT: Record<Mode, { title: string; label: string; button: string }> = {
   revoke: { title: 'Withdraw certificate', label: 'Withdrawn on', button: 'Withdraw and email client' },
@@ -40,6 +42,8 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [review, setReview] = useState<Certificate | null>(null);
+  const [extending, setExtending] = useState<Certificate | null>(null);
+  const exts = useMemo(() => extensions(S, sd, ops), [S, sd, ops]);
   /** Inland: the level picked for each waiting vessel. Nothing is created until the button is pressed. */
   const [levels, setLevels] = useState<Record<string, string>>({});
   const month = TODAY.slice(0, 7);
@@ -168,11 +172,11 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
       ) : null}
       <div className="toolbar">
         <div className="seg" role="tablist" aria-label="Certificates view">
-          {([['all', `All (${certs.length})`], ['expiring', `Expiring or expired (${expiring.length})`], ['amendments', 'Monthly amendments']] as [Tab, string][]).map(([id, l]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => { setTab(id); setPage(0); }}>{l}</button>)}
+          {([['all', `All (${certs.length})`], ['expiring', `Expiring or expired (${expiring.length})`], ['extensions', `Extensions (${exts.length})`], ['amendments', 'Monthly amendments']] as [Tab, string][]).map(([id, l]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => { setTab(id); setPage(0); }}>{l}</button>)}
         </div>
       </div>
 
-      {tab !== 'amendments' ? (
+      {tab === 'extensions' ? <ExtensionsTable scheme={scheme} list={exts} billing={can(user, 'invoices.view')} /> : tab !== 'amendments' ? (
         <div className="tablewrap">
           <table>
             <thead><tr><th>Certificate</th><th>{S.unit} / company</th><th>Ship owner</th><th>Level</th><th>Issue date</th><th>Expiry date</th>{sea ? <th>GHG label</th> : null}{sea ? <th title="An intermediate survey can replace annual surveys 1 and 2.">Intermediate survey</th> : null}<th>Status</th>{issue || remote ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
@@ -196,6 +200,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                       <button className="btn sm" onClick={() => setReview(c)}>{d ? 'Reviewed' : 'Review'}</button>{' '}
                       {d?.sent ? <span className="pill status good">Sent {fmtDate(d.sent)}</span>
                         : <button className="btn sm primary" disabled={!d} title={d ? undefined : 'Review the certificate first'} onClick={() => send(c)}>Send certificate to client</button>}{' '}
+                      {c.interim ? null : <><button className="btn sm" aria-label={`Extend ${c.no}`} onClick={() => setExtending(c)}>Extend</button>{' '}</>}
                       <button className="btn sm ghost" style={{ color: 'var(--bad)' }} onClick={() => { setError(''); setAct({ c, mode: 'revoke', date: TODAY, note: '' }); }}>Withdraw</button>
                     </> : null}</td> : null}
                   </tr>
@@ -209,7 +214,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
       ) : (
         <div className="card">
           <div className="card-h">
-            <div><h2>Amendments · {new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2><p className="small muted">New, renewed, expired and withdrawn certificates this month, for the incentive providers (ports, charterers).{!sentOn && sendAmend ? ' Recording it as sent does not send the list. Export it and email it yourself first.' : ''}</p></div>
+            <div><h2>Amendments · {new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2><p className="small muted">New, renewed, extended, expired and withdrawn certificates this month, for the incentive providers (ports, charterers).{!sentOn && sendAmend ? ' Recording it as sent does not send the list. Export it and email it yourself first.' : ''}</p></div>
             <div className="chips">
               <button className="btn" disabled={!am.length} title={am.length ? undefined : 'No changes to export this month'} onClick={exportAmendments}>Export (CSV)</button>
               {sentOn ? <span className="pill status good">Sent {fmtDate(sentOn)}</span>
@@ -260,6 +265,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
         </Drawer>
       ) : null}
       {certPrint.node()}
+      {extending ? <ExtendDrawer scheme={scheme} cert={extending} holder={vesselName(extending)} onClose={() => setExtending(null)} /> : null}
 
       {act ? (
         <Drawer label={MODE_TEXT[act.mode].title} onClose={() => setAct(null)}>

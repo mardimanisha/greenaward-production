@@ -66,6 +66,20 @@ export function ApplicationDrawer({ S, app, canDecide, canPlan, onClose, onDecid
           {rows.map(([k, v]) => <div key={k} className="kv"><span className="muted">{k}</span><span style={{ textAlign: 'right', overflowWrap: 'anywhere' }}>{v}</span></div>)}
         </div>
 
+        {app.form?.length ? (
+          <details open={app.shipWaste}>
+            <summary><b>Application form</b></summary>
+            <div style={{ display: 'grid', gap: 14, marginTop: 10 }}>
+              {app.form.map((s) => (
+                <section key={s.title} style={{ display: 'grid', gap: 6 }}>
+                  <h3>{s.title}</h3>
+                  {s.rows.map(([k, v], i) => <div key={`${k}${i}`} className="kv small"><span className="muted">{k}</span><span style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{v}</span></div>)}
+                </section>
+              ))}
+            </div>
+          </details>
+        ) : null}
+
         {app.files?.length ? (
           <div style={{ display: 'grid', gap: 8 }}>
             <h3>Documents</h3>
@@ -90,7 +104,12 @@ export function ApplicationDrawer({ S, app, canDecide, canPlan, onClose, onDecid
           ))}
         </div>
 
-        {app.status === 'Accepted' && app.shipWaste ? <p className="hint">Agree the date and port of the onboard verification with the client by email. It is not planned as a certification {S.audit.toLowerCase()}.</p> : null}
+        {app.status === 'Accepted' && app.shipWaste && app.ship ? (
+          <div style={{ display: 'grid', gap: 8, justifyItems: 'start' }}>
+            <p className="hint" style={{ margin: 0 }}>The next steps are on the Ship waste module page: the onboard verification, the assessment and the report. It is not planned as a certification {S.audit.toLowerCase()}.</p>
+            <Link className="btn primary" href={routes.shipWaste(S.key, app.ship.number)}>Open in Ship waste module</Link>
+          </div>
+        ) : null}
         {app.status === 'Accepted' && vessel && !app.shipWaste ? (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {canPlan ? <Link className="btn primary" href={routes.newAudit(S.key, vessel.id)}>Plan {S.audit.toLowerCase()}</Link> : null}

@@ -24,8 +24,7 @@ export const briefName = (S: SchemeConfig, a: Audit) => (S.key === 'inland' ? 'A
 /** Whether a document can be prepared yet, given the audit's status. */
 export function docReady(a: Audit, k: DocKind): { ok: boolean; why?: string } {
   if (k === 'agenda') return { ok: true };
-  if (k === 'note') return a.status === 'Planned' ? { ok: false, why: 'After it has started' } : { ok: true };
-  if (k === 'report') return a.status === 'Planned' || a.status === 'In progress' ? { ok: false, why: 'After it is submitted' } : { ok: true };
+  if (k === 'note' || k === 'report') return a.status === 'Planned' ? { ok: false, why: 'After it has started' } : { ok: true };
   return a.status === 'Approved' ? { ok: true } : { ok: false, why: 'After it is approved' };
 }
 /** Whether the document can be marked done (a report is only sent once the certification team approved). */

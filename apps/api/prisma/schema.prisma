@@ -666,6 +666,7 @@ model Application {
   company      Company           @relation(fields: [companyId], references: [id])
   vessel       Vessel            @relation(fields: [vesselId], references: [id])
   steps        ApplicationStep[]
+  wasteCheck   ShipWasteVerification?
   audits       Audit[]
   certificates Certificate[]
   invoices     Invoice[]
@@ -753,7 +754,15 @@ model CertificateEvent {
   toOn          DateTime?   @map("to_on") @db.Date
   note          String?
   userId        String?     @map("user_id") @db.Uuid
+  /// Extensions: the day Green Award's management decided on it (happenedOn is the day it was recorded).
+  decidedOn     DateTime?   @map("decided_on") @db.Date
+  /// Extensions: what Finance did with it, "Invoiced" or "No charge". Empty: Finance still has to check it.
+  billing       String?
+  billedOn      DateTime?   @map("billed_on") @db.Date
+  billingNote   String?     @map("billing_note")
+  billedBy      String?     @map("billed_by") @db.Uuid
   createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  invoices      Invoice[]
   certificate   Certificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
 
   @@index([certificateId])
@@ -787,6 +796,8 @@ model Invoice {
   dueOn         DateTime      @map("due_on") @db.Date
   /// The audit it is the fee for (or the application, for the application fee).
   auditId       String?       @map("audit_id") @db.Uuid
+  /// The certificate extension it is for.
+  certificateEventId String?  @map("certificate_event_id") @db.Uuid
   description   String
   /// What the client pays: net plus VAT.
   amount        Decimal       @db.Decimal(12, 2)
@@ -805,11 +816,31 @@ model Invoice {
   vessel        Vessel?       @relation(fields: [vesselId], references: [id])
   application   Application?  @relation(fields: [applicationId], references: [id])
   audit         Audit?        @relation(fields: [auditId], references: [id])
+  certificateEvent CertificateEvent? @relation(fields: [certificateEventId], references: [id])
 
   @@index([companyId])
   @@index([scheme, status])
   @@index([auditId])
+  @@index([certificateEventId])
   @@map("invoices")
+  @@schema("gaf")
+}
+
+/// One line of a workspace's fee schedule. New invoices take their amount from here; raised ones keep their own.
+model Tariff {
+  scheme    Scheme
+  /// Fixed name the API finds the line by, e.g. "annual".
+  key       String
+  name      String
+  position  Int
+  /// Euros without VAT. Empty: no fixed amount (for example charged at cost).
+  amount    Decimal? @db.Decimal(12, 2)
+  note      String?
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@id([scheme, key])
+  @@map("tariffs")
   @@schema("gaf")
 }
 
@@ -924,7 +955,8 @@ model ShipWasteCriterion {
   @@schema("gaf")
 }
 
-/// One ship's verification against the ship waste criteria. Company and ship are linked when they are in the register.
+/// One ship's verification against the ship waste criteria, from its start to its place in the register. Company and ship are
+/// linked when they are in the register. Records taken over from Green Award's own list have no `startedOn` and no steps to do.
 model ShipWasteVerification {
   id          String   @id @default(uuid()) @db.Uuid
   imo         String
@@ -933,13 +965,39 @@ model ShipWasteVerification {
   companyName String?  @map("company_name")
   companyId   String?  @map("company_id") @db.Uuid
   vesselId    String?  @map("vessel_id") @db.Uuid
-  issuedOn    DateTime @map("issued_on") @db.Date
-  validUntil  DateTime @map("valid_until") @db.Date
+  /// Empty until the verification report is issued.
+  issuedOn    DateTime? @map("issued_on") @db.Date
+  validUntil  DateTime? @map("valid_until") @db.Date
   /// Numbers of the criteria the ship meets.
   met         Int[]
+  /// Numbers of the criteria that do not apply to the ship. Any other criterion is not met.
+  na          Int[]    @default([])
+  remarks     String?
+  /// The Ship Waste module application it came from. Empty when staff started it for a certified ship.
+  applicationId String? @unique @map("application_id") @db.Uuid
+  startedOn   DateTime? @map("started_on") @db.Date
+  visitOn     DateTime? @map("visit_on") @db.Date
+  port        String?
+  /// Sign-in user ids of the surveyor, the assessor and the manager.
+  verifierId  String?  @map("verifier_id") @db.Uuid
+  verifiedOn  DateTime? @map("verified_on") @db.Date
+  assessorId  String?  @map("assessor_id") @db.Uuid
+  assessedOn  DateTime? @map("assessed_on") @db.Date
+  approverId  String?  @map("approver_id") @db.Uuid
+  approvedOn  DateTime? @map("approved_on") @db.Date
+  /// Whether the client agrees that the result is published. Empty until they answer.
+  clientAgrees Boolean? @map("client_agrees")
+  clientOn    DateTime? @map("client_on") @db.Date
+  publishedOn DateTime? @map("published_on") @db.Date
+  /// Stopped without a report, and why.
+  closedOn    DateTime? @map("closed_on") @db.Date
+  closedNote  String?  @map("closed_note")
+  /// Why the result was sent back to the survey team.
+  returnNote  String?  @map("return_note")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
   company     Company? @relation(fields: [companyId], references: [id])
   vessel      Vessel?  @relation(fields: [vesselId], references: [id])
+  application Application? @relation(fields: [applicationId], references: [id])
 
   @@unique([imo, issuedOn])
   @@index([companyId])

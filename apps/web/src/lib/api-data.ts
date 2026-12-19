@@ -4,11 +4,12 @@
  */
 import { api, ApiError } from '@gaf/auth';
 import { createOutbox, localStorageStore, type Outbox, type OutboxOp, type SendResult } from '@gaf/offline-sync';
-import type { Answer, Audit, Checklist, Element, Engine, Question, SchemeKey, Section, Severity, Vessel } from '@gaf/checklist-schema';
-import type { Application, ApplicationStatus } from './applications';
-import type { Certificate, Invoice } from './operations';
+import type { Answer, Audit, Checklist, Element, Engine, Question, SchemeKey, Section, Severity, Vessel, WasteCriterion, WasteRecord } from '@gaf/checklist-schema';
+import type { Application, ApplicationStatus, FormSection } from './applications';
+import type { Certificate, Invoice, Tariff } from './operations';
 import type { ShipType } from './schemes';
 import type { SchemeData } from './seed';
+import type { WasteAction } from './ship-waste';
 
 export interface Auditor { userId: string; name: string }
 /** A ship in the register, with what the audit screens do not need. */
@@ -62,13 +63,15 @@ interface ApiApplication {
   company: { name: string; email: string | null };
   vessel: { name: string; ref: string; flag: string | null; type: string };
   history: { date: string; by: string; status: string; note?: string }[];
+  form?: FormSection[];
   files?: { id: string; name: string; size: number | null; uploaded?: boolean }[];
 }
 export interface ApiCertificate {
   id: string; number: string; scope: 'ship' | 'office'; company: { id: string; name: string }; vessel: { id: string; name: string; ref: string } | null;
   level: string | null; ghgLabel: string | null; intermediate: boolean; version: number; issued: string; expires: string; extendedTo: string | null;
   revoked: string | null; revokedNote: string | null; reviewedOn: string | null; sentOn: string | null; auditId: string | null;
-  events: { kind: string; date: string; from: string | null; to: string | null; note: string | null }[];
+  events: { kind: string; date: string; from: string | null; to: string | null; note: string | null; id: string; decidedOn: string | null;
+    billing?: { status: 'To check' | 'Invoiced' | 'No charge'; on: string | null; note: string | null; invoice: string | null } }[];
 }
 interface ApiMatrix { cells: { shipType: string; auditType: string; checklistId: string | null }[] }
 
@@ -92,6 +95,7 @@ export function toApplication(a: ApiApplication): Application {
     received: a.received, source: 'Client Portal', status, shipWaste: a.programme === 'ship-waste',
     ship: { name: a.vessel.name, type: a.vessel.type, number: a.vessel.ref, flag: a.vessel.flag ?? '' },
     history: a.history.map((h) => ({ date: h.date, by: h.by, status: HISTORY_STATUS[h.status] ?? status, ...(h.note ? { note: h.note } : {}) })),
+    form: Array.isArray(a.form) ? a.form : [],
     files: (a.files ?? []).map((f) => ({ id: f.id, name: f.name, size: f.size, uploaded: !!f.uploaded })),
   };
 }
@@ -106,7 +110,10 @@ export function toCertificate(c: ApiCertificate): Certificate {
     extendedTo: c.extendedTo && c.extendedTo > c.expires ? c.extendedTo : undefined,
     dateChange: change?.from && change.to ? { from: change.from, to: change.to, reason: change.note ?? '' } : undefined,
     revoked: c.revoked ?? undefined, revokedNote: c.revokedNote ?? undefined, reviewedOn: c.reviewedOn ?? undefined, sentOn: c.sentOn ?? undefined,
-    events: c.events.map((e) => ({ kind: e.kind, date: e.date, from: e.from ?? undefined, to: e.to ?? undefined, note: e.note ?? undefined })),
+    events: c.events.map((e) => ({
+      id: e.id, kind: e.kind, date: e.date, from: e.from ?? undefined, to: e.to ?? undefined, note: e.note ?? undefined, decidedOn: e.decidedOn ?? undefined,
+      billing: e.billing ? { status: e.billing.status, on: e.billing.on ?? undefined, note: e.billing.note ?? undefined, invoice: e.billing.invoice ?? undefined } : undefined,
+    })),
   };
 }
 
@@ -184,7 +191,7 @@ export const publishChecklist = (scheme: SchemeKey, body: { name: string; from?:
 export const assignChecklist = (scheme: SchemeKey, body: { shipType: string; auditType: string; checklistId: string | null }) =>
   api<{ shipType: string; auditType: string; checklistId: string | null }>(`/${scheme}/matrix`, { method: 'PUT', body });
 
-export const planAudit =(scheme: SchemeKey, body: { vesselId: string; auditType: string; plannedDate: string; auditorUserId?: string; notifyClient?: boolean }) =>
+export const planAudit =(scheme: SchemeKey, body: { vesselId: string; auditType: string; plannedDate: string; place?: string; auditorUserId?: string; notifyClient?: boolean }) =>
   api<ApiAudit>(`/${scheme}/audits`, { method: 'POST', body }).then(noteEmailed).then((a) => { const x = withFindings(a); remember(x); return x; });
 
 /** Moves a planned audit (date, place, days). The client and the auditor are emailed unless notifyClient is false. */
@@ -310,10 +317,17 @@ export const getVessel = (id: string) => api<ApiVessel>(`/vessels/${id}`).then(t
 export const updateVessel = (id: string, body: Partial<Omit<VesselInput, 'ref'>>) => api<ApiVessel>(`/vessels/${id}`, { method: 'PATCH', body }).then(toVessel);
 
 /* ---------- ship waste (sea) ---------- */
-export interface WasteCriterion { n: number; code: string; text: string; annex: string; mandatory: boolean }
-/** One verification; `met` holds the numbers of the criteria the ship meets. */
-export interface WasteShip { id: string; imo: string; name: string | null; type: string | null; company: string | null; companyId: string | null; issued: string; validUntil: string; met: number[] }
-export const loadShipWaste = () => api<{ criteria: WasteCriterion[]; ships: WasteShip[] }>('/sea/ship-waste');
+/** An API from before the verification steps leaves `na` out. */
+export const loadShipWaste = () => api<{ criteria: WasteCriterion[]; ships: (Omit<WasteRecord, 'na'> & { na?: number[] })[] }>('/sea/ship-waste')
+  .then((j) => ({ ...j, ships: j.ships.map((s): WasteRecord => ({ ...s, na: s.na ?? [] })) }));
+/** Starts a verification for a certified ship. Other ships come in through their application. */
+export const startShipWaste = (vesselId: string) => api<WasteRecord>('/sea/ship-waste', { method: 'POST', body: { vesselId } });
+/** Saves one step of a verification. The API sends the emails that belong to it. */
+export const sendWaste = (id: string, { kind, ...rest }: WasteAction) => {
+  // The surveyor goes by id; an empty field is left out.
+  const body = Object.fromEntries(Object.entries(rest).filter(([k, v]) => k !== 'verifier' && v !== ''));
+  return api<WasteRecord>(`/ship-waste/${id}/${kind}`, { method: 'POST', body }).then(noteEmailed);
+};
 
 /* ---------- certificates ---------- */
 
@@ -321,6 +335,9 @@ const cert = (id: string, action: string, body?: object) =>
   api<ApiCertificate>(`/certificates/${id}/${action}`, { method: 'POST', body: body ?? {} }).then(toCertificate);
 export const revokeCertificate = (id: string, date: string, note: string) =>
   api<ApiCertificate>(`/certificates/${id}/revoke`, { method: 'POST', body: { date, note } }).then(noteEmailed).then(toCertificate);
+/** A later expiry date. Finance is emailed so the extension can be invoiced. */
+export const extendCertificate = (id: string, body: { until: string; decidedOn: string; note: string }) =>
+  api<ApiCertificate>(`/certificates/${id}/extend`, { method: 'POST', body }).then(noteEmailed).then(toCertificate);
 export const reviewCertificate = (id: string) => cert(id, 'review');
 export const sendCertificate = (id: string) => api<ApiCertificate>(`/certificates/${id}/send`, { method: 'POST', body: {} }).then(noteEmailed).then(toCertificate);
 export interface IssueInput { scope: 'ship' | 'office'; vesselId?: string; auditId?: string; companyId?: string; level?: string; ghgLabel?: string; intermediate?: boolean; issuedOn?: string }
@@ -353,6 +370,13 @@ function toInvoices(r: ApiInvoices | undefined): Invoice[] {
 }
 export const loadInvoices = (scheme: SchemeKey) => api<ApiInvoices>(`/${scheme}/invoices`).then(toInvoices);
 export const raiseInvoice = (scheme: SchemeKey, raise: NonNullable<Invoice['raise']>) => api<ApiInvoice>(`/${scheme}/invoices`, { method: 'POST', body: raise });
+/** Finance deals with a certificate extension: raises its invoice (net, in euros), or records why there is none. */
+export const invoiceExtension = (id: string, net: number) => api<ApiInvoice>(`/certificate-extensions/${id}/invoice`, { method: 'POST', body: { net } });
+export const noChargeExtension = (id: string, note: string) => api<{ ok: true }>(`/certificate-extensions/${id}/no-charge`, { method: 'POST', body: { note } });
+export const loadTariffs = (scheme: SchemeKey) => api<Tariff[]>(`/${scheme}/tariffs`);
+/** Saves the changed tariff lines; resolves with the whole schedule. */
+export const saveTariffs = (scheme: SchemeKey, changed: Tariff[]) =>
+  api<Tariff[]>(`/${scheme}/tariffs`, { method: 'PUT', body: { tariffs: changed.map((t) => ({ key: t.key, amount: t.amount, note: t.note ?? '' })) } });
 /** Marks every raised invoice as sent to finance; resolves with those invoices, for the CSV batch. */
 export const exportInvoices = (scheme: SchemeKey) =>
   api<{ exportedOn: string; invoices: ApiInvoice[] }>(`/${scheme}/invoices/export`, { method: 'POST', body: {} }).then((r) => r.invoices.map(toInvoice));

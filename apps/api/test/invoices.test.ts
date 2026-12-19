@@ -5,6 +5,8 @@ import { createTestApp, newUserId, type TestApp } from './support/app';
 const BUSINESS = newUserId();
 const OFFICER = newUserId();
 const INLAND_BUSINESS = newUserId();
+const FINANCE = newUserId();
+const ADMIN = newUserId();
 
 describe('invoices', { timeout: 90_000 }, () => {
   let a: TestApp;
@@ -17,6 +19,8 @@ describe('invoices', { timeout: 90_000 }, () => {
     await a.addStaff({ userId: BUSINESS, name: 'Bo Vos', roles: ['business'], schemes: ['sea'] });
     await a.addStaff({ userId: OFFICER, name: 'Daan Smit', roles: ['cert-officer'], schemes: ['sea'] });
     await a.addStaff({ userId: INLAND_BUSINESS, name: 'Ina Berg', roles: ['business'], schemes: ['inland'] });
+    await a.addStaff({ userId: FINANCE, name: 'Lotte Vermeer', roles: ['finance'], schemes: ['sea'] });
+    await a.addStaff({ userId: ADMIN, name: 'Ada Admin', roles: ['admin'], schemes: ['sea', 'inland'] });
     const p = a.t.prisma;
     const type = await p.shipType.findFirstOrThrow({ where: { scheme: 'sea' } });
     const company = await p.company.create({ data: { scheme: 'sea', name: 'Invoice Test Lines' } });
@@ -77,5 +81,37 @@ describe('invoices', { timeout: 90_000 }, () => {
     expect((await post(`/v1/invoices/${invoiceId}/pay`)).status).toBe(409);
     await http().post(`/v1/invoices/${invoiceId}/pay`).set('Authorization', await as(INLAND_BUSINESS)).expect(404);
     expect(await a.t.prisma.auditLog.count({ where: { entity: 'invoice', entityId: invoiceId } })).toBe(3); // raise, remind, pay
+  });
+
+  it('lets only finance and administrators change the tariffs, in their own workspace', async () => {
+    const put = async (u: string, scheme: string, tariffs: unknown) => http().put(`/v1/${scheme}/tariffs`).set('Authorization', await as(u)).send({ tariffs });
+    const seen = await http().get('/v1/sea/tariffs').set('Authorization', await as(OFFICER)).expect(200);
+    expect(seen.body.map((t: { key: string; amount: number | null }) => [t.key, t.amount])).toEqual([['application', 1250], ['office', 3400], ['annual', 1850], ['renewal', 2950], ['cluster', null]]);
+    for (const u of [OFFICER, BUSINESS]) expect((await put(u, 'sea', [{ key: 'office', amount: 1 }])).status).toBe(403);
+    expect((await put(FINANCE, 'inland', [{ key: 'push', amount: 650 }])).status).toBe(403);
+    expect((await put(ADMIN, 'inland', [{ key: 'push', amount: 650 }])).status).toBe(200);
+
+    const res = await put(FINANCE, 'sea', [{ key: 'office', amount: 3500.5, note: ' From 2027 ' }, { key: 'annual', amount: 1900 }]);
+    expect(res.status).toBe(200);
+    expect(res.body.find((t: { key: string }) => t.key === 'office')).toMatchObject({ amount: 3500.5, note: 'From 2027' });
+    expect(await a.t.prisma.auditLog.findFirst({ where: { entity: 'tariff', entityId: 'sea:office' } })).toMatchObject({ actorUserId: FINANCE, before: { amount: 3400, note: null }, after: { amount: 3500.5, note: 'From 2027' } });
+
+    // What is waiting follows the new tariff; the invoice raised before keeps its amount.
+    const list = await http().get('/v1/sea/invoices').set('Authorization', await as(FINANCE)).expect(200);
+    expect(list.body.toRaise.find((w: { auditId: string | null }) => w.auditId === officeAuditId)).toMatchObject({ net: 3500.5, vat: 735.11 });
+    expect(list.body.invoices.find((i: { id: string }) => i.id === invoiceId)).toMatchObject({ net: 1850 });
+  });
+
+  it('refuses tariffs that invoices could not use, and changes nothing then', async () => {
+    const put = async (tariffs: unknown) => (await http().put('/v1/sea/tariffs').set('Authorization', await as(FINANCE)).send({ tariffs })).status;
+    for (const amount of [0, -5, 10.005, '12', undefined]) expect(await put([{ key: 'renewal', amount }])).toBe(400);
+    expect(await put([])).toBe(400);
+    expect(await put([{ key: 'renewal', amount: 1 }, { key: 'renewal', amount: 2 }])).toBe(400);
+    expect(await put([{ key: 'renewal', amount: 1 }, { key: 'push', amount: 2 }])).toBe(400); // an Inland line
+    expect(await put([{ key: 'renewal', amount: 1 }, { key: 'application', amount: null }])).toBe(400); // invoices need it
+    expect(await put([{ key: 'cluster', amount: null, note: '' }])).toBe(200);
+    const { body } = await http().get('/v1/sea/tariffs').set('Authorization', await as(FINANCE)).expect(200);
+    expect(body.find((t: { key: string }) => t.key === 'renewal').amount).toBe(2950);
+    expect(body.find((t: { key: string }) => t.key === 'cluster')).toMatchObject({ amount: null, note: null });
   });
 });

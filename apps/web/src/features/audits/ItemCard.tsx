@@ -48,6 +48,7 @@ export function ItemCard({ S, q, a, locked, findingOpen, onChange, focused, onLo
       {shown.prompt ? <div className="small muted">{shown.prompt}</div> : null}
       <div className="q-text" lang={shown.text === q.text ? 'en' : lang}>{shown.text}</div>
       {q.guidance ? <div className="q-guid"><b>{t('q.focus')}</b> {q.guidance}</div> : null}
+      {q.interview?.length ? <div className="roles"><span className="small muted">{t('el.interview')}</span>{q.interview.map((r) => <span key={r} className="role">{r}</span>)}</div> : null}
       {inland ? (
         <div className="score-row" role="group" aria-label={`Points for ${q.code}`}>
           <label className="score-in" htmlFor={`pt-${q.id}`}>

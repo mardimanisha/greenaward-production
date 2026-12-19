@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { RequirePermission } from '../../auth/access.decorators';
 import { CurrentActor, type Actor } from '../../auth/actor';
@@ -15,13 +15,6 @@ export class RegisterController {
 
   @Get(':scheme/ship-types') @RequirePermission('register.view', 'checklists.manage', 'applications.view', 'results.view')
   shipTypes(@Param('scheme') scheme: SchemeKey) { return this.register.shipTypes(scheme); }
-
-  /** Seagoing only; `:scheme` keeps the workspace check of the access guard. */
-  @Get(':scheme/ship-waste') @RequirePermission('register.view')
-  shipWaste(@Param('scheme') scheme: SchemeKey) {
-    if (scheme !== 'sea') throw new NotFoundException();
-    return this.register.shipWaste();
-  }
 
   @Post(':scheme/companies') @RequirePermission('register.manage')
   createCompany(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey, @Body() dto: CreateCompanyDto) { return this.register.createCompany(a, scheme, dto); }

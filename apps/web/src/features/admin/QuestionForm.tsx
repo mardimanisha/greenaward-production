@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import type { Element, Question, RequirementType, Scope, Section } from '@gaf/checklist-schema';
+import { elKey, type Element, type Question, type RequirementType, type Scope, type Section } from '@gaf/checklist-schema';
 import { useDialog } from '@/components/use-dialog';
 import type { WorkspaceProps } from '@/lib/platform';
 
@@ -24,6 +24,32 @@ export function TagPicker({ value, onChange, known }: { value: string[]; onChang
         <button type="button" className="btn sm" onClick={() => add(nv)}>Add</button>
       </div>
       <span className="hint">Tags group requirements, for example by hardware or documentation, and can be used to filter the question bank.</span>
+    </div>
+  );
+}
+
+/**
+ * Seagoing: who the question is asked to. "Same as the element" keeps the element's interviewees;
+ * otherwise pick crew roles (ship) or departments (office), or type one that is not in the list.
+ */
+export function InterviewPicker({ value, onChange, known, inherited, office }: { value: string[]; onChange: (v: string[]) => void; known: string[]; inherited: string[]; office: boolean }) {
+  const [nv, setNv] = useState('');
+  const own = value.length > 0;
+  const has = (r: string) => value.some((x) => x.toLowerCase() === r.toLowerCase());
+  const toggle = (r: string) => onChange(has(r) ? value.filter((x) => x.toLowerCase() !== r.toLowerCase()) : [...value, r]);
+  const add = () => { const v = nv.trim(); if (v && !has(v)) onChange([...value, v]); setNv(''); };
+  const options = [...new Set([...known, ...value])];
+  return (
+    <div className="field"><label htmlFor="fiv">Interview</label>
+      <div className="chips">
+        <button type="button" className={`chip${own ? '' : ' on'}`} aria-pressed={!own} onClick={() => onChange([])}>Same as the element</button>
+        {options.map((r) => <button type="button" key={r} className={`chip${has(r) ? ' on' : ''}`} aria-pressed={has(r)} onClick={() => toggle(r)}>{r}</button>)}
+      </div>
+      <div style={{ display: 'flex', gap: 6 }}>
+        <input className="input" id="fiv" placeholder={office ? 'Add another department' : 'Add another crew role'} value={nv} onChange={(e) => setNv(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
+        <button type="button" className="btn sm" onClick={add}>Add</button>
+      </div>
+      <span className="hint">{own ? `The ${office ? 'auditor' : 'surveyor'} asks this question to ${value.join(', ')}.` : inherited.length ? `Asked to the element’s interviewees: ${inherited.join(', ')}. Pick ${office ? 'departments' : 'roles'} to ask this question to someone else.` : `The element names no one to interview. Pick who this question is asked to.`}</span>
     </div>
   );
 }
@@ -70,6 +96,7 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
   const [all, setAll] = useState(editing ? editing.ship === 'all' : !sea);
   const [ships, setShips] = useState<string[]>(editing && editing.ship !== 'all' ? editing.ship : sea ? ['oil'] : []);
   const [tags, setTags] = useState<string[]>(editing?.tags ?? []);
+  const [interview, setInterview] = useState<string[]>(editing?.interview ?? []);
   const [error, setError] = useState('');
 
   /* Sea: sections hold elements. Inland: a section is itself the element (B10, B20 …). */
@@ -81,6 +108,14 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
   const reset = (fn: () => void) => { fn(); setSection(''); setElement(''); };
   const subElements = !sea ? [...new Set(sd.questions.filter((q) => q.element === elementCode && q.subElement).map((q) => q.subElement as string))] : [];
   const knownTags = [...new Set(sd.questions.flatMap((q) => q.tags ?? []))];
+  /* Who can be interviewed: every role named on an element or question of this scope, most used first. */
+  const qScope = editing?.scope ?? scope;
+  const knownRoles = (() => {
+    const n = new Map<string, number>();
+    for (const r of [...sd.elements.filter((e) => e.scope === qScope).flatMap((e) => e.roles ?? []), ...sd.questions.filter((q) => q.scope === qScope).flatMap((q) => q.interview ?? [])]) n.set(r, (n.get(r) ?? 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1]).map(([r]) => r);
+  })();
+  const inheritedRoles = editing ? ix.el.get(elKey(editing))?.roles ?? [] : elements.find((x) => x.code === elementCode)?.roles ?? [];
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -93,6 +128,7 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
       return onSave({
         ...editing, text: text.trim(), points: t === 'ranking' ? Number(points) || 0 : undefined,
         guidance: t === 'visual' ? guidance : editing.guidance, ship: all ? 'all' : ships, tags: tags.length ? tags : undefined,
+        interview: sea && interview.length ? interview : undefined,
         subElement: sea ? editing.subElement : chosenSub || undefined,
       }, {});
     }
@@ -134,6 +170,7 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
       id, code, scope: sea ? scope : 'ship', type: t, section: sea ? secCode : elCode, element: elCode, text: text.trim(),
       points: t === 'ranking' ? Number(points) || 0 : undefined, guidance: t === 'visual' ? guidance : undefined,
       ship: all ? 'all' : ships, added: true, tags: tags.length ? tags : undefined, subElement: chosenSub || undefined,
+      interview: sea && interview.length ? interview : undefined,
     }, { element: newEl, section: newSec });
   };
 
@@ -148,7 +185,7 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
         {sea && !editing ? (
           <>
             <div className="field"><label>Used in</label>
-              <div className="seg">{S.scopes.map((s) => <button type="button" key={s.id} className={scope === s.id ? 'on' : ''} onClick={() => reset(() => { setScope(s.id); if (s.id === 'office' && type === 'visual') setType('ranking'); })}>{s.name}</button>)}</div>
+              <div className="seg">{S.scopes.map((s) => <button type="button" key={s.id} className={scope === s.id ? 'on' : ''} onClick={() => reset(() => { if (s.id !== scope) setInterview([]); setScope(s.id);if (s.id === 'office' && type === 'visual') setType('ranking'); })}>{s.name}</button>)}</div>
             </div>
             <div className="field"><label>Part</label>
               <div className="seg">{S.parts.filter((p) => scope === 'ship' || p.id !== 'visual').map((p) => <button type="button" key={p.id} className={type === p.id ? 'on' : ''} onClick={() => reset(() => setType(p.id as RequirementType))}>{p.name}</button>)}</div>
@@ -199,6 +236,7 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
             </div>
           </div>
         ) : null}
+        {sea ? <InterviewPicker value={interview} onChange={setInterview} known={knownRoles} inherited={inheritedRoles} office={qScope === 'office'} /> : null}
         <TagPicker value={tags} onChange={setTags} known={knownTags} />
         {error ? <div className="pill bad" role="alert" style={{ justifySelf: 'start' }}>{error}</div> : null}
         <div style={{ display: 'flex', gap: 8 }}><button type="submit" className="btn primary">{editing ? 'Save changes' : 'Add to question bank'}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>

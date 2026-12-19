@@ -205,15 +205,43 @@ export const findingClosed = (p: { to: string[]; name?: string; scheme?: SchemeK
   ], { scheme: p.scheme });
 
 /** The certificate itself is attached as a PDF (certificate-pdf.ts) when there is one. */
-export const certificateSent = (p: { to: string[]; name?: string; scheme?: SchemeKey; number: string; holder: string; scope: string; level?: string | null; issued: string; validUntil: string; version: number; attachment?: MailAttachment }) =>
+export const certificateSent = (p: { to: string[]; name?: string; scheme?: SchemeKey; number: string; holder: string; scope: string; level?: string | null; issued: string; validUntil: string; version: number; extendedFrom?: string | null; attachment?: MailAttachment }) =>
   build('certificate.sent', p.to, `Green Award certificate ${p.number} for ${p.holder}`, [
     dear(p.name),
     `Green Award has issued the certificate below for ${p.holder}${p.version > 1 ? ` (version ${p.version}, which replaces the earlier version)` : ''}.`,
-    { table: [['', ''], ['Certificate', p.number], ['For', p.holder], ['Certificate type', p.scope], ['Level', p.level], ['Issue date', p.issued], ['Expiry date', p.validUntil], ['Version', p.version]] },
+    { table: [['', ''], ['Certificate', p.number], ['For', p.holder], ['Certificate type', p.scope], ['Level', p.level], ['Issue date', p.issued], ['Expiry date', p.validUntil], ...(p.extendedFrom ? [['Extended from', p.extendedFrom]] : []), ['Version', p.version]] },
     ...(p.attachment ? [`The certificate is attached as a PDF (${p.attachment.filename}). Please keep it with your records${p.scope !== 'Company office' ? ' and on board' : ''}.`] : []),
     'Incentive providers are informed through the monthly amendment list.',
     REPLY,
   ], { scheme: p.scheme, ...(p.attachment ? { attachments: [p.attachment] } : {}) });
+
+/** The onboard verification of the Ship Waste module has a date, or a new one. */
+export const wasteVisitPlanned = (p: { to: string[]; name?: string; ship: string; imo: string; date: string; port?: string | null; surveyor?: string | null; changed?: boolean }) =>
+  build(p.changed ? 'waste.visit-changed' : 'waste.visit-planned', p.to, `${p.ship}: ship waste verification ${p.changed ? 'changed' : 'planned'} for ${p.date}`, [
+    dear(p.name),
+    p.changed ? `The onboard ship waste verification of ${p.ship} has been changed. The new details are below.` : `Green Award has planned the onboard verification of ${p.ship} for the Ship Waste module (Regulation (EU) 2022/91).`,
+    { table: [['', ''], ['Ship', p.ship], ['IMO number', p.imo], ['Date', p.date], ['Port', p.port ?? 'To be agreed'], ['Surveyor', p.surveyor ?? 'To be confirmed']] },
+    'Please reply to confirm the date and port, or to propose others.',
+  ], { scheme: 'sea' });
+
+/** The ship waste verification report, with the question whether the result may be published. */
+export const wasteReportIssued = (p: { to: string[]; name?: string; ship: string; imo: string; issued: string; validUntil: string; met: number; total: number; attachment: MailAttachment }) =>
+  build('waste.report', p.to, `${p.ship}: ship waste verification report`, [
+    dear(p.name),
+    `Green Award has verified ${p.ship} for the Ship Waste module (Regulation (EU) 2022/91). The report is attached as a PDF (${p.attachment.filename}).`,
+    { table: [['', ''], ['Ship', p.ship], ['IMO number', p.imo], ['Criteria met', `${p.met} of ${p.total}`], ['Issue date', p.issued], ['Expiry date', p.validUntil]] },
+    'We share a list of verified ships with ports and other stakeholders: ship name, IMO number, dates and the criteria met. Please reply to tell us whether you agree that this ship is on the list.',
+    REPLY,
+  ], { scheme: 'sea', attachments: [p.attachment] });
+
+/** Staff email to Finance: a certificate got a later expiry date, so it has to be invoiced or marked as no charge. */
+export const certificateExtended = (p: { to: string[]; workspace: SchemeKey; number: string; holder: string | null; company: string; original: string; from: string; until: string; decidedOn: string; reason: string; by: string; url: string }) =>
+  build('certificate.extended', p.to, `To invoice: certificate ${p.number} extended to ${p.until}`, [
+    `${p.by} extended the ${p.workspace === 'sea' ? 'Seagoing' : 'Inland'} certificate below. Please raise an invoice for the extension, or record that there is no charge.`,
+    { table: [['', ''], ['Certificate', p.number], [p.workspace === 'sea' ? 'Ship' : 'Vessel', p.holder ?? 'Office certificate'], ['Company', p.company], ['Original expiry date', p.original],
+      ...(p.from !== p.original ? [['Expiry date before this extension', p.from]] : []), ['New expiry date', p.until], ['Decided on', p.decidedOn], ['Reason', p.reason]] },
+    'It stays on the Invoices page, under Extensions, as "To check" until one of the two is done.',
+  ], { link: { label: 'Open Invoices', url: p.url } });
 
 /** A certificate is revoked (withdrawn): the client hears from when and why. */
 export const certificateWithdrawn = (p: { to: string[]; name?: string; scheme?: SchemeKey; number: string; holder: string; scope: string; on: string; reason: string }) =>
@@ -245,6 +273,15 @@ export const auditAssigned = (p: { to: string; name: string; scheme: SchemeKey; 
     { table: [['', ''], ['Reference', p.a.ref], [unitWord(p.scheme), p.a.vessel], ['Company', p.company], ['Date', p.a.date], ['Days', p.a.days], ['Place', p.a.place ?? 'To be agreed']] },
     `The sheet is in the console under ${p.scheme === 'inland' ? 'Inspections' : 'Audits'}. On board it also works offline: open it before you lose the connection.`,
   ], { link: { label: p.scheme === 'inland' ? 'Open the inspection sheet' : 'Open the audit sheet', url: p.url } });
+
+/** A ship waste verification given to a surveyor. */
+export const wasteAssigned = (p: { to: string; name: string; ship: string; imo: string; company: string; date: string; port?: string | null; by: string; url: string }) =>
+  build('staff.waste-assigned', p.to, `Ship waste verification assigned to you: ${p.ship} on ${p.date}`, [
+    `Hello ${p.name},`,
+    `${p.by} has assigned the ship waste verification below to you.`,
+    { table: [['', ''], ['Ship', p.ship], ['IMO number', p.imo], ['Company', p.company], ['Date', p.date], ['Port', p.port ?? 'To be agreed']] },
+    'Record the ten criteria on the Ship waste module page after your visit.',
+  ], { link: { label: 'Open the verification', url: p.url } });
 
 /** A submitted audit waiting for review: to the people who approve or return audits in that workspace. */
 export const auditSubmitted = (p: { to: string[]; scheme: SchemeKey; ref: string; vessel: string; type: string; by: string; result: string; pct: number; findings: number; url: string }) =>

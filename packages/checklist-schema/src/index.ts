@@ -4,6 +4,8 @@
  * Used by the web app, the field app and the API so all three read checklists the same way.
  */
 
+export * from './ship-waste';
+
 export type SchemeKey = 'sea' | 'inland';
 
 /** Office audit (company) or ship / vessel survey. Inland only uses 'ship'. */
@@ -39,6 +41,8 @@ export interface Question {
   subElement?: string;
   /** Free tags to group and filter requirements, e.g. hardware, documentation, crew. */
   tags?: string[];
+  /** Seagoing: the crew roles or office departments this question is asked to. Empty: the element's (Element.roles). */
+  interview?: string[];
 }
 
 export interface Section {
@@ -123,6 +127,8 @@ export interface Audit {
   checklistId: string;
   person: string;
   date: string;
+  /** Where it takes place, stored as "Port, CC" (country code), or as typed. */
+  place?: string | null;
   status: AuditStatus;
   answers: Record<string, Answer>;
   engines: Engine[];

@@ -1,8 +1,9 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Res, StreamableFile } from '@nestjs/common';
 import type { SchemeKey } from '@gaf/checklist-schema';
+import { can } from '@gaf/access';
 import { RequirePermission } from '../../auth/access.decorators';
 import { CurrentActor, type Actor } from '../../auth/actor';
-import { IssueCertificateDto, RevokeDto } from './certificates.dto';
+import { ExtendDto, IssueCertificateDto, RevokeDto } from './certificates.dto';
 import { CertificatesService } from './certificates.service';
 
 /** The one part of the Express response used here. */
@@ -13,7 +14,7 @@ export class CertificatesController {
   constructor(private readonly certs: CertificatesService) {}
 
   @Get(':scheme/certificates') @RequirePermission('certificates.view')
-  list(@Param('scheme') scheme: SchemeKey) { return this.certs.list(scheme); }
+  list(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey) { return this.certs.list(scheme, can(a, 'invoices.view')); }
 
   /** The current version as the PDF the client receives, e.g. GA-S-2026-0001-v1.pdf. Only in the viewer's workspaces. */
   @Get('certificates/:id/pdf') @RequirePermission('certificates.view')
@@ -28,6 +29,10 @@ export class CertificatesController {
 
   @Post(':scheme/certificates') @RequirePermission('certificates.issue')
   issue(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey, @Body() dto: IssueCertificateDto) { return this.certs.issue(a, scheme, dto); }
+
+  /** A later expiry date: a new version, and Finance is told so it can be invoiced. */
+  @Post('certificates/:id/extend') @RequirePermission('certificates.issue')
+  extend(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ExtendDto) { return this.certs.extend(a, id, dto); }
 
   @Post('certificates/:id/revoke') @RequirePermission('certificates.issue')
   revoke(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RevokeDto) { return this.certs.revoke(a, id, dto); }

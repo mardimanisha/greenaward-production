@@ -17,6 +17,15 @@ export class IssueCertificateDto {
   @IsOptional() @IsDateString({ strict: true }) issuedOn?: string;
 }
 
+export class ExtendDto {
+  /** The new expiry date. */
+  @IsDateString({ strict: true }) until!: string;
+  /** The day Green Award's management decided on the extension. */
+  @IsDateString({ strict: true }) decidedOn!: string;
+  /** The reason; staff and Finance see it. */
+  @IsString() @MinLength(2) @MaxLength(500) note!: string;
+}
+
 export class RevokeDto {
   @IsDateString({ strict: true }) date!: string;
   @IsString() @MinLength(2) @MaxLength(500) note!: string;

@@ -12,6 +12,7 @@ import { isOpen } from '@/lib/applications';
 import { routes, type PageId } from '@/lib/routes';
 import { canOpen, PAGE_SCHEME, seesAudit, visibleAudits } from '@/lib/access';
 import { certificates, certStatus, invoices } from '@/lib/operations';
+import { extensions } from '@/lib/extensions';
 import { useOps } from '@/lib/ops-store';
 import { useLocalRegister } from '@/lib/register-local';
 import { isActive } from '@/lib/api-data';
@@ -43,7 +44,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
   const requests = staff.filter((u) => u.status === 'Requested' && u.schemes.includes(scheme)).length;
   const { ops } = useOps();
   const expiring = useMemo(() => certificates(S, ops, sd).filter((c) => ['Expiring', 'Expired', 'Extended'].includes(certStatus(c))).length, [S, ops, sd]);
-  const toRaise = useMemo(() => invoices(S, sd, ops).filter((i) => i.status === 'To raise').length, [S, sd, ops]);
+  const toRaise = useMemo(() => invoices(S, sd, ops).filter((i) => i.status === 'To raise').length + extensions(S, sd, ops).filter((e) => e.status === 'To check').length, [S, sd, ops]);
 
   const t = useT();
   const lang = useLang();
@@ -64,7 +65,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
     ] },
     // Invoices first: a certificate is sent only once its invoice is paid.
     { label: t('nav.certification'), items: [
-      { id: 'invoices', label: t('nav.invoices'), icon: 'coin', href: routes.invoices(scheme), badge: toRaise || '', counts: 'invoices to raise', tone: 'warn' },
+      { id: 'invoices', label: t('nav.invoices'), icon: 'coin', href: routes.invoices(scheme), badge: toRaise || '', counts: 'invoices to raise and extensions to check', tone: 'warn' },
       { id: 'certificates', label: t('nav.certificates'), icon: 'award', href: routes.certificates(scheme), badge: expiring || '', counts: 'certificates expiring, expired or extended', tone: 'warn' },
       { id: 'shipwaste', label: t('nav.shipWaste'), icon: 'leaf', href: routes.shipWaste(scheme) },
     ] },

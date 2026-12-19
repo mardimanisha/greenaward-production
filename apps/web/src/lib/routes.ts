@@ -33,6 +33,7 @@ export const routes = {
   vesselReport: (s: SchemeKey, vesselId: string, tab: 'benchmark' | 'history' | 'certification' = 'benchmark') => `/${s}/statistics/vessel/?id=${encodeURIComponent(vesselId)}${tab === 'benchmark' ? '' : `&tab=${tab}`}`,
   co2: (s: SchemeKey) => `/${s}/co2/`,
   /** Ship waste verification (seagoing only). `imo` opens that ship's criteria. */
+  /** With an IMO number: that ship's verification under way, or its newest report. */
   shipWaste: (s: SchemeKey, imo?: string) => `/${s}/ship-waste/${imo ? `?imo=${encodeURIComponent(imo)}` : ''}`,
 };
 

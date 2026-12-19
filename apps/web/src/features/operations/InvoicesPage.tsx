@@ -8,17 +8,20 @@ import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
 import { exportInvoices, loadCertificates, loadInvoices, payInvoice, raiseInvoice, remindInvoice } from '@/lib/api-data';
 import { fmtDate, TODAY } from '@/lib/format';
-import { invoices, money, TARIFFS, type Invoice } from '@/lib/operations';
+import { invoices, money, type Invoice } from '@/lib/operations';
 import { useOps, type InvoiceStatus } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
+import { extensions } from '@/lib/extensions';
+import { ExtensionBilling } from './Extensions';
 import { InvoicePreview } from './InvoiceDoc';
+import { TariffsCard } from './TariffsCard';
 
 const STATUSES: InvoiceStatus[] = ['To raise', 'Raised', 'Exported to finance', 'Paid'];
 const TONE: Record<InvoiceStatus, string> = { 'To raise': 'warn', Raised: 'brand', 'Exported to finance': 'neutral', Paid: 'good' };
 
 /**
  * Invoices raised against certification events, exported in a batch to finance and marked paid once
- * finance confirms. Tariffs follow the seagoing fee schedule and the inland invoice templates.
+ * finance confirms. The amounts come from the tariffs below the list.
  */
 export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user, toast, remote, setInvoices, setCertificates, companies } = useWorkspace(scheme);
@@ -27,7 +30,11 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   const { ops, save } = useOps();
   const manage = can(user, 'invoices.manage');
   const all = useMemo(() => invoices(S, sd, ops), [S, sd, ops]);
-  const [tab, setTab] = useState<InvoiceStatus | 'all'>('To raise');
+  const [tab, setTab] = useState<InvoiceStatus | 'all' | 'extensions'>('To raise');
+  const exts = useMemo(() => extensions(S, sd, ops), [S, sd, ops]);
+  const toCheck = exts.filter((e) => e.status === 'To check').length;
+  /** The extended expiry date of the ship's certificate, so nobody invoices it without knowing. */
+  const extendedTo = (i: Invoice) => (i.vesselId ? exts.find((e) => e.cert.vesselId === i.vesselId && !e.cert.revoked)?.cert.extendedTo : undefined);
   const shown = all.filter((i) => tab === 'all' || i.status === tab);
   const reminders = manage && (tab === 'Raised' || tab === 'all');
   /** Runs an API change, then reloads the invoices: what is waiting changes along with the one that was raised or paid. */
@@ -82,20 +89,27 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
         <Kpi label="With finance, unpaid" icon="clock" value={all.filter((i) => i.status === 'Exported to finance').length} of={money(sum('Exported to finance'))} />
         <Kpi label="Paid" icon="grid" value={all.filter((i) => i.status === 'Paid').length} of={money(sum('Paid'))} />
       </div>
+      {toCheck && tab !== 'extensions' ? (
+        <div className="notice" style={{ marginTop: 16, display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <span><b>{toCheck} certificate extension{toCheck === 1 ? '' : 's'} to check.</b> {manage ? 'Raise an invoice for each one, or record that there is no charge.' : 'Finance still has to invoice them or record that there is no charge.'}</span>
+          <button className="btn sm" onClick={() => setTab('extensions')}>Show extensions</button>
+        </div>
+      ) : null}
       <div className="toolbar" style={{ marginTop: 16 }}>
         <div className="seg" role="tablist" aria-label="Invoice status">
           {[...STATUSES, 'all' as const].map((s) => <button key={s} role="tab" aria-selected={tab === s} className={tab === s ? 'on' : ''} onClick={() => setTab(s)}>{s === 'all' ? 'All' : s}</button>)}
+          <button role="tab" aria-selected={tab === 'extensions'} className={tab === 'extensions' ? 'on' : ''} onClick={() => setTab('extensions')}>Extensions{toCheck ? ` (${toCheck} to check)` : ''}</button>
         </div>
       </div>
       <div style={{ display: 'grid', gap: 16 }}>
-        <div className="tablewrap">
+        {tab === 'extensions' ? <ExtensionBilling scheme={scheme} list={exts} manage={manage} /> : <div className="tablewrap">
           <table>
             <thead><tr><th>Invoice</th><th>Company</th><th>Item</th><th>Date</th><th style={{ textAlign: 'right' }}>Total</th><th>Status</th>{reminders ? <th>Reminder</th> : null}<th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {shown.map((i) => (
                 <tr key={i.id}>
                   <td className="mono small">{i.no}</td>
-                  <td><div>{i.company}</div>{vesselName(i) ? <div className="small muted">{vesselName(i)}</div> : null}</td>
+                  <td><div>{i.company}</div>{vesselName(i) ? <div className="small muted">{vesselName(i)}</div> : null}{extendedTo(i) ? <span className="tag">Certificate extended to {fmtDate(extendedTo(i))}</span> : null}</td>
                   <td className="small">{i.what}</td>
                   <td className="num small nowrap">{fmtDate(i.date)}</td>
                   <td className="num nowrap" style={{ textAlign: 'right' }}>{money(i.net + i.vat)}{i.vat ? <div className="small muted">incl. VAT {money(i.vat)}</div> : null}</td>
@@ -108,7 +122,7 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
                   </td> : null}
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button className="btn sm" aria-label={`Preview invoice for ${i.company}`} onClick={() => setPreview(i)}>Preview</button>{' '}
-                    {manage && i.status === 'To raise' ? <button className="btn sm" disabled={busy} onClick={() => { if (remote && i.raise) void apply(() => raiseInvoice(scheme, i.raise!), `Invoice raised for ${i.company}.`); else { set([i.id], 'Raised'); toast(`Invoice raised for ${i.company}.`); } }}>Raise invoice</button> : null}
+                    {manage && i.status === 'To raise' ? <button className="btn sm" disabled={busy} onClick={() => { if (remote && i.raise) void apply(() => raiseInvoice(scheme, i.raise!), `Invoice raised for ${i.company}.`); else { save((o) => ({ ...o, invoices: { ...o.invoices, [i.id]: 'Raised' }, invoiceNets: { ...o.invoiceNets, [i.id]: i.net } })); toast(`Invoice raised for ${i.company}.`); } }}>Raise invoice</button> : null}
                     {manage && i.status === 'Exported to finance' ? <button className="btn sm" disabled={busy} title={`When all invoices for this ${S.audit.toLowerCase()} are paid, ${scheme === 'sea' ? 'the certificate is created' : 'the certificate can be created once its level is chosen'}.`} onClick={() => { if (remote) void pay(i); else { set([i.id], 'Paid'); toast(`Marked paid. ${scheme === 'sea' ? 'The certificate is created when all invoices are paid.' : 'The certificate still needs its level.'}`); } }}>Mark paid</button> : null}
                   </td>
                 </tr>
@@ -116,11 +130,8 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
               {!shown.length ? <tr><td colSpan={8} className="empty">{tab === 'all' ? `No invoices yet. They can be raised after an ${S.audit.toLowerCase()} is approved.` : 'No invoices in this view.'}</td></tr> : null}
             </tbody>
           </table>
-        </div>
-        <div className="card" style={{ alignSelf: 'start' }}>
-          <div className="card-h"><div><h2>Tariffs</h2><p className="small muted">{scheme === 'sea' ? 'Seagoing fee schedule (sample amounts until confirmed)' : 'From the inland invoice templates, outside NL (no Dutch VAT); Dutch clients pay 21 % VAT'}</p></div></div>
-          <div className="list">{TARIFFS[scheme].map((t) => <div key={t.name} className="sched"><div><b>{t.name}</b>{t.note ? <div className="small muted">{t.note}</div> : null}</div><span className="num">{t.amount ? money(t.amount) : '–'}</span></div>)}</div>
-        </div>
+        </div>}
+        <TariffsCard key={scheme} scheme={scheme} />
       </div>
       {preview ? <InvoicePreview invoice={preview} scheme={scheme} onClose={() => setPreview(null)}
         party={{ company: companies.find((c) => c.name === preview.company), ship: vesselName(preview) }} /> : null}

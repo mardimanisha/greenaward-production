@@ -11,7 +11,7 @@ import { VISIBLE_ROLES, type RoleId } from '@/lib/staff';
 
 const Off = () => (
   <>
-    <AuthHeading title="Role preview is not available" sub="Previewing roles without signing in only works on a development machine." />
+    <AuthHeading title="Role preview is not available" sub="Previewing roles without signing in is turned off on this site." />
     <Link className="btn primary" href="/sign-in/">Go to sign-in</Link>
   </>
 );
@@ -23,7 +23,7 @@ export function PreviewPicker() {
   if (!PREVIEW_ENABLED) return <Off />;
   return (
     <>
-      <AuthHeading title="Preview a role" sub="See the menu, dashboard and pages each role gets, without signing in. Uses the sample data; the real staff list is not touched. Development only." />
+      <AuthHeading title="Preview a role" sub="See the menu, dashboard and pages each role gets, without signing in. Uses the sample data; real data is not shown or changed." />
       <div style={{ display: 'grid', gap: 10 }}>
         {VISIBLE_ROLES.map((r) => (
           <div key={r.id} className="af-check" style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between', padding: '10px 14px' }}>

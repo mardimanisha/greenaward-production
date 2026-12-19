@@ -61,6 +61,15 @@ function dedupe(list: (Omit<Recipient, 'email'> & { email: string | null })[]) {
   return [...seen.values()];
 }
 
+/** Who hears about something to invoice: Finance, or else Business Support, or else whoever may raise invoices in the workspace. */
+export async function financeStaff(db: PrismaClient, scheme: SchemeKey): Promise<{ email: string; name: string }[]> {
+  for (const role of ['finance', 'business']) {
+    const rows = await db.staff.findMany({ where: { status: 'Active', schemes: { has: scheme }, roles: { has: role } }, select: { email: true, name: true }, orderBy: { name: 'asc' } });
+    if (rows.length) return rows;
+  }
+  return staffWith(db, scheme, 'invoices.manage');
+}
+
 /** Active staff in a workspace whose roles give a permission, e.g. who decides applications or reviews audits. */
 export async function staffWith(db: PrismaClient, scheme: SchemeKey, permission: Permission, opts: { except?: string | null } = {}): Promise<{ email: string; name: string }[]> {
   const rows = await db.staff.findMany({ where: { status: 'Active', schemes: { has: scheme } }, select: { userId: true, email: true, name: true, roles: true }, orderBy: { name: 'asc' } });

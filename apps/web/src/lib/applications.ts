@@ -10,6 +10,8 @@ export type ApplicationKind = 'ship' | 'company';
 
 export interface ApplicationEvent { date: string; by: string; status: ApplicationStatus; note?: string }
 
+export interface FormSection { title: string; rows: [string, string][] }
+
 export interface Application {
   id: string;
   kind: ApplicationKind;
@@ -27,6 +29,8 @@ export interface Application {
   /** Company registrations only. */
   organisation?: { type: string; country: string };
   history: ApplicationEvent[];
+  /** The application form as the client filled it in, section by section. */
+  form?: FormSection[];
   /** Documents the client sent; `uploaded` is false when only the file's details reached Green Award. */
   files?: { id: string; name: string; size: number | null; uploaded: boolean }[];
 }
@@ -38,6 +42,8 @@ export const applicationTone = (s: ApplicationStatus): string =>
 
 /** The word staff and clients both see. The email to the client also says "not accepted". */
 export const applicationStatusLabel = (s: ApplicationStatus): string => (s === 'Rejected' ? 'Not accepted' : s);
+
+export const programmeLabel = (a: Application) => (a.shipWaste ? 'Ship Waste module' : 'Certification');
 
 export const isOpen = (a: Application) => a.status !== 'Accepted' && a.status !== 'Rejected';
 
@@ -72,12 +78,24 @@ function sample({ status = 'New', note, ...a }: Sample): Application {
   return { ...a, status, history };
 }
 
+/** The Ship Waste module form as the portal sends it: the same sections and labels, with the empty fields left out. */
+const wasteForm = (x: { applicant: string; company: string; relation: string; email: string; phone: string; ship: string; imo: string; type: string; gt: string; ismManager: string; motivation: string; remarks?: string }): FormSection[] => [
+  { title: 'The applicant', rows: [['Applicant name', x.applicant], ['Company name', x.company], ['Relation to the ship', x.relation], ['Email (contact person)', x.email], ['Telephone', x.phone]] },
+  { title: 'The ship', rows: [['Ship name', x.ship], ['IMO number', x.imo], ['Ship type', x.type], ['Gross tonnage', x.gt], ['ISM manager', x.ismManager]] },
+  { title: 'Applying for', rows: [['Programme', 'Ship Waste module, Regulation (EU) 2022/91'], ['Motivation', x.motivation], ...(x.remarks ? [['Remarks', x.remarks] as [string, string]] : [])] },
+  { title: 'Statement of agreement', rows: [['Agreed', 'Yes']] },
+];
+
 export const sampleApplications = (scheme: SchemeKey): Application[] => (scheme === 'sea'
   ? [
     sample({ id: 'ap1', kind: 'ship', ref: 'APP-2026-0041', company: 'Halvorsen Tankers AS', contact: 'Ingrid Halvorsen', email: 'ingrid@example.org', received: '2026-11-23', source: 'Public website', ship: { name: 'Bergen Star', type: 'oil', number: '9856321', flag: 'NO' } }),
     sample({ id: 'ap2', kind: 'ship', ref: 'APP-2026-0040', company: 'Adriatica Chemical Shipping', contact: 'Marco Bellini', email: 'marco@example.org', received: '2026-11-21', source: 'Public website', ship: { name: 'Marina Aurea', type: 'chem', number: '9778410', flag: 'MT' } }),
     sample({ id: 'ap3', kind: 'ship', ref: 'APP-2026-0038', company: 'Meridian Gas Carriers', contact: 'Eleni Pappas', email: 'eleni@example.org', received: '2026-11-15', source: 'Public website', status: 'Under review', ship: { name: 'Aegean Gas', type: 'lpg', number: '9790126', flag: 'GR' } }),
     sample({ id: 'ap4', kind: 'ship', ref: 'APP-2026-0036', company: 'Westerly Container Lines', contact: 'Daniel Tan', email: 'daniel@example.org', received: '2026-11-12', source: 'Public website', status: 'More information needed', note: 'Please send the IMO number certificate and the ship manager’s details.', ship: { name: 'Orion Voyager', type: 'cont', number: '9712204', flag: 'SG' } }),
+    sample({ id: 'sw1', kind: 'ship', shipWaste: true, ref: 'APP-2026-0043', company: 'Noordzee Bulk BV', contact: 'Sanne Visser', email: 'sanne@example.org', received: '2026-11-24', source: 'Client Portal', ship: { name: 'Noordzee Pioneer', type: 'bulk', number: '9412359', flag: 'NL' },
+      form: wasteForm({ applicant: 'Sanne Visser', company: 'Noordzee Bulk BV', relation: 'Ship manager', email: 'sanne@example.org', phone: '+31 10 555 0143', ship: 'Noordzee Pioneer', imo: '9412359', type: 'Bulk carrier', gt: '32450', ismManager: 'Noordzee Bulk BV', motivation: 'First application', remarks: 'Next call at Rotterdam is planned for mid-December.' }) }),
+    sample({ id: 'sw2', kind: 'ship', shipWaste: true, ref: 'APP-2026-0037', company: 'Baltic Feeder Lines', contact: 'Jonas Berg', email: 'jonas@example.org', received: '2026-11-14', source: 'Client Portal', status: 'Under review', ship: { name: 'Baltic Trader', type: 'cont', number: '9534107', flag: 'SE' },
+      form: wasteForm({ applicant: 'Jonas Berg', company: 'Baltic Feeder Lines', relation: 'Ship owner', email: 'jonas@example.org', phone: '+46 31 555 0178', ship: 'Baltic Trader', imo: '9534107', type: 'Container carrier', gt: '17880', ismManager: 'Baltic Feeder Lines', motivation: 'Extension' }) }),
     sample({ id: 'cr1', kind: 'company', ref: 'REG-2026-0012', company: 'Fjordline Tankers AS', contact: 'Sven Olsen', email: 'sven@example.org', received: '2026-11-22', source: 'Client Portal', organisation: { type: 'Ship owner or ship manager', country: 'Norway' } }),
   ]
   : [

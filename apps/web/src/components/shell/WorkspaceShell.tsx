@@ -13,7 +13,7 @@ import { usePlatform } from '@/lib/platform';
 import { pageFromPath, routes, type PageId } from '@/lib/routes';
 import { canOpen } from '@/lib/access';
 import { SCHEMES } from '@/lib/schemes';
-import { VISIBLE_ROLES } from '@/lib/staff';
+import { roleName, VISIBLE_ROLES } from '@/lib/staff';
 
 import { readStorage, writeStorage } from '@/lib/storage';
 import { useMedia } from '@/lib/use-media';
@@ -71,7 +71,7 @@ export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; childr
               <span><b>Role preview</b> · sample data, not signed in</span>
               <label className="small">View as{' '}
                 <select className="input" value={user.roles[0]} onChange={(e) => router.push(`/preview/${e.target.value}/${scheme === 'inland' ? '?scheme=inland' : ''}`)}>
-                  {VISIBLE_ROLES.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                  {VISIBLE_ROLES.map((r) => <option key={r.id} value={r.id}>{roleName(r.id, [scheme])}</option>)}
                 </select>
               </label>
               <Link className="btn sm" href="/preview/">Exit preview</Link>

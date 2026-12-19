@@ -56,6 +56,33 @@
 .ww-sq{display:inline-grid;grid-template-columns:repeat(10,8px);gap:2px}
 .ww-sq i{height:14px;border-radius:2px;background:var(--line);display:block}
 .ww-sq i.on{background:#2E9E4F}
+.ww-select{width:auto;max-width:270px;flex:none}
+.ww-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ww-lists{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 20px;margin-top:16px}
+.ww-lists h3,.ww-lists p,.ww-step h3{margin:0}
+.ww-step{padding:16px 20px;display:grid;gap:12px;border-color:var(--brand)}
+.ww-form{display:grid;gap:14px}
+.ww-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.ww-q{border:0;border-top:1px solid var(--line-2);margin:0;padding:10px 0 0;display:grid;gap:8px;min-width:0}
+.ww-q legend{float:left;width:100%;padding:0;font-size:13.5px}
+.ww-answers{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:13.5px}
+.ww-answers label{display:inline-flex;gap:6px;align-items:center;min-height:28px;cursor:pointer}
+.ww-criteria td:last-child{width:220px;white-space:nowrap}
+.ww-bar{display:inline-block;width:110px;height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-right:10px;vertical-align:middle}
+.ww-bar i{display:block;height:100%;background:#2E9E4F}
+/* the verification report, printed from the role preview */
+.ww-report{width:210mm;height:296mm;box-sizing:border-box;padding:12mm 26mm;position:relative;background:#fff;color:#111;font:10pt/1.35 Arial,sans-serif}
+.ww-report > img{display:block;margin-left:auto;height:27mm}
+.ww-report h1{font-size:14pt;text-align:center;text-decoration:underline;margin:4mm 0;color:#111}
+.ww-report table{width:100%;border-collapse:collapse;font-size:9pt;table-layout:auto}
+.ww-report caption{border:1px solid #555;border-bottom:0;padding:2.5mm;font-weight:700;font-size:10.5pt;caption-side:top;text-align:center;color:#111}
+.ww-report th,.ww-report td{border:1px solid #555;padding:1.6mm 2mm;background:#fff;color:#111;text-transform:none;letter-spacing:0;font-family:inherit;font-size:9pt}
+.ww-report th:first-child{background:#C6DEAE;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.ww-report tbody tr:last-child > *{border-bottom:1px solid #555}
+.ww-report td:last-child,.ww-report th:last-child{text-align:center;font-weight:700}
+.ww-sign{display:flex;justify-content:space-between;margin-top:20mm}
+.ww-sign > :last-child{text-align:right;border-top:1px solid #111;padding-top:2mm}
+.ww-report footer{position:absolute;left:26mm;right:26mm;bottom:10mm;display:flex;justify-content:space-between;align-items:flex-end;font-size:8pt}
 /* details drawer */
 .co-drawer{width:min(720px,100%);gap:18px}
 .co-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}

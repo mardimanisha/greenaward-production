@@ -29,12 +29,13 @@ export type Permission =
   | 'certificates.view'   // certificates, expiries, amendments
   | 'certificates.issue'  // issue or revoke certificates; send letters
   | 'invoices.view'       // invoices and tariffs
-  | 'invoices.manage';    // raise, export to finance, mark paid
+  | 'invoices.manage'     // raise, export to finance, mark paid
+  | 'tariffs.manage';     // change the tariffs that new invoices use (Finance and administrators)
 
 export const PERMISSIONS: Permission[] = [
   'applications.view', 'applications.decide', 'audits.plan', 'audits.viewAll', 'audits.fillOwn', 'audits.fillAny', 'audits.review',
   'findings.view', 'register.view', 'register.manage', 'results.view', 'checklists.manage', 'users.manage',
-  'planning.own', 'reports.write', 'library.view', 'certificates.view', 'certificates.issue', 'invoices.view', 'invoices.manage',
+  'planning.own', 'reports.write', 'library.view', 'certificates.view', 'certificates.issue', 'invoices.view', 'invoices.manage', 'tariffs.manage',
 ];
 
 /* Field staff: ship surveyors / inland inspectors and office auditors have the same rights on their own work.
@@ -52,7 +53,7 @@ export const ROLE_PERMISSIONS: Record<RoleId, Permission[]> = {
   research: ['audits.viewAll', 'findings.view', 'register.view', 'results.view', 'library.view', 'certificates.view'],
   business: ['applications.view', 'audits.viewAll', 'register.view', 'certificates.view', 'invoices.view', 'invoices.manage'],
   /* Finance: every right concerning invoices and tariffs, plus read access to ships, certificates and applications so an invoice can be checked against what it is for. */
-  finance: ['invoices.view', 'invoices.manage', 'register.view', 'certificates.view', 'applications.view'],
+  finance: ['invoices.view', 'invoices.manage', 'tariffs.manage', 'register.view', 'certificates.view', 'applications.view'],
   viewer: ['results.view'],
 };
 

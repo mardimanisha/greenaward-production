@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PERMISSIONS, permissionsFor } from './index';
+import { PERMISSIONS, permissionsFor, ROLE_IDS } from './index';
 
 describe('permissionsFor', () => {
   it('gives the administrator everything', () => expect(permissionsFor(['admin']).sort()).toEqual([...PERMISSIONS].sort()));
@@ -14,6 +14,9 @@ describe('permissionsFor', () => {
   it('lets surveyors and office auditors plan audits (the API limits them to themselves)', () => {
     expect(permissionsFor(['surveyor'])).toContain('audits.plan');
     expect(permissionsFor(['office-auditor'])).toContain('audits.plan');
+  });
+  it('lets only finance and the administrator change the tariffs', () => {
+    expect(ROLE_IDS.filter((r) => permissionsFor([r]).includes('tariffs.manage'))).toEqual(['admin', 'finance']);
   });
   it('gives finance every invoice right and no audit or certificate-issuing rights', () => {
     const p = permissionsFor(['finance']);

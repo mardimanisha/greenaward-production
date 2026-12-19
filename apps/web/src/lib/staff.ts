@@ -24,21 +24,27 @@ export type { RoleId };
  * the four departments (Management; Surveys and Office Audits; Certification and Research; Business Support Unit)
  * and the job titles in them (Executive Director, Survey Manager, Surveyor, Inspector Inland Shipping, Certification Manager,
  * Certification Officer, Research Officer, Financial Administrator / Bookkeeper …).
+ * Each role is shown as its department with the job title in brackets. Administrator, Office Auditor and Viewer are
+ * platform roles without a job title in that table. The ids are stored with each account, so they stay as they are.
  */
 export const DEPARTMENTS = ['Management', 'Surveys and Office Audits', 'Certification and Research', 'Business Support Unit'] as const;
 export type Department = (typeof DEPARTMENTS)[number];
 export const ROLES: { id: RoleId; name: string; department: Department; description: string }[] = [
-  { id: 'admin', name: 'Administrator', department: 'Management', description: 'Everything, including users, roles and checklists' },
-  { id: 'cert-manager', name: 'Certification Manager', department: 'Certification and Research', description: 'Plans, reviews and approves audits; issues certificates' },
-  { id: 'cert-officer', name: 'Certification Officer', department: 'Certification and Research', description: 'Registers ships and companies, handles applications, plans audits' },
-  { id: 'surveyor', name: 'Surveyor / Inspector', department: 'Surveys and Office Audits', description: 'Ship surveys on board (inland: vessel inspections); plans and assigns own surveys; own planning, agendas, notes and reports' },
-  { id: 'office-auditor', name: 'Office Auditor / Reviewer', department: 'Surveys and Office Audits', description: 'Office audits of the ship manager (inland: office review); plans and assigns own audits; same tools as surveyors' },
-  { id: 'research', name: 'Research Officer', department: 'Certification and Research', description: 'Statistics, benchmarking and CO₂ data; reads certificates' },
+  { id: 'admin', name: 'Management (Administrator)', department: 'Management', description: 'Everything, including users, roles and checklists' },
+  { id: 'cert-manager', name: 'Management (Certification Manager)', department: 'Management', description: 'Plans, reviews and approves audits; issues certificates' },
+  { id: 'cert-officer', name: 'Certification and Research (Certification Officer)', department: 'Certification and Research', description: 'Registers ships and companies, handles applications, plans audits' },
+  { id: 'surveyor', name: 'Surveys and Office Audits (Surveyor / Inspector Inland Shipping)', department: 'Surveys and Office Audits', description: 'Ship surveys on board (inland: vessel inspections); plans and assigns own surveys; own planning, agendas, notes and reports' },
+  { id: 'office-auditor', name: 'Surveys and Office Audits (Office Auditor)', department: 'Surveys and Office Audits', description: 'Office audits of the ship manager (inland: office review); plans and assigns own audits; same tools as surveyors' },
+  { id: 'research', name: 'Certification and Research (Research Officer)', department: 'Certification and Research', description: 'Statistics, benchmarking and CO₂ data; reads certificates' },
   { id: 'business', name: 'Business Support Unit', department: 'Business Support Unit', description: 'Certificate amendments to incentive providers; reads audits and invoices' },
-  { id: 'finance', name: 'Finance', department: 'Business Support Unit', description: 'All rights concerning invoices: raise, export to finance, mark paid, reminders and tariffs; reads ships and certificates' },
-  { id: 'viewer', name: 'Viewer', department: 'Management', description: 'Read-only dashboards' },
+  { id: 'finance', name: 'Business Support Unit (Financial administrator)', department: 'Business Support Unit', description: 'All rights concerning invoices: raise, export to finance, mark paid, reminders and tariffs; reads ships and certificates' },
+  { id: 'viewer', name: 'Management (Viewer)', department: 'Management', description: 'Read-only dashboards' },
 ];
-export const roleName = (id: RoleId) => ROLES.find((r) => r.id === id)?.name ?? id;
+/** The role's name. Given one scheme, a surveyor gets the job title used there: Surveyor (Seagoing) or Inspector Inland Shipping (Inland). */
+export const roleName = (id: RoleId, schemes: readonly SchemeKey[] = []) => {
+  if (id === 'surveyor' && schemes.length === 1) return `Surveys and Office Audits (${schemes[0] === 'inland' ? 'Inspector Inland Shipping' : 'Surveyor'})`;
+  return ROLES.find((r) => r.id === id)?.name ?? id;
+};
 /** Roles staff can ask for when they sign up. Administrator is only ever given by another administrator. */
 /** Roles shown in the console's lists right now (see role-visibility.ts). */
 export const VISIBLE_ROLES = ROLES.filter((r) => !isHiddenRole(r.id));
@@ -202,7 +208,7 @@ export const staffAccess = (email: string): StaffAccess => { const u = findStaff
 
 /** What the console needs about the signed-in staff member. */
 export const toUser = (u: StaffUser): User => ({
-  id: u.id, name: u.name, role: u.roles.map(roleName).join(', '), schemes: u.schemes, admin: u.roles.includes('admin'),
+  id: u.id, name: u.name, role: u.roles.map((r) => roleName(r, u.schemes)).join(', '), schemes: u.schemes, admin: u.roles.includes('admin'),
   roles: u.roles, perms: permissionsFor(u.roles),
 });
 

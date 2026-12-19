@@ -122,7 +122,11 @@ export function QuestionBankPage({ scheme }: { scheme: SchemeKey }) {
                   <td><span className={`tag ${sea ? x.type : 'ranking'}`}>{sea ? S.parts.find((p) => p.id === x.type)?.name : 'Additional'}</span></td>
                   <td className="small" style={{ minWidth: 160 }}><span className="mono muted">{x.element}</span> {el?.name ?? ''}{x.subElement ? <div className="small muted">› {x.subElement}</div> : null}</td>
                   <td className="num">{x.type === 'ranking' ? x.points : '–'}</td>
-                  {sea ? <td className="small muted" style={{ minWidth: 140 }}>{el?.roles?.join(', ') || '–'}</td> : null}
+                  {sea ? (
+                    <td className="small" style={{ minWidth: 140 }}>
+                      {x.interview?.length ? <>{x.interview.join(', ')}<div className="small muted">This question only</div></> : <span className="muted" title="The element’s interviewees">{el?.roles?.join(', ') || '–'}</span>}
+                    </td>
+                  ) : null}
                   <td className="small num">{used} checklist{used === 1 ? '' : 's'}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <span style={{ display: 'inline-flex', gap: 6 }}>

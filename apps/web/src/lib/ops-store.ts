@@ -5,6 +5,8 @@
  * audits kept offline and invoice progress. Kept in this browser until the API exists.
  */
 import { useCallback, useEffect, useState } from 'react';
+import type { SchemeKey } from '@gaf/checklist-schema';
+import type { Tariff } from './operations';
 import { readJson, writeStorage } from './storage';
 
 export interface Leave { id: string; person: string; from: string; to: string; reason: string }
@@ -20,6 +22,10 @@ export interface OpsState {
   /** Audits kept on this device for offline work. */
   offline: Record<string, boolean>;
   invoices: Record<string, InvoiceStatus>;
+  /** Sample data: the net amount an invoice was raised for, so a later tariff change leaves it alone. */
+  invoiceNets: Record<string, number>;
+  /** Sample data: tariffs changed in the console, per workspace. */
+  tariffs: Partial<Record<SchemeKey, Tariff[]>>;
   /** Invoice id → date of the last payment reminder to the client. */
   invoiceReminders: Record<string, string>;
   /** Month (YYYY-MM) → date the amendment list was sent to incentive providers. */
@@ -29,10 +35,14 @@ export interface OpsState {
   /** Inland: vessel id → the certificate level recorded for it (the information a certificate still needs). */
   levels: Record<string, string>;
   /** Certificate id → extra events added in the console. */
-  certEvents: Record<string, { date: string; kind: 'Extension' | 'Date change' | 'Revoked' | 'Issued'; note: string }[]>;
+  certEvents: Record<string, { date: string; kind: 'Extension' | 'Date change' | 'Revoked' | 'Issued'; note: string;
+    /** Extensions (`date` is the new expiry date): when it was recorded, the expiry date before it, and when management decided. */
+    on?: string; from?: string; decidedOn?: string }[]>;
+  /** Sample data: extension id → what Finance did with it. */
+  extensionBilling: Record<string, { status: 'Invoiced' | 'No charge'; on: string; note?: string; net?: number; invoice?: string }>;
 }
 
-const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, amendments: {}, certEvents: {}, certDispatch: {}, invoiceReminders: {}, levels: {} };
+const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {} };
 const KEY = 'gaf-ops-v1';
 const CHANGED = 'gaf-ops-changed';
 

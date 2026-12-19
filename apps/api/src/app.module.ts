@@ -15,6 +15,7 @@ import { CertificatesModule } from './modules/certificates/certificates.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
 import { RegisterModule } from './modules/register/register.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { ShipWasteModule } from './modules/ship-waste/ship-waste.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -39,6 +40,7 @@ import { UsersModule } from './modules/users/users.module';
     ApplicationsModule,
     CertificatesModule,
     InvoicesModule,
+    ShipWasteModule,
     UsersModule,
   ],
 })

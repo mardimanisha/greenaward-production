@@ -115,7 +115,7 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
                   <div className="small muted">{u.email} · requested {fmtDate(u.invitedAt)}</div>
                   <div className="chips" style={{ marginTop: 6, alignItems: 'center' }}>
                     <span className="small muted">Signed up as</span>
-                    {u.roles.map((r) => <span key={r} className="tag">{roleName(r)}</span>)}
+                    {u.roles.map((r) => <span key={r} className="tag">{roleName(r, u.schemes)}</span>)}
                     <span className="small muted">in</span>
                     {u.schemes.map((k) => <span key={k} className="tag">{SCHEMES[k].name}</span>)}
                   </div>
@@ -138,7 +138,7 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
             {shown.map((u) => (
               <tr key={u.id}>
                 <td><div style={{ fontWeight: 600 }}>{u.name}{isMe(u) ? <span className="small muted"> (you)</span> : null}</div><div className="small muted">{u.email}</div></td>
-                <td><div className="chips">{u.roles.map((r) => <span key={r} className="tag">{roleName(r)}</span>)}</div></td>
+                <td><div className="chips">{u.roles.map((r) => <span key={r} className="tag">{roleName(r, u.schemes)}</span>)}</div></td>
                 <td className="small">{u.schemes.map((k) => SCHEMES[k].name).join(', ')}</td>
                 <td><span className={`pill status ${TONE[u.status]}`}>{u.status}</span>{u.status === 'Invited' ? <div className="small muted">since {fmtDate(u.invitedAt)}</div> : null}{u.status === 'Declined' && u.decidedBy ? <div className="small muted">by {u.decidedBy}</div> : null}</td>
                 <td className="small num">{u.lastSignIn ? fmtDate(u.lastSignIn) : '–'}</td>

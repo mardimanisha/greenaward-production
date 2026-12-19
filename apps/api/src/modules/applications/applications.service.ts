@@ -9,7 +9,7 @@ import { companyRecipients, defaultTo } from '../../mail/recipients';
 import { applicationDecision, nextStepAfterAccept } from '../../mail/templates';
 import type { Prisma } from '../../generated/prisma/client';
 import type { DecideDto } from './applications.dto';
-import { stageAfterReview } from './programmes';
+import { isShipWaste, stageAfterReview } from './programmes';
 
 const INCLUDE = {
   company: { select: { id: true, name: true, country: true, email: true } },
@@ -100,6 +100,19 @@ export class ApplicationsService {
         });
       }
       await tx.application.update({ where: { id }, data });
+      // An accepted Ship Waste module application goes on to its onboard verification, on the Ship waste module page.
+      if (dto.decision === 'accept' && isShipWaste(found.programme)) {
+        const open = await tx.shipWasteVerification.findFirst({ where: { imo: found.vessel.ref, issuedOn: null, closedOn: null } });
+        if (open) await tx.shipWasteVerification.update({ where: { id: open.id }, data: { applicationId: id } });
+        else {
+          await tx.shipWasteVerification.create({
+            data: {
+              imo: found.vessel.ref, name: found.vessel.name, shipType: found.vessel.shipType.code, companyName: found.company.name, companyId: found.company.id,
+              vesselId: found.vessel.id, applicationId: id, startedOn: today, met: [],
+            },
+          });
+        }
+      }
       await this.log.record(actor, {
         action: 'application.decide', entity: 'application', entityId: id, scheme: found.scheme,
         before: { status: found.status, stage: found.stage }, after: { status: data.status as string, label, ...(note ? { note } : {}) },

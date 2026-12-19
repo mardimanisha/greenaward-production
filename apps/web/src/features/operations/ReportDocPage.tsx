@@ -52,6 +52,8 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
       .catch((e: unknown) => toast(e instanceof Error ? e.message : 'This was not saved. Try again.', 'error'));
   };
   const title = docName(S, audit, kind);
+  /* As on the audit sheet: until it is submitted, only reviewers see the score, so it cannot bias the auditor. */
+  const showScore = audit.status !== 'In progress' || can(user, 'audits.review');
 
   return (
     <>
@@ -92,10 +94,10 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
               <>
                 <h3>Result</h3>
                 <table className="doc-tbl"><tbody>
-                  <tr><td>Outcome</td><td><b>{r.result}</b></td></tr>
-                  {scheme === 'sea' ? <tr><td>Ranking points</td><td>{r.score} of {r.max}</td></tr> : <tr><td>List A · List B</td><td>{r.engine?.score ?? 0} · {r.score}</td></tr>}
+                  <tr><td>Outcome</td><td>{showScore ? <b>{r.result}</b> : `Shown once the ${S.audit.toLowerCase()} is submitted`}</td></tr>
+                  {!showScore ? null : scheme === 'sea' ? <tr><td>Ranking points</td><td>{r.score} of {r.max}</td></tr> : <tr><td>List A · List B</td><td>{r.engine?.score ?? 0} · {r.score}</td></tr>}
                   <tr><td>Requirements answered</td><td>{r.answered} of {r.total}</td></tr>
-                  {r.below.length ? <tr><td>Elements below minimum</td><td>{r.below.map((b) => b.code).join(', ')}</td></tr> : null}
+                  {showScore && r.below.length ? <tr><td>Elements below minimum</td><td>{r.below.map((b) => b.code).join(', ')}</td></tr> : null}
                 </tbody></table>
               </>
             ) : null}

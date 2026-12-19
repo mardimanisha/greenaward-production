@@ -15,6 +15,9 @@ import { fmtDate, TODAY } from '@/lib/format';
 import { engineScore } from '@gaf/scoring-engine';
 import { useOps } from '@/lib/ops-store';
 import { isActive, planAudit } from '@/lib/api-data';
+import { portOf } from '@/lib/operations';
+import { findPort, formatPlace } from '@/lib/ports';
+import { PlaceField, type PlaceValue } from '@/components/PlaceField';
 
 /** The register can hold thousands of ships: the list shows this many, the search finds the rest. */
 const MAX_SHOWN = 48;
@@ -45,6 +48,12 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const [picked, setPicked] = useState(qs.get('person') ?? '');
   const [notify, setNotify] = useState(true);
   const vessel = S.vessels.find((v) => v.id === vid);
+  /* The place starts at the ship's usual port when it is known (not for an office audit), until someone changes it. */
+  const [placeEdit, setPlaceEdit] = useState<PlaceValue | null>(null);
+  const usual = vessel && at !== 'office' ? findPort(portOf(vessel.id)) : undefined;
+  const place = placeEdit ?? (usual ? { port: usual.name, cc: usual.cc } : { port: '', cc: '' });
+  const placeText = formatPlace(place.port, place.cc);
+  const placeOk = !place.cc || /^[A-Z]{2}$/.test(place.cc.trim().toUpperCase());
 
   const resolve = (atId: string) => {
     if (!vessel) return null;
@@ -66,12 +75,12 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const who = at ? personFor(S, at) : S.person;
   const planning = useRef(false);
   const create = async () => {
-    if (!vessel || !at || !res || !person || planning.current) return;
+    if (!vessel || !at || !res || !person || !placeOk || planning.current) return;
     if (remote) {
       planning.current = true;
       // Saved in the Green Award API, which pins the checklist from the matrix and gives the reference.
       try {
-        const audit = await planAudit(scheme, { vesselId: vessel.id, auditType: at, plannedDate: date, auditorUserId: auditors.find((a) => a.name === person)?.userId, notifyClient: notify });
+        const audit = await planAudit(scheme, { vesselId: vessel.id, auditType: at, plannedDate: date, ...(placeText ? { place: placeText } : {}), auditorUserId: auditors.find((a) => a.name === person)?.userId, notifyClient: notify });
         update((d) => ({ ...d, audits: [audit, ...d.audits] }));
         if (proposal) save((o) => ({ ...o, proposals: o.proposals.map((p) => (p.id === proposal ? { ...p, planned: true } : p)) }));
         toast(`Planned ${atName(S, at).toLowerCase()} for ${vessel.name} with ${res.cl.name} v${res.cl.version}.`);
@@ -85,7 +94,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
     const n = sd.seq + 1;
     const id = `${scheme === 'sea' ? 'A' : 'B'}${n}`;
     const prefix = scheme === 'sea' ? (at === 'office' ? 'OFF' : 'SUR') : 'INS';
-    update((d) => ({ ...d, seq: n, audits: [{ id, ref: `${prefix}-2026-0${n}`, vesselId: vessel.id, auditType: at, checklistId: res.cl.id, person, date, status: 'Planned', answers: {}, engines: [] }, ...d.audits] }));
+    update((d) => ({ ...d, seq: n, audits: [{ id, ref: `${prefix}-2026-0${n}`, vesselId: vessel.id, auditType: at, checklistId: res.cl.id, person, date, ...(placeText ? { place: placeText } : {}), status: 'Planned', answers: {}, engines: [] }, ...d.audits] }));
     if (proposal) save((o) => ({ ...o, proposals: o.proposals.map((p) => (p.id === proposal ? { ...p, planned: true } : p)) }));
     toast(`Planned ${atName(S, at).toLowerCase()} for ${vessel.name} with ${res.cl.name} v${res.cl.version}.`);
     router.push(routes.auditSheet(scheme, id));
@@ -109,7 +118,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             {vessels.map((v) => {
               const has = S.auditTypes.some((t) => sd.assignments[`${v.type}|${t.id}`]);
               return (
-                <button key={v.id} className={`opt${vid === v.id ? ' on' : ''}`} onClick={() => { setVid(v.id); setAt(null); setStep(2); }}>
+                <button key={v.id} className={`opt${vid === v.id ? ' on' : ''}`} onClick={() => { setVid(v.id); setAt(null); setPlaceEdit(null); setStep(2); }}>
                   <div className="row"><h3>{v.name}</h3><span className="tag">{typeName(S, v.type)}</span></div>
                   <div className="small muted">{v.company}</div>
                   <div className="small mono muted">{v.type === 'terminal' ? 'Site ID' : S.idLabel} {v.ref} · {v.flag}</div>
@@ -153,6 +162,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
         <div className="grid2">
           <div className="card" style={{ padding: 18, display: 'grid', gap: 14 }}>
             <h2>Plan</h2>
+            <div className="grid-pair">
             <div className="field"><label htmlFor="dt">Date</label><input className="input" type="date" id="dt" value={date} onChange={(e) => setDate(e.target.value)} /></div>
             <div className="field">
               <label htmlFor="per">{who}</label>
@@ -166,13 +176,15 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
                 </span>
               ) : <span className="hint">Pick a date to see who is available.</span>}
             </div>
+            <PlaceField id="place" cells value={place} onChange={setPlaceEdit} hint={at === 'office' ? "For an office audit, choose the country, then Other to type the manager's office in." : undefined} />
+            </div>
             {remote ? (
               <label className={`af-check${notify ? ' on' : ''}`} style={{ marginBottom: 12 }}>
                 <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
                 <span><b>Email the date to the client</b><br /><span className="small muted">To the main contacts of the {S.unit.toLowerCase()} and its company, asking them to confirm.</span></span>
               </label>
             ) : null}
-            <div style={{ display: 'flex', gap: 8 }}><button className="btn" onClick={() => setStep(2)}>Back</button><button className="btn primary" disabled={!person} onClick={create}>{remote && notify ? 'Plan and email client' : `Plan ${S.audit.toLowerCase()}`}</button></div>
+            <div style={{ display: 'flex', gap: 8 }}><button className="btn" onClick={() => setStep(2)}>Back</button><button className="btn primary" disabled={!person || !placeOk} onClick={create}>{remote && notify ? 'Plan and email client' : `Plan ${S.audit.toLowerCase()}`}</button></div>
           </div>
           <div className="card" style={{ padding: 18, display: 'grid', gap: 10, alignContent: 'start' }}>
             <h2>Summary</h2>
@@ -182,6 +194,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             <div className="kv"><span className="muted">Checklist</span><span>{res.cl.name} <span className="mono muted">v{res.cl.version}</span></span></div>
             <div className="kv"><span className="muted">Requirements</span><span className="num">{res.n}</span></div>
             <div className="kv"><span className="muted">Date</span><span>{date ? fmtDate(date) : '–'}</span></div>
+            <div className="kv"><span className="muted">Place</span><span>{placeText || '–'}</span></div>
             <div className="kv"><span className="muted">{who}</span><span>{person || '–'}</span></div>
             <p className="hint">If the checklist gets a new version later, this {S.audit.toLowerCase()} stays on v{res.cl.version}.</p>
             {(() => {

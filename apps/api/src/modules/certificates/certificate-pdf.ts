@@ -54,7 +54,7 @@ const dmy = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice
 
 /** The built-in PDF fonts only have Western European letters: others lose their accent, or become "?". */
 const WIN_ANSI_EXTRA = new Set('€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ');
-const pdfText = (s: string) => [...s.normalize('NFC')].map((ch) => {
+export const pdfText = (s: string) => [...s.normalize('NFC')].map((ch) => {
   const code = ch.codePointAt(0)!;
   if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff) || WIN_ANSI_EXTRA.has(ch) || ch === '\n') return ch;
   const base = ch.normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -94,9 +94,9 @@ function rows(c: CertificatePdf): [string, string][] {
 }
 
 /** The logo band on the right edge: the navy square 30 mm wide from x 180 mm, top at 118.8 mm, the swoosh fading out to the left. */
-function drawLogo(doc: PDFKit.PDFDocument) {
-  const s = mm(30) / 94;
-  doc.save().translate(mm(180) - 84 * s, mm(118.8)).scale(s);
+export function drawLogo(doc: PDFKit.PDFDocument, x = 180, y = 118.8, width = 30) {
+  const s = mm(width) / 94;
+  doc.save().translate(mm(x) - 84 * s, mm(y)).scale(s);
   for (const shape of LOGO_SHAPES) {
     if (shape.fill === 'swoosh') {
       // The SVG's gradient runs on the swoosh's bounding box (x 0.2 to 178, y 58 to 102): blue at 54 %, clear at the left.

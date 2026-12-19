@@ -46,7 +46,7 @@ export function UserForm({ initial, defaultScheme, existing, onClose, onSave, on
         {!initial ? <p className="small muted">They get an email with a link to set a password{staffTwoStep ? ' and an authenticator app' : ''}. If email is not working, copy the link after sending and share it yourself. It works for 7 days.</p> : null}
         {review && initial ? (
           <p className="small muted">
-            {initial.name} asked for access on {fmtDate(initial.invitedAt)} as <b>{initial.roles.map(roleName).join(', ')}</b>.
+            {initial.name} asked for access on {fmtDate(initial.invitedAt)} as <b>{initial.roles.map((r) => roleName(r, initial.schemes)).join(', ')}</b>.
             {initial.status === 'Declined' ? ' The request was declined earlier; you can still approve it.' : ''} Adjust the roles or schemes if needed, then approve. They can sign in straight away.
           </p>
         ) : null}
@@ -59,11 +59,11 @@ export function UserForm({ initial, defaultScheme, existing, onClose, onSave, on
             {(initial && isAdminAccount(initial.email) ? VISIBLE_ROLES : ROLES.filter((r) => ASSIGNABLE_ROLES.includes(r) || initial?.roles.includes(r.id))).map((r) => (
               <label key={r.id} className={`af-check${roles.includes(r.id) ? ' on' : ''}`}>
                 <input type="checkbox" id={`role-${r.id}`} checked={roles.includes(r.id)} disabled={r.id === 'admin'} onChange={() => toggle(setRoles, r.id)} />
-                <span><b>{r.name}</b><br /><span className="small muted">{r.department} · {r.description}</span></span>
+                <span><b>{r.name}</b><br /><span className="small muted">{r.description}</span></span>
               </label>
             ))}
           </div>
-          <p className="small muted" style={{ marginTop: 8 }}>The platform has one administrator ({ROLES[0].name}); this role cannot be given to other staff.</p>
+          <p className="small muted" style={{ marginTop: 8 }}>The platform has one administrator. The role {ROLES[0].name} cannot be given to other staff.</p>
         </fieldset>
         <fieldset className="af-group">
           <legend>Schemes</legend>

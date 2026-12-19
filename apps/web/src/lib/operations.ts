@@ -6,6 +6,7 @@
 import type { Audit, SchemeKey, Vessel } from '@gaf/checklist-schema';
 import { TODAY } from './format';
 import { isActive } from './api-data';
+import { extensionItem, extensions } from './extensions';
 import type { OpsState } from './ops-store';
 import type { SchemeConfig } from './schemes';
 import type { SchemeData } from './seed';
@@ -18,6 +19,12 @@ export const daysFrom = (d: string) => Math.round((Date.parse(d) - Date.parse(TO
 /* ───────────── Certificates ───────────── */
 
 export type CertStatus = 'Valid' | 'Expiring' | 'Expired' | 'Extended' | 'Revoked';
+export interface CertEvent {
+  id?: string; kind: string; date: string; from?: string; to?: string; note?: string;
+  /** Extensions: the day management decided, and what Finance did with it (left out for people who may not see invoices). */
+  decidedOn?: string;
+  billing?: { status: 'To check' | 'Invoiced' | 'No charge'; on?: string; note?: string; invoice?: string };
+}
 export interface Certificate {
   id: string;
   no: string;
@@ -39,7 +46,7 @@ export interface Certificate {
   /** Annual surveys done in this cycle, when known (otherwise taken from the calendar). */
   annualDone?: number;
   /** API mode: what happened to it (issued, extension, date change, revoked), the review and the send of this version. */
-  events?: { kind: string; date: string; from?: string; to?: string; note?: string }[];
+  events?: CertEvent[];
   reviewedOn?: string;
   sentOn?: string;
   revokedNote?: string;
@@ -160,7 +167,8 @@ export function amendments(S: SchemeConfig, month: string, ops?: OpsState) {
     if (c.issued.startsWith(month)) rows.push({ cert: c, change: issued(c), date: c.issued });
     if (c.revoked?.startsWith(month)) rows.push({ cert: c, change: 'Withdrawn', date: c.revoked });
     if (c.expires.startsWith(month) && !c.extendedTo) rows.push({ cert: c, change: 'Expired', date: c.expires });
-    for (const e of ops?.certEvents[c.id] ?? []) if (e.date.startsWith(month) || TODAY.startsWith(month)) rows.push({ cert: c, change: e.kind, date: e.date });
+    // An extension counts in the month it was recorded (`on`); its `date` is the new expiry date.
+    for (const e of ops?.certEvents[c.id] ?? []) if ((e.on ?? e.date).startsWith(month) || (!e.on && TODAY.startsWith(month))) rows.push({ cert: c, change: word(c, e.kind), date: e.on ?? e.date });
   }
   return rows.sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -194,8 +202,8 @@ export function dueList(S: SchemeConfig, sd: SchemeData, ops?: OpsState): DueRow
   const rows: DueRow[] = [];
   const certOf = new Map<string, Certificate>();
   for (const x of certificates(S, ops)) if (x.vesselId && !x.interim && !certOf.has(x.vesselId)) certOf.set(x.vesselId, x); // an interim certificate is not a certification cycle
-  /* With the real register, a ship without a certificate on record only has a first survey due when it applied. */
-  const applied = S.certs ? new Set(sd.applications.filter((a) => a.status === 'Accepted' && a.ship).map((a) => a.ship!.number)) : null;
+  /* With the real register, a ship without a certificate on record only has a first survey due when it applied for certification. */
+  const applied = S.certs ? new Set(sd.applications.filter((a) => a.status === 'Accepted' && a.ship && !a.shipWaste).map((a) => a.ship!.number)) : null;
   for (const v of S.vessels) {
     if (!isActive(v)) continue;
     const c = certOf.get(v.id);
@@ -237,20 +245,29 @@ export interface Invoice {
   remindedOn?: string;
 }
 
-/** Seagoing fee schedule (sample amounts) and inland tariffs from the invoice templates ("Buiten NL" = no Dutch VAT). */
-export const TARIFFS: Record<SchemeKey, { name: string; amount: number; note?: string }[]> = {
+export interface Tariff {
+  key: string; name: string;
+  /** Euros without VAT. Null: no fixed amount. */
+  amount: number | null;
+  note: string | null;
+  /** Invoices take their amount from this line, so it always has one. */
+  invoiced: boolean;
+}
+/** Sample tariffs for the role preview. With the API on they come from the database (apps/api, table "tariffs"). */
+const TARIFFS: Record<SchemeKey, Tariff[]> = {
   sea: [
-    { name: 'Application fee', amount: 1250 }, { name: 'Office audit fee', amount: 3400 },
-    { name: 'Annual fee', amount: 1850 }, { name: 'Renewal fee', amount: 2950 },
-    { name: 'Cluster surveys (e.g. Qatar)', amount: 0, note: 'Per ship fee, 5 % surcharge shown on the client copy' },
+    { key: 'application', name: 'Application fee', amount: 1250, note: null, invoiced: true }, { key: 'office', name: 'Office audit fee', amount: 3400, note: null, invoiced: true },
+    { key: 'annual', name: 'Annual fee', amount: 1850, note: null, invoiced: true }, { key: 'renewal', name: 'Renewal fee', amount: 2950, note: null, invoiced: false },
+    { key: 'cluster', name: 'Cluster surveys (e.g. Qatar)', amount: null, note: 'Per ship fee, 5 % surcharge shown on the client copy', invoiced: false },
   ],
   inland: [
-    { name: 'Push boat / barge', amount: 620 }, { name: 'Vessel below 1,250 t', amount: 745 },
-    { name: 'Vessel below 2,500 t', amount: 885 }, { name: 'River cruise vessel', amount: 1925 },
-    { name: 'Pre-inspection and travel', amount: 0, note: 'Charged at cost' },
+    { key: 'push', name: 'Push boat / barge', amount: 620, note: null, invoiced: true }, { key: 'below-1250', name: 'Vessel below 1,250 t', amount: 745, note: null, invoiced: true },
+    { key: 'below-2500', name: 'Vessel below 2,500 t', amount: 885, note: null, invoiced: true }, { key: 'cruise', name: 'River cruise vessel', amount: 1925, note: null, invoiced: true },
+    { key: 'pre-inspection', name: 'Pre-inspection and travel', amount: null, note: 'Charged at cost', invoiced: false },
   ],
 };
-const inlandFee = (type: string) => (type === 'cruise' || type === 'terminal' ? 1925 : type === 'push' ? 620 : type === 'sand' || type === 'dry' ? 885 : 745);
+export const tariffsOf = (scheme: SchemeKey, ops?: OpsState): Tariff[] => ops?.tariffs[scheme] ?? TARIFFS[scheme];
+const inlandTariff = (type: string) => (type === 'cruise' || type === 'terminal' ? 'cruise' : type === 'push' ? 'push' : type === 'sand' || type === 'dry' ? 'below-2500' : 'below-1250');
 const vatFor = (flag: string, net: number) => (flag === 'NL' ? Math.round(net * 0.21) : 0);
 
 export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoice[] {
@@ -259,27 +276,41 @@ export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoi
   let n = S.key === 'sea' ? 40 : 70;
   const no = () => `${S.key === 'sea' ? 'SE' : 'IS'} 026.${String(++n).padStart(3, '0')}`;
   const vessel = (id?: string) => S.vessels.find((v) => v.id === id);
-  for (const c of certificates(S, ops)) {
-    const v = vessel(c.vesselId);
-    if (c.revoked || c.interim) continue;
-    const net = S.key === 'inland' ? inlandFee(v?.type ?? '') : c.kind === 'Office' ? 3400 : c.version > 1 ? 2950 : 1850;
+  /** The current tariff for what is still to be raised; a raised invoice keeps the amount it was raised for. */
+  const fee = (key: string, id: string, status: Invoice['status']) => {
+    const waiting = (ops?.invoices[id] ?? status) === 'To raise';
+    return (waiting ? undefined : ops?.invoiceNets[id]) ?? tariffsOf(S.key, waiting ? ops : undefined).find((t) => t.key === key)?.amount ?? 0;
+  };
+  for (const c0 of certificates(S, ops)) {
+    const v = vessel(c0.vesselId);
+    if (c0.revoked || c0.interim) continue;
+    // An extension makes a new version of the certificate, but not a renewal.
+    const c = { ...c0, version: c0.version - (ops?.certEvents[c0.id] ?? []).filter((e) => e.kind === 'Extension').length };
+    const id = `inv-${c.id}`, status = c.issued >= '2026-01-01' ? 'Raised' as const : 'Paid' as const;
+    const net = fee(S.key === 'inland' ? inlandTariff(v?.type ?? '') : c.kind === 'Office' ? 'office' : c.version > 1 ? 'renewal' : 'annual', id, status);
     const what = S.key === 'inland' ? `Inspection fee · ${c.level}` : c.kind === 'Office' ? 'Office audit fee' : c.version > 1 ? 'Renewal fee' : 'Annual fee';
-    out.push({ id: `inv-${c.id}`, no: no(), company: c.company, vesselId: c.vesselId, what, date: c.issued, net, vat: vatFor(v?.flag ?? '', net), status: c.issued >= '2026-01-01' ? 'Raised' : 'Paid' });
+    out.push({ id, no: no(), company: c.company, vesselId: c.vesselId, what, date: c.issued, net, vat: vatFor(v?.flag ?? '', net), status });
   }
   for (const a of sd.audits.filter((x) => x.status === 'Approved' || x.status === 'Submitted')) {
     const v = vessel(a.vesselId);
-    const net = S.key === 'inland' ? inlandFee(v?.type ?? '') : a.auditType === 'office' ? 3400 : 1850;
+    const net = fee(S.key === 'inland' ? inlandTariff(v?.type ?? '') : a.auditType === 'office' ? 'office' : 'annual', `inv-${a.id}`, 'To raise');
     out.push({ id: `inv-${a.id}`, no: '–', company: v?.company ?? '', vesselId: a.vesselId, what: `${a.ref} · ${S.key === 'inland' ? 'inspection fee' : a.auditType === 'office' ? 'office audit fee' : 'survey fee'}`, date: a.date, net, vat: vatFor(v?.flag ?? '', net), status: 'To raise' });
   }
-  for (const app of sd.applications.filter((x) => x.status === 'Accepted' && x.ship)) {
-    out.push({ id: `inv-${app.id}`, no: '–', company: app.company, what: `${app.ref} · application fee`, date: app.received, net: S.key === 'sea' ? 1250 : 0, vat: 0, status: 'To raise' });
+  // The Ship Waste module has its own fee, which is not in this schedule.
+  for (const app of sd.applications.filter((x) => x.status === 'Accepted' && x.ship && !x.shipWaste)) {
+    out.push({ id: `inv-${app.id}`, no: '–', company: app.company, what: `${app.ref} · application fee`, date: app.received, net: S.key === 'sea' ? fee('application', `inv-${app.id}`, 'To raise') : 0, vat: 0, status: 'To raise' });
+  }
+  for (const e of extensions(S, sd, ops)) {
+    const net = ops?.extensionBilling[e.id]?.net;
+    if (e.status !== 'Invoiced' || !net) continue;
+    out.push({ id: `inv-${e.id}`, no: e.invoice ?? '–', company: e.cert.company, vesselId: e.cert.vesselId, what: extensionItem(e), date: e.billedOn ?? e.recordedOn, net, vat: vatFor(vessel(e.cert.vesselId)?.flag ?? '', net), status: 'Raised' });
   }
   return out.filter((i) => i.net > 0).map((i) => {
     const status = ops?.invoices[i.id] ?? i.status;
     return { ...i, status, no: i.no === '–' && status !== 'To raise' ? `${S.key === 'sea' ? 'SE' : 'IS'} 026.${String(100 + out.indexOf(i)).padStart(3, '0')}` : i.no };
   }).sort((a, b) => b.date.localeCompare(a.date));
 }
-export const money = (n: number) => `€ ${n.toLocaleString('en-GB')}`;
+export const money = (n: number) => `€ ${n.toLocaleString('en-GB', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 /* ───────────── CO₂ (inland) ───────────── */
 

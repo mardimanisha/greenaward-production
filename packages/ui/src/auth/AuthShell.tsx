@@ -3,11 +3,15 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 /** Two-column layout for account pages: Green Award brand panel and the form. Used by the console and the Client Portal. */
-export function AuthShell({ product, pitchTitle, pitchText, children }: { product: string; pitchTitle: string; pitchText: string; children: ReactNode }) {
+export function AuthShell({ product, pitchTitle, pitchText, children, home = '/sign-in/', homeLabel = 'sign in' }: {
+  product: string; pitchTitle: string; pitchText: string; children: ReactNode;
+  /** Where the logo leads. The role preview points it at its own picker, so a reviewer never lands on sign-in. */
+  home?: string; homeLabel?: string;
+}) {
   return (
     <div className="auth">
       <aside className="auth-brand">
-        <Link href="/sign-in/" className="auth-logo" aria-label={`Green Award ${product}, sign in`}>
+        <Link href={home} className="auth-logo" aria-label={`Green Award ${product}, ${homeLabel}`}>
           <img src="/brand/green-award-logo.svg" alt="" width={68} height={49} />
           <span>Green Award<small>{product}</small></span>
         </Link>

@@ -3,7 +3,7 @@
 The API and all data run on AWS. The console and portal stay on Vercel, and Supabase is used only for signing in. 
 
 ```
-Browser -> console (Vercel) -> CloudFront (HTTPS) -> load balancer (private) -> API (ECS Fargate)
+Browser -> console (Vercel) -> API Gateway (HTTPS) -> load balancer (private) -> API (ECS Fargate)
                                                                                  |-> PostgreSQL (RDS, private, encrypted, daily backups)
                                                                                  |-> documents (S3, private)
 ```
@@ -116,13 +116,17 @@ It shows how many records were added and which ones need checking. Running it ag
 
 4. Redeploy on Vercel, sign in, and check Ships, Companies and Certificates.
 
-The Vercel project uses root directory `production/apps/web`. Until `NEXT_PUBLIC_API_URL` is set, the site opens on the role picker with sample data. Once it is set, the site opens on the sign-in page and the role picker is off.
+The Vercel project uses root directory `production/apps/web`. The site opens on the role picker, which shows sample data without signing in; staff sign in at `/sign-in/`. To turn the role picker off and open on the sign-in page, set `NEXT_PUBLIC_ROLE_PREVIEW` to `false` and redeploy.
 
 ## 10. Real email
 
 1. Amazon SES > verify the domain `greenaward.org` (GAF adds the DNS records), then ask AWS for production access.
 2. SES > SMTP settings > create SMTP credentials. Put them in the secret (step 7).
 3. Set `"MailTransport": "smtp"` in `settings/production.json` and run `.\deploy-production.ps1`.
+
+## Limits
+
+One upload can be at most 10 MB, and a request may take at most 30 seconds (API Gateway).
 
 ## Day to day
 
@@ -140,7 +144,6 @@ The Vercel project uses root directory `production/apps/web`. Until `NEXT_PUBLIC
 |---|---|
 | `InvalidClientTokenId` or "session expired" | Run `aws login --profile gaf` and set `$env:AWS_PROFILE` again |
 | GitHub: "Not authorized to perform sts:AssumeRoleWithWebIdentity" | It was started from a branch other than `main`, a variable is wrong, or the repository was renamed or moved (update `githubSubject` in `common.json`, run `deploy-platform.ps1`) |
-| Creating `Distribution` or `VpcOrigin` fails on a new account | AWS still has to verify the account. Open a support case, then delete the failed stack and try again |
 | The stack stops at `Service` | The API did not start. Read the log group; usually a wrong setting |
 
 Deleting the stack keeps the documents, the secrets and a last database snapshot. The database is also protected from deletion.

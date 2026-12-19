@@ -93,7 +93,7 @@ function PrintDocument({ S, ix, job }: { S: SchemeConfig; ix: BankIndex; job: Pr
                 return (
                   <tr key={q.id}>
                     <td className="mono">{q.code}</td>
-                    <td>{q.subElement ? <div className="print-small">{q.subElement}</div> : null}{q.prompt ? <div className="print-small">{q.prompt}</div> : null}{q.text}{q.guidance ? <div className="print-small">Focus: {q.guidance}</div> : null}{q.tags?.length ? <div className="print-small">{q.tags.join(' · ')}</div> : null}</td>
+                    <td>{q.subElement ? <div className="print-small">{q.subElement}</div> : null}{q.prompt ? <div className="print-small">{q.prompt}</div> : null}{q.text}{q.guidance ? <div className="print-small">Focus: {q.guidance}</div> : null}{q.tags?.length ? <div className="print-small">{q.tags.join(' · ')}</div> : null}{q.interview?.length ? <div className="print-small">Interview: {q.interview.join(', ')}</div> : null}</td>
                     <td>{inland ? <InlandCell q={q} a={a} blank={job.blank} /> : <AnswerCell S={S} q={q} a={a} blank={job.blank} />}</td>
                     <td className="print-small">{job.blank ? '' : a?.remark ?? ''}{!job.blank && a?.finding ? ` [Finding: ${a.finding}]` : ''}</td>
                   </tr>

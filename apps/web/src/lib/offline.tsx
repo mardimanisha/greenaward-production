@@ -1,11 +1,14 @@
 'use client';
 
 import { useEffect } from 'react';
+import { PREVIEW_ENABLED, PREVIEW_ROLES } from './preview';
 
 /** The service worker runs only in production builds, or when NEXT_PUBLIC_OFFLINE=on. `next dev` never registers it. */
 export const OFFLINE_ENABLED = process.env.NODE_ENV === 'production' || process.env.NEXT_PUBLIC_OFFLINE === 'on';
 
-const PAGES = ['/sea/', '/sea/audits/', '/sea/audits/sheet/', '/sea/findings/', '/inland/', '/inland/audits/', '/inland/audits/sheet/', '/inland/findings/'];
+// The home page is where the installed app starts. With the role preview on, its picker and role pages are kept too.
+const PAGES = ['/', '/sea/', '/sea/audits/', '/sea/audits/sheet/', '/sea/findings/', '/inland/', '/inland/audits/', '/inland/audits/sheet/', '/inland/findings/',
+  ...(PREVIEW_ENABLED ? ['/preview/', ...PREVIEW_ROLES.map((r) => `/preview/${r}/`)] : [])];
 
 /** Asks the service worker to store the pages a surveyor needs in the field. Safe to call often. */
 export function saveForOffline() {

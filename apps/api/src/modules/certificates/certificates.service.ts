@@ -5,16 +5,16 @@ import type { Actor } from '../../auth/actor';
 import { assertInScheme } from '../../auth/scheme-access';
 import { DatabaseService } from '../../database/database.service';
 import { MailService } from '../../mail/mail.service';
-import { companyRecipients, defaultTo, nameFor, vesselRecipients } from '../../mail/recipients';
-import { certificateSent, certificateWithdrawn } from '../../mail/templates';
+import { companyRecipients, defaultTo, financeStaff, nameFor, vesselRecipients } from '../../mail/recipients';
+import { certificateExtended, certificateSent, certificateWithdrawn } from '../../mail/templates';
 import type { Prisma } from '../../generated/prisma/client';
 import { certificatePdfName, renderCertificatePdf } from './certificate-pdf';
-import { INLAND_LEVELS, type IssueCertificateDto, type RevokeDto } from './certificates.dto';
+import { INLAND_LEVELS, type ExtendDto, type IssueCertificateDto, type RevokeDto } from './certificates.dto';
 
 const INCLUDE = {
   company: { select: { id: true, name: true } },
   vessel: { select: { id: true, name: true, ref: true } },
-  events: { orderBy: [{ happenedOn: 'asc' }, { createdAt: 'asc' }] },
+  events: { orderBy: [{ happenedOn: 'asc' }, { createdAt: 'asc' }], include: { invoices: { where: { status: { not: 'Cancelled' } }, select: { number: true } } } },
 } satisfies Prisma.CertificateInclude;
 type Row = Prisma.CertificateGetPayload<{ include: typeof INCLUDE }>;
 
@@ -34,22 +34,26 @@ export class CertificatesService {
   constructor(private readonly database: DatabaseService, private readonly log: AuditLogService, private readonly mail: MailService) {}
   private get db() { return this.database.db; }
 
-  private view(c: Row) {
+  /** `billing`: include what Finance did with each extension; only for people who may see invoices. */
+  private view(c: Row, billing = true) {
     return {
       id: c.id, scheme: c.scheme, number: c.number, scope: c.scope, company: c.company, vessel: c.vessel, auditId: c.auditId,
       level: c.level, ghgLabel: c.ghgLabel, intermediate: c.intermediate, version: c.version,
       issued: ymd(c.issuedOn), expires: ymd(c.expiresOn), extendedTo: ymd(c.extendedTo), nextSurvey: ymd(c.nextSurveyOn),
       revoked: ymd(c.withdrawnAt), revokedNote: c.withdrawnNote, reviewedOn: ymd(c.reviewedOn), sentOn: ymd(c.sentOn),
-      events: c.events.map((e) => ({ kind: e.kind, date: ymd(e.happenedOn), from: ymd(e.fromOn), to: ymd(e.toOn), note: e.note })),
+      events: c.events.map((e) => ({
+        id: e.id, kind: e.kind, date: ymd(e.happenedOn), from: ymd(e.fromOn), to: ymd(e.toOn), note: e.note, decidedOn: ymd(e.decidedOn),
+        ...(billing && e.kind === 'Extension' ? { billing: { status: e.billing ?? 'To check', on: ymd(e.billedOn), note: e.billingNote, invoice: e.invoices[0]?.number ?? null } } : {}),
+      })),
     };
   }
 
-  async list(scheme: SchemeKey) {
+  async list(scheme: SchemeKey, billing: boolean) {
     const [rows, sent] = await Promise.all([
       this.db.certificate.findMany({ where: { scheme }, include: INCLUDE, orderBy: { issuedOn: 'desc' } }),
       this.db.amendmentDispatch.findMany({ where: { scheme } }),
     ]);
-    return { certificates: rows.map((r) => this.view(r)), amendmentsSent: Object.fromEntries(sent.map((s) => [s.month, ymd(s.sentOn)])) };
+    return { certificates: rows.map((r) => this.view(r, billing)), amendmentsSent: Object.fromEntries(sent.map((s) => [s.month, ymd(s.sentOn)])) };
   }
 
   private async load(actor: Actor, id: string) {
@@ -139,6 +143,9 @@ export class CertificatesService {
     const before = await this.load(actor, id);
     const { data, event } = apply(before);
     return this.db.$transaction(async (tx) => {
+      // Only the version that was checked: two people changing it at once cannot both go through.
+      const { count } = await tx.certificate.updateMany({ where: { id, version: before.version }, data: { updatedAt: new Date() } });
+      if (!count) throw new ConflictException(`${before.number} was just changed by someone else. Reload and try again.`);
       const c = await tx.certificate.update({ where: { id }, data: { ...data, ...(event ? { events: { create: { ...event, userId: actor.userId } } } : {}) }, include: INCLUDE });
       await this.log.record(actor, { action, entity: 'certificate', entityId: id, scheme: before.scheme, before: { version: before.version, expires: ymd(before.expiresOn), extendedTo: ymd(before.extendedTo) }, after: { version: c.version, expires: ymd(c.expiresOn), extendedTo: ymd(c.extendedTo), ...(event?.note ? { note: event.note } : {}) } }, tx);
       return this.view(c);
@@ -148,6 +155,34 @@ export class CertificatesService {
   private open(c: Row) {
     if (c.withdrawnAt) throw new ConflictException(`${c.number} has been withdrawn.`);
     return c;
+  }
+
+  /**
+   * Gives the certificate a later expiry date. The original expiry date stays on record, the new version has to be reviewed
+   * and sent again, and Finance gets an email and finds the extension on the Invoices page until it is invoiced or marked as no charge.
+   */
+  async extend(actor: Actor, id: string, dto: ExtendDto) {
+    const c = this.open(await this.load(actor, id));
+    const today = todayUtc(), until = day(dto.until), decidedOn = day(dto.decidedOn), end = endOf(c);
+    if (until <= end) throw new BadRequestException(`The new expiry date must be after ${ymd(end)}.`);
+    if (until < today) throw new BadRequestException('The new expiry date is in the past.');
+    if (until > addYears(c.expiresOn, 1)) throw new BadRequestException(`A certificate can be extended to at most one year after its original expiry date (${ymd(c.expiresOn)}).`);
+    // A day's margin: in the Netherlands the next day starts before it does in UTC.
+    if (decidedOn.getTime() > today.getTime() + 864e5) throw new BadRequestException('The decision date is in the future.');
+    const others = await this.db.certificate.findMany({ where: { scheme: c.scheme, id: { not: c.id }, ...(c.vesselId ? { vesselId: c.vesselId } : { companyId: c.companyId, scope: 'office' as const }) } });
+    const newer = others.find((x) => isLive(x) && x.issuedOn >= c.issuedOn);
+    if (newer) throw new ConflictException(`${newer.number} has replaced this certificate, so it cannot be extended.`);
+
+    const note = dto.note.trim();
+    const v = await this.change(actor, id, 'certificate.extend', (x) => {
+      if (this.open(x).version !== c.version) throw new ConflictException(`${x.number} was just changed by someone else. Reload and try again.`);
+      return { data: { extendedTo: until, version: { increment: 1 }, reviewedOn: null, sentOn: null }, event: { kind: 'Extension', happenedOn: today, fromOn: end, toOn: until, decidedOn, note } };
+    });
+    const emailedTo = await this.mail.send(certificateExtended({
+      to: (await financeStaff(this.db, v.scheme)).map((s) => s.email), workspace: v.scheme, number: v.number, holder: v.vessel?.name ?? null, company: v.company.name,
+      original: v.expires!, from: ymd(end)!, until: ymd(until)!, decidedOn: ymd(decidedOn)!, reason: note, by: actor.name, url: `${this.mail.consoleUrl}/${v.scheme}/invoices/`,
+    }));
+    return { ...v, emailedTo };
   }
 
   revoke(actor: Actor, id: string, dto: RevokeDto) {
@@ -218,6 +253,7 @@ export class CertificatesService {
     const emailedTo = await this.mail.send(certificateSent({
       to: defaultTo(list), name: nameFor(list, defaultTo(list)), scheme: v.scheme, number: v.number, holder: v.vessel ? v.vessel.name : v.company.name, scope: v.scope === 'office' ? 'Company office' : v.scheme === 'inland' ? 'Vessel' : 'Ship',
       level: v.level, issued: v.issued!, validUntil: (v.extendedTo && v.extendedTo > v.expires! ? v.extendedTo : v.expires)!, version: v.version,
+      extendedFrom: v.extendedTo && v.extendedTo > v.expires! ? v.expires : null,
       attachment: { filename: doc.filename, content: doc.content, contentType: 'application/pdf' },
     }));
     return { ...v, emailedTo };

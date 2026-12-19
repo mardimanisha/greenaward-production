@@ -12,7 +12,7 @@
  * `next dev` never see out-of-date pages.
  */
 // Change this with a release that must drop every stored page (old copies are deleted on activation).
-const VERSION = 'gaf-v2';
+const VERSION = 'gaf-v3';
 const PAGES = `${VERSION}-pages`;
 const STATIC = `${VERSION}-static`;
 const DATA = `${VERSION}-data`;
@@ -40,9 +40,12 @@ async function networkFirst(request, cacheName) {
     // The sheet page is one file for every audit (the id is in the query), so ignore the query when matching.
     const hit = await cache.match(stripQuery(request.url), { ignoreSearch: true });
     if (hit) return hit;
+    // A page never stored: open the home page, which sends you on (role picker or workspace) like the installed app.
     if (request.mode === 'navigate') {
-      const shell = await cache.match('/sea/', { ignoreSearch: true });
-      if (shell) return shell;
+      for (const path of ['/', '/sea/']) {
+        const shell = await cache.match(path, { ignoreSearch: true });
+        if (shell) return shell;
+      }
     }
     throw err;
   }

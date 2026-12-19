@@ -2,7 +2,7 @@
  * Starting data for the front end until the API exists.
  * Checklist content is GAF's real data (public/data/gaf-checklists.json); ships, people and answers are samples.
  */
-import { applies, makeIndex, type Answer, type Audit, type AuditStatus, type BankIndex, type Checklist, type ChecklistData, type Element, type Engine, type Question, type SchemeKey, type Section, type Vessel } from '@gaf/checklist-schema';
+import { applies, makeIndex, type Answer, type Audit, type AuditStatus, type BankIndex, type Checklist, type ChecklistData, type Element, type Engine, type Question, type SchemeKey, type Section, type Vessel, type WasteRecord } from '@gaf/checklist-schema';
 import { limitsFor, type EngineConfig } from '@gaf/scoring-engine';
 import { sampleApplications, type Application } from './applications';
 import { SCHEMES, type AuditType, type ShipType } from './schemes';
@@ -16,6 +16,8 @@ export interface SchemeData {
   assignments: Record<string, string | null>;
   audits: Audit[];
   applications: Application[];
+  /** Sea: the Ship Waste module records of the role preview, once a step was taken (undefined = the samples). */
+  waste?: WasteRecord[];
   /** Ships added by accepting an application. */
   registered: Vessel[];
   seq: number;
@@ -44,12 +46,14 @@ export function migrateSaved(data: PlatformData): PlatformData {
   const seaTypes = sea.auditTypes?.some((t) => t.id === 'annual')
     ? sea.auditTypes.flatMap((t) => (t.id === 'annual' ? SCHEMES_SEA_SPLIT() : [t]))
     : sea.auditTypes;
+  // Saved before the Ship Waste module applications were added: put the samples in.
+  const applications = sea.applications.some((a) => a.shipWaste) ? sea.applications : [...sea.applications, ...sampleApplications('sea').filter((a) => a.shipWaste)];
   const inland = data.inland;
   const inlandTypes = inland.auditTypes && !inland.auditTypes.some((t) => t.id === 'interim')
     ? inland.auditTypes.flatMap((t) => (t.id === 'initial' ? [t, INTERIM()] : [t]))
     : inland.auditTypes;
   return {
-    sea: { ...sea, assignments, auditTypes: seaTypes, audits: sea.audits.map((a) => (a.auditType === 'annual' ? { ...a, auditType: 'annual1' } : a)), checklists: sea.checklists.map((c) => ({ ...c, auditTypes: swap(c.auditTypes) })) },
+    sea: { ...sea, applications, assignments, auditTypes: seaTypes, audits: sea.audits.map((a) => (a.auditType === 'annual' ? { ...a, auditType: 'annual1' } : a)), checklists: sea.checklists.map((c) => ({ ...c, auditTypes: swap(c.auditTypes) })) },
     inland: {
       ...inland, auditTypes: inlandTypes,
       checklists: inland.checklists.map((c) => (c.auditTypes.includes('initial') && !c.auditTypes.includes('interim') && c.id === 'CLI01' ? { ...c, auditTypes: ['initial', 'interim', ...c.auditTypes.filter((x) => x !== 'initial')] } : c)),

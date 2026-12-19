@@ -1,9 +1,9 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  // Until the AWS API is connected, the site opens on the role picker (/preview/) with sample data.
-  // Setting NEXT_PUBLIC_API_URL switches it to the real sign-in and turns the role picker off.
-  env: { NEXT_PUBLIC_ROLE_PREVIEW: process.env.NEXT_PUBLIC_API_URL ? 'false' : 'true' },
+  // The site opens on the role picker (/preview/) with sample data, next to the real sign-in (/sign-in/).
+  // Build with NEXT_PUBLIC_ROLE_PREVIEW=false to turn the picker off and open on sign-in.
+  env: { NEXT_PUBLIC_ROLE_PREVIEW: process.env.NEXT_PUBLIC_ROLE_PREVIEW ?? 'true' },
   // Static export: the app is plain files, served by Vercel.
   output: 'export',
   trailingSlash: true,

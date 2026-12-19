@@ -10,21 +10,19 @@ import { invoiceReminder } from '../../mail/templates';
 import type { Prisma } from '../../generated/prisma/client';
 import { SHIP_WASTE } from '../applications/programmes';
 import type { RaiseInvoiceDto } from './invoices.dto';
+import { inlandTariff, TariffsService } from './tariffs.service';
 import { CertificatesService } from '../certificates/certificates.service';
 
-const INCLUDE = {
+export const INVOICE_INCLUDE = {
   company: { select: { id: true, name: true } },
   vessel: { select: { id: true, name: true } },
 } satisfies Prisma.InvoiceInclude;
-type Row = Prisma.InvoiceGetPayload<{ include: typeof INCLUDE }>;
+type Row = Prisma.InvoiceGetPayload<{ include: typeof INVOICE_INCLUDE }>;
 
 const ymd = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 const todayUtc = () => new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
 const num = (d: Prisma.Decimal | number) => Number(d);
 
-/** Fees in euros. Seagoing: Green Award's fee schedule; inland: the inland invoice templates (by vessel type). */
-export const SEA_FEES = { application: 1250, office: 3400, survey: 1850 } as const;
-export const inlandFee = (type: string) => (type === 'cruise' || type === 'terminal' ? 1925 : type === 'push' ? 620 : type === 'sand' || type === 'dry' ? 885 : 745);
 /** 21 % Dutch VAT for Dutch-flagged ships only ("Buiten NL" invoices carry none). */
 export const vatFor = (flag: string | null, net: number) => (flag === 'NL' || flag === 'Netherlands' ? Math.round(net * 21) / 100 : 0);
 
@@ -33,10 +31,10 @@ interface Waiting { key: string; auditId: string | null; applicationId: string |
 /** Invoices: what is waiting to be raised, raised, sent to finance in a batch, and paid. */
 @Injectable()
 export class InvoicesService {
-  constructor(private readonly database: DatabaseService, private readonly log: AuditLogService, private readonly mail: MailService, private readonly certificates: CertificatesService) {}
+  constructor(private readonly database: DatabaseService, private readonly log: AuditLogService, private readonly mail: MailService, private readonly certificates: CertificatesService, private readonly tariffs: TariffsService) {}
   private get db() { return this.database.db; }
 
-  private view(i: Row) {
+  view(i: Row) {
     return {
       id: i.id, scheme: i.scheme, number: i.number, company: i.company, vessel: i.vessel, description: i.description, date: ymd(i.issuedOn), due: ymd(i.dueOn),
       net: num(i.net), vat: num(i.vat), amount: num(i.amount), currency: i.currency,
@@ -45,9 +43,9 @@ export class InvoicesService {
     };
   }
 
-  /** Approved audits and accepted applications that have no invoice yet, with the fee the schedule gives. The schedule has no Ship Waste module fee, so those applications are left out. */
+  /** Approved audits and accepted applications that have no invoice yet, with the fee the tariffs give now. They have no Ship Waste module fee, so those applications are left out. */
   private async waiting(scheme: SchemeKey): Promise<Waiting[]> {
-    const [audits, apps, invoiced] = await Promise.all([
+    const [audits, apps, invoiced, fee] = await Promise.all([
       this.db.audit.findMany({
         where: { scheme, status: 'Approved' }, orderBy: { approvedAt: 'asc' },
         include: { auditType: { select: { name: true, scope: true } }, vessel: { select: { id: true, name: true, flag: true, shipType: { select: { code: true } }, company: { select: { id: true, name: true } } } } },
@@ -56,6 +54,7 @@ export class InvoicesService {
         ? this.db.application.findMany({ where: { scheme, programme: { not: SHIP_WASTE }, OR: [{ status: 'Certified' }, { status: 'InProgress', stage: { gt: 1 } }] }, include: { company: { select: { id: true, name: true } }, vessel: { select: { id: true, name: true } } } })
         : Promise.resolve([]),
       this.db.invoice.findMany({ where: { scheme, status: { not: 'Cancelled' } }, select: { auditId: true, applicationId: true } }),
+      this.tariffs.fees(scheme),
     ]);
     const doneAudit = new Set(invoiced.map((i) => i.auditId).filter(Boolean));
     const doneApp = new Set(invoiced.filter((i) => !i.auditId).map((i) => i.applicationId).filter(Boolean));
@@ -63,8 +62,7 @@ export class InvoicesService {
     for (const a of audits) {
       if (doneAudit.has(a.id)) continue;
       const office = a.auditType.scope === 'office';
-      const net = scheme === 'inland' ? inlandFee(a.vessel.shipType.code) : office ? SEA_FEES.office : SEA_FEES.survey;
-      if (net <= 0) continue;
+      const net = fee(scheme === 'inland' ? inlandTariff(a.vessel.shipType.code) : office ? 'office' : 'annual');
       out.push({
         key: `audit-${a.id}`, auditId: a.id, applicationId: a.applicationId, company: a.vessel.company, vessel: { id: a.vessel.id, name: a.vessel.name },
         what: `${a.ref} · ${scheme === 'inland' ? 'inspection fee' : office ? 'office audit fee' : 'survey fee'}`,
@@ -73,21 +71,21 @@ export class InvoicesService {
     }
     for (const p of apps) {
       if (doneApp.has(p.id)) continue;
-      out.push({ key: `app-${p.id}`, auditId: null, applicationId: p.id, company: p.company, vessel: p.vessel, what: `${p.ref} · application fee`, date: ymd(p.submittedAt)!, net: SEA_FEES.application, vat: 0 });
+      out.push({ key: `app-${p.id}`, auditId: null, applicationId: p.id, company: p.company, vessel: p.vessel, what: `${p.ref} · application fee`, date: ymd(p.submittedAt)!, net: fee('application'), vat: 0 });
     }
     return out;
   }
 
   async list(scheme: SchemeKey) {
     const [rows, toRaise] = await Promise.all([
-      this.db.invoice.findMany({ where: { scheme, status: { not: 'Cancelled' } }, include: INCLUDE, orderBy: [{ issuedOn: 'desc' }, { number: 'desc' }] }),
+      this.db.invoice.findMany({ where: { scheme, status: { not: 'Cancelled' } }, include: INVOICE_INCLUDE, orderBy: [{ issuedOn: 'desc' }, { number: 'desc' }] }),
       this.waiting(scheme),
     ]);
     return { invoices: rows.map((r) => this.view(r)), toRaise };
   }
 
   /** GA-2026-0812: one more than the highest number so far this year, across both workspaces. */
-  private async nextNumber(tx: Prisma.TransactionClient, year: number) {
+  async nextNumber(tx: Prisma.TransactionClient, year: number) {
     const prefix = `GA-${year}-`;
     const rows = await tx.invoice.findMany({ where: { number: { startsWith: prefix } }, select: { number: true } });
     const max = rows.reduce((m, r) => Math.max(m, Number(r.number.slice(prefix.length)) || 0), 0);
@@ -113,7 +111,7 @@ export class InvoicesService {
           scheme, number, companyId: item.company.id, vesselId: item.vessel?.id ?? null, applicationId: item.applicationId, auditId: item.auditId,
           issuedOn: issued, dueOn: new Date(issued.getTime() + 30 * 864e5), description: item.what, net: item.net, vat: item.vat, amount: item.net + item.vat,
         },
-        include: INCLUDE,
+        include: INVOICE_INCLUDE,
       });
       await this.log.record(actor, { action: 'invoice.raise', entity: 'invoice', entityId: i.id, scheme, after: { number, company: item.company.name, what: item.what, net: item.net, vat: item.vat } }, tx);
       return this.view(i);
@@ -122,7 +120,7 @@ export class InvoicesService {
 
   /** Sends every raised invoice that has not gone yet to finance as one batch; the console builds the CSV from the answer. */
   async exportBatch(actor: Actor, scheme: SchemeKey) {
-    const batch = await this.db.invoice.findMany({ where: { scheme, status: 'Open', exportedOn: null }, include: INCLUDE, orderBy: { number: 'asc' } });
+    const batch = await this.db.invoice.findMany({ where: { scheme, status: 'Open', exportedOn: null }, include: INVOICE_INCLUDE, orderBy: { number: 'asc' } });
     if (!batch.length) throw new ConflictException('There are no raised invoices to export.');
     const on = todayUtc();
     return this.db.$transaction(async (tx) => {
@@ -133,10 +131,10 @@ export class InvoicesService {
   }
 
   private async mutate(actor: Actor, id: string, action: string, check: (i: Row) => void, data: Prisma.InvoiceUpdateInput) {
-    const before = assertInScheme(actor, await this.db.invoice.findUnique({ where: { id }, include: INCLUDE }));
+    const before = assertInScheme(actor, await this.db.invoice.findUnique({ where: { id }, include: INVOICE_INCLUDE }));
     check(before);
     return this.db.$transaction(async (tx) => {
-      const i = await tx.invoice.update({ where: { id }, data, include: INCLUDE });
+      const i = await tx.invoice.update({ where: { id }, data, include: INVOICE_INCLUDE });
       await this.log.record(actor, { action, entity: 'invoice', entityId: id, scheme: before.scheme, before: { status: this.view(before).status }, after: { status: this.view(i).status, number: i.number } }, tx);
       return this.view(i);
     });

@@ -3,19 +3,29 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { ApiError } from '@gaf/auth';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import type { SchemeKey, WasteRecord } from '@gaf/checklist-schema';
 import { decideApplication } from '@/lib/api-data';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
 import { useWorkspace } from '@/lib/platform';
 import {
-  APPLICATION_STATUSES, applicationStatusLabel, applicationTitle, applicationTone, decide, isOpen, vesselFrom,
-  type ApplicationKind, type ApplicationStatus,
+  APPLICATION_STATUSES, applicationStatusLabel, applicationTitle, applicationTone, decide, isOpen, programmeLabel, vesselFrom,
+  type Application, type ApplicationKind, type ApplicationStatus,
 } from '@/lib/applications';
-import { fmtDate } from '@/lib/format';
+import { fmtDate, TODAY } from '@/lib/format';
 import { routes } from '@/lib/routes';
 import { typeName } from '@/lib/schemes';
+import { isOpenWaste, newWaste } from '@/lib/ship-waste';
+import { SAMPLE_WASTE } from '@/lib/ship-waste-sample';
 import { ApplicationDrawer } from './ApplicationDrawer';
+
+/** Role preview: an accepted Ship Waste module application goes on to its onboard verification, as the API does it. */
+function withWasteFrom(records: WasteRecord[], a: Application): WasteRecord[] {
+  const ship = a.ship!;
+  const open = records.find((r) => r.imo === ship.number && isOpenWaste(r));
+  if (open) return records.map((r) => (r === open ? { ...r, applicationRef: a.ref } : r));
+  return [...records, newWaste({ id: `sw-${a.id}`, imo: ship.number, name: ship.name, type: ship.type, company: a.company, applicationRef: a.ref, certificate: 'none' }, TODAY)];
+}
 
 /** Ships waiting to be registered, and companies waiting to be approved. */
 export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
@@ -26,11 +36,14 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
   const selected = sd.applications.find((a) => a.id === openId);
   const [tab, setTab] = useState<ApplicationKind>(selected?.kind ?? 'ship');
   const [status, setStatus] = useState<'open' | 'all' | ApplicationStatus>('open');
+  // Seagoing ships apply for certification or for the Ship Waste module; both arrive in this list.
+  const [programme, setProgramme] = useState<'all' | 'certification' | 'waste'>('all');
   const [q, setQ] = useState('');
 
   const openCount = (kind: ApplicationKind) => sd.applications.filter((a) => a.kind === kind && isOpen(a)).length;
   const rows = sd.applications
     .filter((a) => a.kind === tab)
+    .filter((a) => a.kind !== 'ship' || programme === 'all' || !!a.shipWaste === (programme === 'waste'))
     .filter((a) => status === 'all' || (status === 'open' ? isOpen(a) : a.status === status))
     .filter((a) => !q || `${applicationTitle(a)} ${a.company} ${a.ref} ${a.ship?.number ?? ''}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.received.localeCompare(a.received));
@@ -51,20 +64,23 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
         return e instanceof ApiError ? e.message : 'The decision could not be saved. Try again.';
       }
     }
-    const vessel = next === 'Accepted' ? vesselFrom(selected) : null;
+    // The Ship Waste module is not certification: accepting it plans no survey, so the ship is not added to the register.
+    const vessel = next === 'Accepted' && !selected.shipWaste ? vesselFrom(selected) : null;
     const duplicate = vessel ? S.vessels.find((v) => v.ref === vessel.ref) : undefined;
     if (duplicate) return `${S.idLabel} ${duplicate.ref} is already on the register as ${duplicate.name}.`;
     update((d) => ({
       ...d,
       applications: d.applications.map((a) => (a.id === selected.id ? decide(a, next, user.name, note) : a)),
       registered: vessel ? [...d.registered, vessel] : d.registered,
+      waste: next === 'Accepted' && selected.shipWaste ? withWasteFrom(d.waste ?? SAMPLE_WASTE, selected) : d.waste,
     }));
-    toast(vessel ? `${vessel.name} is now on the ${S.unit.toLowerCase()} register.` : `${applicationTitle(selected)}: ${applicationStatusLabel(next).toLowerCase()}.`);
+    toast(vessel ? `${vessel.name} is now on the ${S.unit.toLowerCase()} register.` : next === 'Accepted' && selected.shipWaste ? `${applicationTitle(selected)}: accepted, ready for its onboard verification.` : `${applicationTitle(selected)}: ${applicationStatusLabel(next).toLowerCase()}.`);
     return null;
   };
 
   // In the API a company is registered together with its ship, so there is no separate company inbox.
   const ship = remote || tab === 'ship';
+  const programmes = ship && scheme === 'sea';
 
   return (
     <>
@@ -77,6 +93,13 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
           </div>
         )}
         <input className="input" id="apq" aria-label="Search applications" placeholder={ship ? `Search ${S.unit.toLowerCase()}, company, ${S.idLabel}` : 'Search company or reference'} value={q} onChange={(e) => setQ(e.target.value)} />
+        {programmes ? (
+          <select className="input" id="app" aria-label="Programme" value={programme} onChange={(e) => setProgramme(e.target.value as typeof programme)}>
+            <option value="all">All programmes</option>
+            <option value="certification">Certification</option>
+            <option value="waste">Ship Waste module</option>
+          </select>
+        ) : null}
         <select className="input" id="aps" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as 'open' | 'all' | ApplicationStatus)}>
           <option value="open">Open applications</option>
           <option value="all">All statuses</option>
@@ -88,7 +111,7 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
           <thead>
             <tr>
               <th>Reference</th>
-              {ship ? <><th>{S.unit}</th><th>{S.idLabel}</th><th>Company</th></> : <><th>Company</th><th>Organisation type</th><th>Country</th></>}
+              {ship ? <><th>{S.unit}</th><th>{S.idLabel}</th><th>Company</th>{programmes ? <th>Programme</th> : null}</> : <><th>Company</th><th>Organisation type</th><th>Country</th></>}
               <th>Received</th><th>Source</th><th>Status</th>
             </tr>
           </thead>
@@ -100,9 +123,10 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
                 </td>
                 {a.ship ? (
                   <>
-                    <td><div style={{ fontWeight: 600 }}>{a.ship.name}</div><div className="small muted">{typeName(S, a.ship.type)}{a.ship.flag ? ` · ${a.ship.flag}` : ''}</div>{a.shipWaste ? <span className="pill neutral">Ship Waste module</span> : null}</td>
+                    <td><div style={{ fontWeight: 600 }}>{a.ship.name}</div><div className="small muted">{typeName(S, a.ship.type)}{a.ship.flag ? ` · ${a.ship.flag}` : ''}</div></td>
                     <td className="mono small">{a.ship.number}</td>
                     <td>{a.company}</td>
+                    {programmes ? <td>{a.shipWaste ? <span className="pill neutral">{programmeLabel(a)}</span> : programmeLabel(a)}</td> : null}
                   </>
                 ) : (
                   <>
@@ -116,14 +140,14 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
                 <td><span className={`pill status ${applicationTone(a.status)}`}>{applicationStatusLabel(a.status)}</span></td>
               </tr>
             ))}
-            {!rows.length ? <tr><td colSpan={7} className="empty">{!sd.applications.some((a) => a.kind === tab) ? 'No applications yet.' : q || status !== 'open' ? 'No applications match these filters.' : 'No open applications. Choose “All statuses” to see the earlier ones.'}</td></tr> : null}
+            {!rows.length ? <tr><td colSpan={programmes ? 8 : 7} className="empty">{!sd.applications.some((a) => a.kind === tab) ? 'No applications yet.' : q || status !== 'open' || (ship && programme !== 'all') ? 'No applications match these filters.' : 'No open applications. Choose “All statuses” to see the earlier ones.'}</td></tr> : null}
           </tbody>
         </table>
       </div>
       <p className="hint">{ship
         ? (remote
           ? `The ${S.unit.toLowerCase()} is on the ${S.units} register as soon as the client applies. Accepting completes the initial review, so its first ${S.audit.toLowerCase()} can be planned.`
-          : `Accepting an application adds the ${S.unit.toLowerCase()} to the ${S.units} register, ready for its first ${S.audit.toLowerCase()}.`)
+          : `Accepting an application adds the ${S.unit.toLowerCase()} to the ${S.units} register, ready for its first ${S.audit.toLowerCase()}.`) + (programmes ? ' A Ship Waste module application leads to an onboard verification instead.' : '')
         : 'Approving a company confirms that Green Award has checked the organisation. It does not register any ships.'}</p>
 
       {selected ? <ApplicationDrawer key={selected.id} S={S} app={selected} canDecide={can(user, 'applications.decide')} canPlan={can(user, 'audits.plan')} onClose={() => show()} onDecide={onDecide} /> : null}
