@@ -159,9 +159,10 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
 
       {step === 3 && vessel && at && res ? (
         <div className="grid2">
-          <div className="card" style={{ padding: 18, display: 'grid', gap: 14 }}>
+          <div className="card" style={{ padding: 18, display: 'grid', gap: 14, alignContent: 'start' }}>
             <h2>Plan</h2>
-            <div className="grid-pair">
+            {/* One field under the other, with the same space between each. */}
+            <div style={{ display: 'grid', gap: 14 }}>
             <div className="field"><label htmlFor="dt">Date</label><input className="input" type="date" id="dt" value={date} onChange={(e) => setDate(e.target.value)} /></div>
             <div className="field">
               <label htmlFor="per">{who}</label>
@@ -177,7 +178,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
                 <span><b>Email the date to the client</b><br /><span className="small muted">To the main contacts of the {S.unit.toLowerCase()} and its company, asking them to confirm.</span></span>
               </label>
             ) : null}
-            <div style={{ display: 'flex', gap: 8 }}><button className="btn" onClick={() => setStep(2)}>Back</button><button className="btn primary" disabled={!person || !placeOk} onClick={create}>{remote && notify ? 'Plan and email client' : `Plan ${S.audit.toLowerCase()}`}</button></div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><button className="btn" onClick={() => setStep(2)}>Back</button><button className="btn primary" disabled={!person || !placeOk} onClick={create}>{remote && notify ? 'Plan and email client' : `Plan ${S.audit.toLowerCase()}`}</button></div>
           </div>
           <div className="card" style={{ padding: 18, display: 'grid', gap: 10, alignContent: 'start' }}>
             <h2>Summary</h2>
