@@ -68,7 +68,6 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const selfOnly = !can(user, 'audits.viewAll');
   const days = (date ? availabilityOn(S, sd, date, ops.leave) : []).filter((d) => !selfOnly || d.name === user.name);
   const free = days.filter((d) => d.available);
-  const busy = days.filter((d) => !d.available);
   const person = free.some((d) => d.name === picked) ? picked : free[0]?.name ?? '';
 
   /* An office audit is done by an auditor, a ship survey by a surveyor. */
@@ -169,12 +168,6 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
               <select className="input" id="per" value={person} disabled={!date || !free.length} onChange={(e) => setPicked(e.target.value)}>
                 {!date ? <option value="">Choose a date first</option> : !free.length ? <option value="">No {who.toLowerCase()} available</option> : free.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
               </select>
-              {date ? (
-                <span className="hint">
-                  <b>{free.length} of {days.length}</b> available on {fmtDate(date)}.
-                  {busy.length ? <> Not available: {busy.map((d, i) => <span key={d.name}>{i ? ', ' : ''}{d.name} <span className="muted">({d.reason})</span></span>)}.</> : null}
-                </span>
-              ) : <span className="hint">Pick a date to see who is available.</span>}
             </div>
             <PlaceField id="place" cells value={place} onChange={setPlaceEdit} hint={at === 'office' ? "For an office audit, choose the country, then Other to type the manager's office in." : undefined} />
             </div>
