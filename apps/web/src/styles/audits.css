@@ -412,3 +412,6 @@
 .partnav .pn-group button:not(.pn-head){padding-left:34px}
 .partnav .pn-group:last-child button:last-child{margin-bottom:4px}
 .partnav button{width:100%;box-sizing:border-box}
+.score .tot-ring{display:grid;gap:6px}
+.score .tot-ring .ring{margin-bottom:4px}
+.score .tot-ring .kv .bad,.score .tot-ring .num.bad{color:var(--bad)}

@@ -44,19 +44,28 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
   const failing = r.basic.failed > 0 || r.below.length > 0;
   const verdict = failing ? (open ? 'Not passing yet' : 'Not passing') : r.score >= r.min ? (open ? 'On track' : 'Passing') : 'Not passing yet';
   const vTone = failing ? 'bad' : r.score >= r.min ? (open ? 'brand' : 'good') : 'neutral';
-  const pct = (v: number) => `${r.max ? Math.min(100, (v / r.max) * 100) : 0}%`;
   const fixTitle = mode === 'review' ? 'Findings to be issued' : 'Below minimum';
 
   return (
     <div className="card score">
       {sea && totals ? (
-        <div className={`sec verdict tot ${vTone}`}>
-          <div className="verdict-top"><span className="small muted">Audit total</span><span className={`pill ${vTone}`}>{verdict}</span></div>
-          <div className="verdict-num"><b className="num">{r.score}</b> <span className="muted">/ {r.max} · min {r.min}</span></div>
-          <div className="pts-bar" role="img" aria-label={`${r.score} of ${r.max} points, minimum ${r.min}`}>
-            <i className={vTone === 'brand' ? '' : vTone} style={{ width: pct(r.score) }} /><em style={{ left: pct(r.min) }} title={`Minimum ${r.min}`} />
+        <div className="sec tot-ring">
+          {/* Administration: the audit's total, as before, as a circle chart with the result, then the totals. */}
+          <div className="ring">
+            <Ring pct={r.max ? r.pct : r.basic.total ? (r.basic.met / r.basic.total) * 100 : 0} />
+            <div style={{ display: 'grid', gap: 4 }}>
+              <span className="small muted">{r.max ? 'Ranking score' : 'Basic requirements met'}</span>
+              <span className={`pill ${vTone === 'brand' ? 'brand' : vTone}`} style={{ justifySelf: 'start' }}>{r.max ? verdict : r.basic.failed ? (open ? 'Not passing yet' : 'Not passing') : open ? 'On track' : 'Passing'}</span>
+            </div>
           </div>
-          <div className="verdict-foot small">{short ? <b className="bad">{short} points short</b> : <b className="good">✓ {r.score - r.min} above minimum</b>}</div>
+          {r.max ? (
+            <>
+              <div className="kv"><span>Ranking points</span><span className="num"><b>{r.score}</b> / {r.max}</span></div>
+              <div className="kv"><span>Minimum required</span><span className="num">{r.min}{short ? <b className="bad"> · {short} short</b> : null}</span></div>
+            </>
+          ) : null}
+          {r.basic.total ? <div className="kv"><span>Basic requirements</span><span className={`num${r.basic.failed ? ' bad' : ''}`}>{r.basic.met} / {r.basic.total} met{r.basic.failed ? ` · ${r.basic.failed} not` : ''}</span></div> : null}
+          {r.visual.total ? <div className="kv"><span>Visual satisfactory</span><span className="num">{r.visual.ok} / {r.visual.total}{r.visual.nok ? ` · ${r.visual.nok} not` : ''}</span></div> : null}
         </div>
       ) : null}
 
