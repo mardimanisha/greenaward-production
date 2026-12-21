@@ -49,7 +49,7 @@
 .tag.good{background:var(--good-tint);color:var(--good);border-color:transparent}
 
 @media print{
-  .side,.top,.topbar,.skip,.back-link,.page-head .ph-actions,.status-banner,.toolbar{display:none!important}
+  .side,.top,.topbar,.skip,.back-link,.page-head .ph-actions,.status-banner,.toolbar,.no-print{display:none!important}
   .doc{border:0;box-shadow:none;margin:0;padding:0;max-width:none}
 }
 @media (max-width:640px){
@@ -183,3 +183,4 @@
 .sc-month:hover,.sc-month:focus-visible{border-color:var(--brand)}
 .sc-month.now{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-tint)}
 .sc-month b{font-size:1.4em}
+.doc-sign{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:36px}.doc-sign div{border-top:1px solid var(--ink,#222);padding-top:6px}

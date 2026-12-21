@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { severityLabel, levelText, type SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { PageHead } from '@/components/PageHead';
@@ -16,6 +16,7 @@ import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName, personFor, typeName } from '@/lib/schemes';
+import { ReportMail } from './ReportMail';
 import { briefName, DOC_STATE_KEY, docCanFinish, docDone, docName, docReady, type DocKind } from './reportKinds';
 
 const AGENDA: Record<'ship' | 'office' | 'inland', [string, string][]> = {
@@ -33,6 +34,8 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
   const { stateOf, change } = useAuditDocuments(scheme);
   const audit = sd.audits.find((a) => a.id === id);
   const vessel = audit ? S.vessels.find((v) => v.id === audit.vesselId) : undefined;
+  /* A master's signature is not needed on the report (to be confirmed with BGA): it can be added for printing. */
+  const [sign, setSign] = useState(false);
   const findings = useMemo(() => (audit ? allFindings(S, sd, ix).filter((f) => f.audit.id === audit.id) : []), [S, sd, ix, audit]);
 
   if (!audit || !vessel) return <div className="card empty">This {S.audit.toLowerCase()} does not exist. <Link href={routes.reports(scheme)}>Back to reports</Link></div>;
@@ -66,6 +69,13 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
           : mayFinish ? <button className="btn primary" disabled={!docCanFinish(audit, kind)} title={docCanFinish(audit, kind) ? '' : `Possible once the ${S.audit.toLowerCase()} is approved`} onClick={finish}>Mark as {doneText.toLowerCase()}</button> : null}
       </PageHead>
       {mayFinish && !done && docCanFinish(audit, kind) ? <UnsavedNotice title="Marking it does not send the document.">Save it as a PDF and send it yourself.</UnsavedNotice> : null}
+      <ReportMail scheme={scheme} audit={audit} vessel={vessel} kind={kind} title={title} />
+      {kind === 'note' || kind === 'report' ? (
+        <label className="small no-print" style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 10 }}>
+          <input type="checkbox" checked={sign} onChange={(e) => setSign(e.target.checked)} />
+          Add signature lines ({office ? 'company representative' : scheme === 'inland' ? 'skipper' : 'master'} and {personFor(S, audit.auditType).toLowerCase()}) when printing. Not needed by default.
+        </label>
+      ) : null}
       {kind === 'report' && audit.status !== 'Approved' ? <div className="status-banner warn" role="status"><span className="sb-ico"><i>!</i></span><span className="sb-msg"><b>Draft.</b> The report goes to the client after the certification team approves the {S.audit.toLowerCase()}.</span></div> : null}
 
       <article className="doc">
@@ -125,6 +135,9 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
           </>
         ) : null}
 
+        {sign && (kind === 'note' || kind === 'report') ? (
+          <div className="doc-sign"><div className="small">{office ? 'Company representative' : scheme === 'inland' ? 'Skipper' : 'Master'}: name, date and signature</div><div className="small">{personFor(S, audit.auditType)}: {audit.person}, date and signature</div></div>
+        ) : null}
         <footer className="doc-f small muted">Generated {fmtDate(TODAY)} · Green Award Foundation · Rotterdam</footer>
       </article>
     </>
