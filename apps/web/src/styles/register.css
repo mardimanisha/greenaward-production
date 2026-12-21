@@ -13,7 +13,11 @@
 .co-owner{display:flex;align-items:center;gap:6px;min-width:0}
 .co-owner .co-one{flex:0 1 auto}
 .co-table td.num,.co-table th.num{text-align:right}
-.co-table td.act,.co-table th.act{text-align:right;width:112px}
+.co-table td.act,.co-table th.act{text-align:right;width:112px;white-space:nowrap}
+/* Row actions (Edit, Details, Plan) stay in view when a wide table scrolls sideways. */
+.tablewrap td.pin,.tablewrap th.pin{position:sticky;right:0;z-index:1;box-shadow:-10px 0 10px -10px rgba(0,0,0,.18)}
+.tablewrap td.pin{background:var(--surface)}
+.tablewrap tbody tr:hover td.pin{background:var(--surface-2)}
 .co-pager{display:flex;align-items:center;justify-content:flex-end;gap:18px;flex-wrap:wrap;padding:12px 4px 0;font-size:13px;color:var(--muted)}
 .co-pager label{display:inline-flex;align-items:center;gap:8px}
 .co-pager select{width:auto;min-width:64px;padding:5px 8px}

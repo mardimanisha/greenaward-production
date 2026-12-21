@@ -229,7 +229,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
         <input className="input" id="shq" aria-label={`Search ${S.units.toLowerCase()}`} placeholder={`Search ${S.units.toLowerCase()}, ${S.idLabel}, company`} value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} /></div>
       <div className="tablewrap">
         <table>
-          <thead><tr><th>{S.unit}</th>{seesCerts ? <th>Certified</th> : null}<th>Type</th><th>{S.idLabel}</th><th>Company</th><th>Contact</th><th>Flag</th><th>Number of {S.audits.toLowerCase()}</th><th>Last {S.audit.toLowerCase()} result</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>{S.unit}</th>{seesCerts ? <th>Certified</th> : null}<th>Type</th><th>{S.idLabel}</th><th>Company</th><th>Contact</th><th>Flag</th><th>Number of {S.audits.toLowerCase()}</th><th>Last {S.audit.toLowerCase()} result</th><th className="pin"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {shown.map((v) => {
               const audits = sd.audits.filter((a) => a.vesselId === v.id);
@@ -248,7 +248,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
                   <td>{v.flag}</td>
                   <td className="num">{audits.length}</td>
                   <td>{r ? <span className={`pill ${r.tone}`}>{r.result}</span> : <span className="muted">–</span>}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
+                  <td className="pin" style={{ whiteSpace: 'nowrap' }}>
                     {manage ? <button className="btn sm" aria-label={`Edit ${v.name}`} onClick={() => edit(rv)}>Edit</button> : null}{' '}
                     {plan && isActive(v) ? <Link className="btn sm" aria-label={`Plan ${S.audit.toLowerCase()} for ${v.name}`} href={routes.newAudit(scheme, v.id)}>Plan {S.audit.toLowerCase()}</Link> : null}
                   </td>

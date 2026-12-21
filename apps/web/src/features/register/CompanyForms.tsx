@@ -92,9 +92,9 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
         <table className="co-table">
           <colgroup>
             <col style={{ width: '24%' }} /><col style={{ width: 112 }} />{certified ? <col style={{ width: 172 }} /> : null}
-            <col style={{ width: '10%' }} /><col style={{ width: '18%' }} /><col style={{ width: '15%' }} /><col style={{ width: 84 }} /><col style={{ width: 112 }} />
+            <col style={{ width: '10%' }} /><col style={{ width: '18%' }} /><col style={{ width: '15%' }} /><col style={{ width: 84 }} /><col style={{ width: onEdit ? 176 : 112 }} />
           </colgroup>
-          <thead><tr><th>Company</th><th>Status</th>{certified ? <th>{certified.office ? 'Office certificate' : 'Certified'}</th> : null}<th>Country</th><th>Contact</th><th>Owner</th><th className="num">{unit}</th><th className="act"><span className="sr-only">Details</span></th></tr></thead>
+          <thead><tr><th>Company</th><th>Status</th>{certified ? <th>{certified.office ? 'Office certificate' : 'Certified'}</th> : null}<th>Country</th><th>Contact</th><th>Owner</th><th className="num">{unit}</th><th className="act pin"><span className="sr-only">Details</span></th></tr></thead>
           <tbody>
             {rows.map((c) => {
               const main = c.contacts?.find((x) => x.main) ?? c.contacts?.[0];
@@ -111,7 +111,7 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
                     <div className="co-owner"><span className="co-one" title={owners.join(', ')}>{owners[0]}</span>{owners.length > 1 ? <span className="tag" title={owners.join(', ')}>+{owners.length - 1}</span> : null}</div>
                   ) : <span className="muted">–</span>}</td>
                   <td className="num">{fleet.length}</td>
-                  <td className="act"><button className="btn sm" onClick={() => setOpen(c.id)} aria-label={`Details of ${c.name}`}>Details <Icon n="caretR" s={14} /></button></td>
+                  <td className="act pin">{onEdit ? <><button className="btn sm" onClick={() => onEdit(c)} aria-label={`Edit ${c.name}`}>Edit</button>{' '}</> : null}<button className="btn sm" onClick={() => setOpen(c.id)} aria-label={`Details of ${c.name}`}>Details <Icon n="caretR" s={14} /></button></td>
                 </tr>
               );
             })}
