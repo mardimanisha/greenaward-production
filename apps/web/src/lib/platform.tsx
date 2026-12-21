@@ -19,6 +19,7 @@ import { loadApiScheme, takeEmailedNote, type ApiScheme, type Company } from './
 import { setLiveToday } from './format';
 import { loadSnapshot, saveSnapshot } from './snapshots';
 import { saveForOffline } from './offline';
+import { loadRealRegister, realRegisterAvailable, RealRegisterContext, useRealRegister, type RealRegisters } from './public-register';
 
 const STORE_KEY = 'gaf-web-data-v2';
 
@@ -90,6 +91,21 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
       .then((json) => { setRaw(json); const saved = readJson<PlatformData>(STORE_KEY); setData(saved ? migrateSaved(saved) : seed(json)); })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
+
+  // Role preview: ships, companies and certificates come from the Green Award database (public-register.ts).
+  const [real, setReal] = useState<RealRegisters | null>(realRegisterAvailable ? null : {});
+  useEffect(() => {
+    if (!preview || real) return;
+    let live = true;
+    void Promise.allSettled((['sea', 'inland'] as const).map(async (k) => [k, await loadRealRegister(k)] as const)).then((all) => {
+      if (!live) return;
+      const ok = all.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+      if (ok.length < all.length) setToastMsg('The register could not be loaded from the Green Award database. Showing sample ships and companies. Reload the page to try again.', true);
+      setReal(Object.fromEntries(ok));
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview]);
 
   // With the API on, audits, checklists and the register replace the sample ones once the person is known.
   const apiOn = supabaseConfigured && !preview;
@@ -167,11 +183,11 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
   if (remoteError) {
     return <div className="boot"><div className="notice" role="alert"><b>Could not load audits from the Green Award service.</b> {remoteError} Reload the page to try again.</div></div>;
   }
-  if (!data || !indexes || !user || (apiOn && !preview && !remote)) return <>{loading}</>;
+  if (!data || !indexes || !user || (apiOn && !preview && !remote) || (preview && !real)) return <>{loading}</>;
 
   return (
     <PlatformContext.Provider value={{ data, remote, setRegister, setCertificates, setInvoices, indexes, user, update, reset, switchRole, toast: (m, kind) => setToastMsg(m + takeEmailedNote(), kind === 'error') }}>
-      {children}
+      <RealRegisterContext.Provider value={preview ? real ?? {} : {}}>{children}</RealRegisterContext.Provider>
       {toastMsg ? (
         <div className={`toast${toastMsg.error ? ' err' : ''}`} role={toastMsg.error ? 'alert' : 'status'}>
           <span>{toastMsg.text}</span>
@@ -219,13 +235,19 @@ export function useWorkspace(scheme: SchemeKey): WorkspaceProps {
   const shipEdits = data[scheme].shipEdits;
   const typeEdits = { shipTypes: data[scheme].shipTypes, auditTypes: data[scheme].auditTypes };
   const api = remote?.[scheme];
+  const realReg = useRealRegister(scheme);
   // The register is the starting list plus ships accepted from applications; with the API on, the API's register.
   const S = useMemo(
     () => (api
       ? { ...SCHEMES[scheme], ...withTypes(scheme, { ...typeEdits, shipTypes: typeEdits.shipTypes ?? api.shipTypes }), vessels: api.vessels, people: api.auditors.map((a) => a.name), certs: api.certs, amendmentsSent: api.amendmentsSent, invs: api.invs }
-      : { ...SCHEMES[scheme], ...withTypes(scheme, typeEdits), vessels: [...SCHEMES[scheme].vessels, ...registered].map((v) => (shipEdits?.[v.id] ? { ...v, ...shipEdits[v.id] } : v)) }),
+      : realReg
+        // Role preview with the real register: the database's ships and certificates. The sample ships stay, as former
+        // ships, only so the sample audits and applications still open; lists and counts leave them out.
+        ? { ...SCHEMES[scheme], ...withTypes(scheme, { ...typeEdits, shipTypes: typeEdits.shipTypes ?? realReg.shipTypes }), certs: realReg.certs,
+          vessels: [...realReg.vessels, ...registered, ...SCHEMES[scheme].vessels.map((v) => ({ ...v, active: false }))].map((v) => (shipEdits?.[v.id] ? { ...v, ...shipEdits[v.id] } : v)) }
+        : { ...SCHEMES[scheme], ...withTypes(scheme, typeEdits), vessels: [...SCHEMES[scheme].vessels, ...registered].map((v) => (shipEdits?.[v.id] ? { ...v, ...shipEdits[v.id] } : v)) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scheme, registered, shipEdits, api, typeEdits.shipTypes, typeEdits.auditTypes],
+    [scheme, registered, shipEdits, api, realReg, typeEdits.shipTypes, typeEdits.auditTypes],
   );
   // Checklist versions whose start date has come count as assigned.
   const own = data[scheme];

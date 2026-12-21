@@ -17,7 +17,7 @@ const Off = () => (
   </>
 );
 
-/** /preview/: pick a role and a workspace to look at the console as that role, with sample data. */
+/** /preview/: pick a role and a workspace to look at the console as that role, with the real register and sample records. */
 export function PreviewPicker() {
   // Leaving a preview lands here; make sure it is really over.
   useEffect(() => { stopPreview(); }, []);
@@ -31,7 +31,7 @@ export function PreviewPicker() {
   if (!PREVIEW_ENABLED) return <Off />;
   return (
     <>
-      <AuthHeading title="Preview a role" sub="See the menu, dashboard and pages each role gets, without signing in. Uses the sample data; real data is not shown or changed." />
+      <AuthHeading title="Preview a role" sub="See the menu, dashboard and pages each role gets, without signing in. Ships, companies and certificates come from the Green Award database; audits, applications and the rest are samples. Nothing you change here is saved to the database." />
       <div style={{ display: 'grid', gap: 10 }}>
         {VISIBLE_ROLES.map((r) => (
           <div key={r.id} className="af-check" style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between', padding: '10px 14px' }}>

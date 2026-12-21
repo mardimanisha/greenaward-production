@@ -2,7 +2,8 @@
 
 /**
  * The register's companies and ship contacts when the console is not connected to the API (role preview, local review).
- * Sample organisations and contacts are built in; edits are kept in this browser. With the API on, none of this is used.
+ * The real companies from the database once the preview loaded them (public-register.ts), else built-in sample
+ * organisations and contacts; edits are kept in this browser. With the API on, none of this is used.
  * Not real organisations.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -11,6 +12,7 @@ import type { Company, CompanyInput, ContactInfo, ContactInput, RegisterVessel }
 import { addContact, changeContact, removeContact } from './contacts';
 import { SCHEMES, isSchemeKey } from './schemes';
 import { readJson, writeStorage } from './storage';
+import { useRealRegister } from './public-register';
 
 type Details = Omit<Company, 'id' | 'name' | 'vessels' | 'contacts'>;
 const d = (country: string, address: string, vat: string, registration: string, phone: string, email: string, invoiceEmail: string, extra: Partial<Details> = {}): Details => ({
@@ -72,6 +74,8 @@ const newId = (p: string) => `${p}-${Date.now().toString(36)}${(seq += 1)}`;
 /** One workspace's companies and ship contacts for the preview. `vessels` is the workspace's register. */
 export function useLocalRegister(scheme: string, vessels: Pick<RegisterVessel, 'id' | 'ref' | 'company' | 'companyId'>[]) {
   const [store, setStore] = useState<Store>(EMPTY);
+  /** Role preview with the real register: the database's companies instead of the sample ones. */
+  const real = useRealRegister(scheme);
   useEffect(() => {
     const load = () => setStore(read());
     load();
@@ -89,6 +93,12 @@ export function useLocalRegister(scheme: string, vessels: Pick<RegisterVessel, '
   const companyIdOf = useCallback((v: Pick<RegisterVessel, 'company' | 'companyId'>) => v.companyId ?? `local-${scheme}-${slug(v.company)}`, [scheme]);
 
   const companies = useMemo<Company[]>(() => {
+    if (real) {
+      const count = (id: string) => vessels.filter((v) => (v as RegisterVessel).active !== false && companyIdOf(v) === id).length;
+      const added = store.added.filter((a) => a.id.startsWith(`local-${scheme}-`)).map((a) => ({ ...a, ...store.edits[a.id], aka: '', contacts: store.people[a.id] ?? [], vessels: count(a.id) }));
+      return [...real.companies.map((c) => ({ ...c, ...store.edits[c.id], aka: c.name, contacts: store.people[c.id] ?? c.contacts ?? [], vessels: count(c.id) })), ...added]
+        .sort((a, b) => a.name.localeCompare(b.name));
+    }
     const samples = isSchemeKey(scheme) ? SCHEMES[scheme].vessels : [];
     const names = [...new Set([...samples, ...vessels.filter((v) => !v.companyId)].map((v) => v.company))];
     const count = (id: string) => vessels.filter((v) => companyIdOf(v) === id).length;
@@ -104,7 +114,7 @@ export function useLocalRegister(scheme: string, vessels: Pick<RegisterVessel, '
       ...a, ...store.edits[a.id], aka: names.includes(a.name) || store.added.some((x) => x !== a && x.name === a.name) ? '' : a.name,
       contacts: store.people[a.id] ?? [], vessels: count(a.id) }));
     return [...base, ...added].sort((a, b) => a.name.localeCompare(b.name));
-  }, [scheme, vessels, store, companyIdOf]);
+  }, [scheme, vessels, store, companyIdOf, real]);
   const people = (s: Store, id: string) => s.people[id] ?? companies.find((x) => x.id === id)?.contacts ?? [];
 
   const shipContacts = useCallback((v: Pick<Vessel, 'id' | 'ref'>): ContactInfo[] => store.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], [store.ships]);

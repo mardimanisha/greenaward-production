@@ -4,7 +4,7 @@ import { AuthShell } from '@gaf/ui';
 export default function PreviewLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthShell product="Staff console" pitchTitle="Role preview" home="/preview/" homeLabel="choose a role"
-      pitchText="Look at the console as each role sees it, with sample data.">
+      pitchText="Look at the console as each role sees it, with the real ship and company register.">
       {children}
     </AuthShell>
   );
