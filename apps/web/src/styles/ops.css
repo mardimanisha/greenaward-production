@@ -123,6 +123,13 @@
 .level::before{content:'';width:12px;height:12px;border-radius:50%;border:1px solid rgba(0,0,0,.25);background:#b9bfc4}
 .level.bronze::before{background:#a9745a}
 .level.gold::before{background:#d4a72c}
+/* The level seals (public/brand) in place of the coloured dot. */
+.level.bronze::before,.level.silver::before,.level.gold::before{width:30px;height:30px;border:0;border-radius:50%;background:center/contain no-repeat;flex:none}
+.level.bronze::before{background-image:url(/brand/seal-bronze.svg)}
+.level.silver::before{background-image:url(/brand/seal-silver.svg)}
+.level.gold::before{background-image:url(/brand/seal-gold.svg)}
+.plat-seal{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.plat-seal img{width:26px;height:26px;flex:none}
 
 /* Shared calendar on the audits page and while planning: a month of days, a list of days on a phone */
 .sc{padding:0;min-width:0;overflow:hidden}

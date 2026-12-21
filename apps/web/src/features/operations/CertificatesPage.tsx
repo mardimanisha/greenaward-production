@@ -234,7 +234,10 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                     <td className="small">{ownerOf(c) ?? <span className="muted">–</span>}</td>
                     {sea ? <td>{c.kind}</td> : <>
                       <td>{c.interim ? <span className="pill neutral">Interim</span> : c.level ? <span className={`level ${c.level.toLowerCase()}`}>{c.level}</span> : <span className="pill warn">Not chosen</span>}</td>
-                      <td>{c.platinum?.length ? <span className="tag">{platinumText(c.platinum)}</span> : <span className="muted">–</span>}</td>
+                      <td>{c.platinum?.length ? <span className="plat-seal" title={platinumText(c.platinum)}>{c.platinum.map((p) => (
+                        // eslint-disable-next-line @next/next/no-img-element -- a static SVG from /brand
+                        <img key={p} src={`/brand/seal-platinum-${p.toLowerCase()}.svg`} alt="" />
+                      ))}<span className="tag">{platinumText(c.platinum)}</span></span> : <span className="muted">–</span>}</td>
                     </>}
                     <td className="num small">{fmtDate(c.issued)}</td>
                     <td className="num small">{fmtDate(end)}{c.extendedTo ? <div className="small muted">extended from {fmtDate(c.expires)}</div> : <div className="small muted">{relDays(end)}</div>}{c.dateChange ? <div className="small muted">date changed: {c.dateChange.reason}</div> : null}</td>
