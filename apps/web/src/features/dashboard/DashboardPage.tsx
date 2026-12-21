@@ -17,7 +17,8 @@ import { isOpen } from '@/lib/applications';
 import { fmtDate, relDays, statusHelp, statusLabel, statusTone, TODAY } from '@/lib/format';
 import { routes, type PageId } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
-import { amendments, certificates, certStatus, co2Registrations, dueList, invoices, money, type DueRow } from '@/lib/operations';
+import { amendments, certificates, certStatus, co2Registrations, dueList, invoices, money } from '@/lib/operations';
+import { DUE_STATES, DUE_TONE, DUE_TYPES, DUE_WHEN, dueState, filterDue, horizonFor, type DueState, type DueWhen } from '@/lib/due';
 import { useAuditDocuments } from '@/lib/audit-documents';
 import { useOps } from '@/lib/ops-store';
 import { DOC_KINDS, DOC_STATE_KEY, docName, docReady } from '@/features/operations/reportKinds';
@@ -41,10 +42,6 @@ function approvedPerMonth(audits: { status: string; date: string }[]): { hist: n
   }
   return { hist, months: slots.map((m) => MONTH_NAMES[m.getUTCMonth()]) };
 }
-const DUE_STATES = ['Overdue', 'Due', 'Proposed', 'Planned'] as const;
-type DueState = (typeof DUE_STATES)[number];
-const DUE_TONE: Record<DueState, string> = { Overdue: 'bad', Due: 'neutral', Proposed: 'brand', Planned: 'good' };
-const dueState = (r: DueRow): DueState => (r.planned ? 'Planned' : r.overdue ? 'Overdue' : r.proposals.length ? 'Proposed' : 'Due');
 
 /**
  * The dashboard shows only what the signed-in person's roles cover (see access.ts):
@@ -85,7 +82,13 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   const due = useMemo(() => dueList(S, sd, ops), [S, sd, ops]);
   const overdue = due.filter((d) => d.overdue);
   const [dueShow, setDueShow] = useState<'all' | DueState>('all');
-  const dueShown = due.filter((d) => dueShow === 'all' || dueState(d) === dueShow);
+  /* When it is due (this month, next month, the next few months) and which survey type: the same filters as the Due and overdue page. */
+  const [dueWhen, setDueWhen] = useState<DueWhen>('all');
+  const [dueType, setDueType] = useState('all');
+  const dueRange = useMemo(() => (horizonFor(dueWhen, false) > 184 ? dueList(S, sd, ops, horizonFor(dueWhen, false)) : due), [S, sd, ops, due, dueWhen]);
+  const dueFilter = { when: dueWhen, type: dueType, state: dueShow };
+  const dueShown = filterDue(dueRange, dueFilter);
+  const dueHref = routes.due(scheme, dueFilter);
   const certs = useMemo(() => certificates(S, ops, sd), [S, ops, sd]);
   const expiringCerts = certs.filter((c) => ['Expiring', 'Expired', 'Extended'].includes(certStatus(c))).sort((a, b) => (a.extendedTo ?? a.expires).localeCompare(b.extendedTo ?? b.expires));
   const invs = useMemo(() => invoices(S, sd, ops), [S, sd, ops]);
@@ -131,7 +134,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   }
   if (p.apps) kpis.push(<Kpi key="apps" {...kpiLink('applications', routes.applications(scheme))} label="Open applications" icon="inbox" tone={waiting.length ? 'warn' : ''} value={waiting.length} />);
   if (p.review) kpis.push(<Kpi key="rev" {...kpiLink('audits', routes.audits(scheme))} label="Submitted for review" icon="clock" tone={review.length ? 'warn' : ''} value={review.length} />);
-  if (p.plan) kpis.push(<Kpi key="od" {...kpiLink('planning', routes.planning(scheme))} label={`${S.units} overdue for ${scheme === 'sea' ? 'a survey' : 'an inspection'}`} icon="calendar" tone={overdue.length ? 'bad' : ''} value={overdue.length} of={`${due.length} due in 6 months`} />);
+  if (p.plan) kpis.push(<Kpi key="od" {...kpiLink('due', routes.due(scheme, { when: 'overdue' }))} label={`${S.units} overdue for ${scheme === 'sea' ? 'a survey' : 'an inspection'}`} icon="calendar" tone={overdue.length ? 'bad' : ''} value={overdue.length} of={`${due.length} due in 6 months`} />);
   if (p.certs && !p.own) kpis.push(<Kpi key="cert" {...kpiLink('certificates', routes.certificates(scheme))} label="Certificates expiring or expired" icon="award" tone={expiringCerts.length ? 'warn' : ''} value={expiringCerts.length} of={`of ${certs.length}`} />);
   if (p.invManage) kpis.push(<Kpi key="inv" {...kpiLink('invoices', routes.invoices(scheme))} label="Invoices to raise" icon="coin" tone={invs.some((i) => i.status === 'To raise') ? 'warn' : ''} value={invs.filter((i) => i.status === 'To raise').length} of={money(invs.filter((i) => i.status === 'To raise').reduce((a, i) => a + i.net + i.vat, 0))} />);
   if (p.plan) kpis.push(<Kpi key="up" {...kpiLink('audits', routes.audits(scheme))} label="Planned in the next 30 days" icon="clipboard" value={upcoming.length} />);
@@ -206,9 +209,16 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
         ) : null}
 
         {p.plan ? (
-          <div {...card('planning', routes.planning(scheme))}>
-            <div className="card-h"><div><h2>Due and overdue</h2><p className="small muted">{overdue.length} overdue · {S.units.toLowerCase()} due for {scheme === 'sea' ? 'an audit or survey' : 'an inspection'} in the next six months</p></div>{open_('planning', routes.planning(scheme), 'planning')}</div>
+          <div {...card('due', dueHref)}>
+            <div className="card-h"><div><h2>Due and overdue</h2><p className="small muted">{overdue.length} overdue · {S.units.toLowerCase()} due for {scheme === 'sea' ? 'an audit or survey' : 'an inspection'} in the next six months</p></div>{open_('due', dueHref, 'the due and overdue list')}</div>
             <div className="toolbar card-filters">
+              <select className="input" style={{ width: 'auto', padding: '4px 8px' }} aria-label="When it is due" value={dueWhen} onChange={(e) => setDueWhen(e.target.value as DueWhen)}>
+                {DUE_WHEN.map((w) => <option key={w.id} value={w.id}>{w.id === 'all' ? 'Overdue and next 6 months' : w.label}</option>)}
+              </select>
+              <select className="input" style={{ width: 'auto', padding: '4px 8px' }} aria-label={`${scheme === 'sea' ? 'Survey' : 'Inspection'} type`} value={dueType} onChange={(e) => setDueType(e.target.value)}>
+                <option value="all">All {scheme === 'sea' ? 'survey' : 'inspection'} types</option>
+                {DUE_TYPES[scheme].map((t) => <option key={t.code} value={t.code}>{t.label} ({t.code})</option>)}
+              </select>
               <div className="seg" role="group" aria-label="Due status">
                 {(['all', ...DUE_STATES] as const).map((s) => <button key={s} className={dueShow === s ? 'on' : ''} aria-pressed={dueShow === s} onClick={() => setDueShow(s)}>{s === 'all' ? 'All' : s}</button>)}
               </div>
@@ -221,7 +231,8 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
                   <span className={`pill status ${DUE_TONE[dueState(r)]}`}>{dueState(r)}</span>
                 </Link>
               ))}
-              {!dueShown.length ? <div className="muted">{due.length ? `Nothing with status ${dueShow}.` : 'Nothing due in the next six months.'}</div> : null}
+              {!dueShown.length ? <div className="muted">{dueRange.length ? 'Nothing matches these filters.' : 'Nothing due in the next six months.'}</div> : null}
+              {dueShown.length > 5 && canOpen(user, 'due') ? <Link className="small" href={dueHref}>See all {dueShown.length} on the Due and overdue page</Link> : null}
             </div>
           </div>
         ) : null}

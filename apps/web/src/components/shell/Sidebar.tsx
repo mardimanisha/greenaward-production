@@ -12,7 +12,7 @@ import { isOpen } from '@/lib/applications';
 import { routes, type PageId } from '@/lib/routes';
 import { canOpen, PAGE_SCHEME, seesAudit, visibleAudits } from '@/lib/access';
 import { families } from '@/lib/checklists';
-import { certificates, certStatus, invoices } from '@/lib/operations';
+import { certificates, certStatus, dueList, invoices } from '@/lib/operations';
 import { extensions } from '@/lib/extensions';
 import { useOps } from '@/lib/ops-store';
 import { useLocalRegister } from '@/lib/register-local';
@@ -44,6 +44,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
   const { users: staff } = useStaff();
   const requests = staff.filter((u) => u.status === 'Requested' && u.schemes.includes(scheme)).length;
   const { ops } = useOps();
+  const overdue = useMemo(() => (canOpen(user, 'due') ? dueList(S, sd, ops).filter((d) => d.overdue).length : 0), [S, sd, ops, user]);
   const expiring = useMemo(() => certificates(S, ops, sd).filter((c) => ['Expiring', 'Expired', 'Extended'].includes(certStatus(c))).length, [S, ops, sd]);
   const toRaise = useMemo(() => invoices(S, sd, ops).filter((i) => i.status === 'To raise').length + extensions(S, sd, ops).filter((e) => e.status === 'To check').length, [S, sd, ops]);
 
@@ -60,6 +61,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       { id: 'new', label: t('nav.plan', { item: lang === 'de' ? audit : audit.toLowerCase() }), icon: 'plus', href: routes.newAudit(scheme) },
       // Planning is hidden for now; the page still exists at its route.
       // { id: 'planning', label: t('nav.planning'), icon: 'calendar', href: routes.planning(scheme) },
+      { id: 'due', label: t('nav.due'), icon: 'calendar', href: routes.due(scheme), badge: overdue || '', counts: `${S.units.toLowerCase()} overdue`, tone: 'bad' },
       { id: 'findings', label: t('nav.findings'), icon: 'alert', href: routes.findings(scheme), badge: findings, counts: 'open findings', tone: 'bad', ico: 'warn' },
       { id: 'reports', label: t('nav.reports'), icon: 'file', href: routes.reports(scheme) },
       { id: 'sync', label: t('nav.sync'), icon: 'cloud', href: routes.sync(scheme) },

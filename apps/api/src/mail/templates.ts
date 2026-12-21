@@ -204,16 +204,23 @@ export const findingClosed = (p: { to: string[]; name?: string; scheme?: SchemeK
     REPLY,
   ], { scheme: p.scheme });
 
-/** The certificate itself is attached as a PDF (certificate-pdf.ts) when there is one. */
-export const certificateSent = (p: { to: string[]; name?: string; scheme?: SchemeKey; number: string; holder: string; scope: string; level?: string | null; issued: string; validUntil: string; version: number; extendedFrom?: string | null; attachment?: MailAttachment }) =>
-  build('certificate.sent', p.to, `Green Award certificate ${p.number} for ${p.holder}`, [
+/**
+ * The certificate itself is attached as a PDF (certificate-pdf.ts) when there is one, and the Green Award logo
+ * (with the level seal for an Inland vessel) that the client may use while the certificate is valid (brand-files.ts).
+ */
+export const certificateSent = (p: { to: string[]; name?: string; scheme?: SchemeKey; number: string; holder: string; scope: string; level?: string | null; issued: string; validUntil: string; version: number; extendedFrom?: string | null; attachment?: MailAttachment; logos?: MailAttachment[] }) => {
+  const logos = p.logos ?? [];
+  const files = [...(p.attachment ? [p.attachment] : []), ...logos];
+  return build('certificate.sent', p.to, `Green Award certificate ${p.number} for ${p.holder}`, [
     dear(p.name),
     `Green Award has issued the certificate below for ${p.holder}${p.version > 1 ? ` (version ${p.version}, which replaces the earlier version)` : ''}.`,
     { table: [['', ''], ['Certificate', p.number], ['For', p.holder], ['Certificate type', p.scope], ...(p.level ? [['Level', p.level]] : []), ['Issue date', p.issued], ['Expiry date', p.validUntil], ...(p.extendedFrom ? [['Extended from', p.extendedFrom]] : []), ['Version', p.version]] },
     ...(p.attachment ? [`The certificate is attached as a PDF (${p.attachment.filename}). Please keep it with your records${p.scope !== 'Company office' ? ' and on board' : ''}.`] : []),
+    ...(logos.length ? [`The Green Award logo: you may use the attached Green Award logo${logos.some((l) => /seal/.test(l.filename)) ? ' and level seal' : ''} on your website, in your communications${p.scope !== 'Company office' ? ' and on board' : ''} while this certificate is valid (until ${p.validUntil}). Please do not change the colours or proportions. Attached: ${logos.map((l) => l.filename).join(', ')}.`] : []),
     'Incentive providers are informed through the monthly amendment list.',
     REPLY,
-  ], { scheme: p.scheme, ...(p.attachment ? { attachments: [p.attachment] } : {}) });
+  ], { scheme: p.scheme, ...(files.length ? { attachments: files } : {}) });
+};
 
 /** The onboard verification of the Ship Waste module has a date, or a new one. */
 export const wasteVisitPlanned = (p: { to: string[]; name?: string; ship: string; imo: string; date: string; port?: string | null; surveyor?: string | null; changed?: boolean }) =>

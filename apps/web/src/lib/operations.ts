@@ -206,7 +206,8 @@ export interface DueRow {
   proposals: OpsState['proposals'];
 }
 
-export function dueList(S: SchemeConfig, sd: SchemeData, ops?: OpsState): DueRow[] {
+/** Ships due within `horizon` days (six months by default), the overdue ones first. */
+export function dueList(S: SchemeConfig, sd: SchemeData, ops?: OpsState, horizon = 180): DueRow[] {
   const rows: DueRow[] = [];
   const certOf = new Map<string, Certificate>();
   for (const x of certificates(S, ops)) if (x.vesselId && !x.interim && !certOf.has(x.vesselId)) certOf.set(x.vesselId, x); // an interim certificate is not a certification cycle
@@ -238,7 +239,7 @@ export function dueList(S: SchemeConfig, sd: SchemeData, ops?: OpsState): DueRow
     }
     // Annual and intermediate surveys: 3 months either side of the due date; renewal and initial: by the due date.
     const windowFrom = addDays(due, -90), windowTo = code === 'A1' || code === 'A2' || code === 'IM' ? addDays(due, 90) : due;
-    if (daysFrom(due) > 180 && !open) continue;
+    if (daysFrom(due) > horizon && !open) continue;
     rows.push({ vessel: v, code, kind, due, windowFrom, windowTo, last, port: portOf(v.id), planned: open, overdue: windowTo < TODAY && !open, proposals });
   }
   return rows.sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.due.localeCompare(b.due));

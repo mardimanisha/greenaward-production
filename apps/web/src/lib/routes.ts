@@ -23,6 +23,11 @@ export const routes = {
   /** Survey / inspection assignment sheet (SSA, OAA): the briefing for one audit. */
   brief: (s: SchemeKey, id: string) => `/${s}/audits/brief/?id=${id}`,
   planning: (s: SchemeKey) => `/${s}/planning/`,
+  /** Ships due for a survey or inspection; `when`, `type` and `state` preset its filters (see lib/due.ts). */
+  due: (s: SchemeKey, f?: { when?: string; type?: string; state?: string }) => {
+    const q = Object.entries(f ?? {}).filter(([, v]) => v && v !== 'all').map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&');
+    return `/${s}/due/${q ? `?${q}` : ''}`;
+  },
   reports: (s: SchemeKey) => `/${s}/reports/`,
   reportDoc: (s: SchemeKey, id: string, kind: string) => `/${s}/reports/doc/?id=${id}&kind=${kind}`,
   sync: (s: SchemeKey) => `/${s}/sync/`,
@@ -38,7 +43,7 @@ export const routes = {
 };
 
 export type PageId = 'dashboard' | 'audits' | 'new' | 'findings' | 'applications' | 'companies' | 'ships' | 'types' | 'questions' | 'builder' | 'checklists' | 'matrix' | 'users'
-  | 'planning' | 'reports' | 'sync' | 'library' | 'certificates' | 'invoices' | 'statistics' | 'vessel' | 'co2' | 'shipwaste';
+  | 'planning' | 'due' | 'reports' | 'sync' | 'library' | 'certificates' | 'invoices' | 'statistics' | 'vessel' | 'co2' | 'shipwaste';
 
 /** Which sidebar item a path belongs to. */
 export function pageFromPath(path: string): PageId {
@@ -57,6 +62,6 @@ export function pageFromPath(path: string): PageId {
   if (p.startsWith('/admin/users')) return 'users';
   if (p.startsWith('/statistics/vessel')) return 'vessel';
   if (p.startsWith('/ship-waste')) return 'shipwaste';
-  for (const id of ['planning', 'reports', 'sync', 'library', 'certificates', 'invoices', 'statistics', 'co2'] as const) if (p.startsWith(`/${id}`)) return id;
+  for (const id of ['planning', 'due', 'reports', 'sync', 'library', 'certificates', 'invoices', 'statistics', 'co2'] as const) if (p.startsWith(`/${id}`)) return id;
   return 'dashboard';
 }

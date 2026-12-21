@@ -35,6 +35,8 @@ const PAGE_RULES: Record<PageId, (u: Who) => boolean> = {
   users: (u) => can(u, 'users.manage'),
   /* Planning is hidden for now: nothing links to it. Restore: (u) => can(u, 'audits.plan') || can(u, 'planning.own') */
   planning: () => false,
+  /** Ships due for a survey or inspection: surveyors and inspectors as well as the certification team. */
+  due: (u) => can(u, 'audits.plan') || can(u, 'planning.own'),
   reports: (u) => can(u, 'reports.write') || can(u, 'audits.review') || can(u, 'audits.plan'),
   sync: (u) => can(u, 'audits.fillOwn'),
   library: (u) => can(u, 'library.view'),

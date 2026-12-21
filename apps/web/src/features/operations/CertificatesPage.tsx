@@ -140,9 +140,9 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
     setReview(null);
   };
   const send = (c: Certificate) => {
-    if (remote) { void apply(() => sendCertificate(c.id), (x) => `Certificate ${x.no} sent to the client.`); return; }
+    if (remote) { void apply(() => sendCertificate(c.id), (x) => `Certificate ${x.no} sent to the client, with the Green Award logo${!sea && x.kind === 'Ship' && x.level ? ' and level seal' : ''}.`); return; }
     save((o) => ({ ...o, certDispatch: { ...o.certDispatch, [c.id]: { ...o.certDispatch[c.id], sent: TODAY } } }));
-    toast(`Certificate ${c.no} marked as sent to the client.`);
+    toast(`Certificate ${c.no} marked as sent to the client, with the Green Award logo${!sea && c.kind === 'Ship' && c.level ? ' and level seal' : ''}.`);
   };
   const saveLevel = () => {
     if (!relabel?.pick.level) return;
@@ -305,6 +305,18 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                 ] as [string, string][]).map(([label, value]) => <div key={label} className="field"><span className="small muted">{label}</span><b>{value}</b></div>)}
                 {error ? <div className="notice small" role="alert">{error}</div> : null}
                 <p className="small muted">Check the certificate on the right before marking it as reviewed: it is the PDF the client receives when the certificate is sent.</p>
+                <div className="field">
+                  <span className="small muted">Logo files sent with the certificate</span>
+                  <div className="chips" style={{ alignItems: 'flex-end' }}>
+                    {logoFilesOf(review, sea).map((f) => (
+                      <a key={f.src} className="btn sm ghost" href={f.src} download={f.name} title={`Download ${f.name}`} style={{ display: 'grid', justifyItems: 'center', gap: 4, height: 'auto', padding: 6 }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element -- a static SVG from /brand */}
+                        <img src={f.src} alt="" style={{ height: 48, width: 'auto' }} /><span className="small">{f.label}</span>
+                      </a>
+                    ))}
+                  </div>
+                  <span className="small muted">The client may use them while the certificate is valid. The email explains this.</span>
+                </div>
                 <div className="chips">
                   {dispatch(review) ? <span className="pill status good">Reviewed {fmtDate(dispatch(review)!.reviewed)}</span> : <button className="btn primary" disabled={busy} onClick={() => markReviewed(review)}>Mark as reviewed</button>}
                   <button className="btn" onClick={() => certPrint.print(sheetOf(review))}>Print or save as PDF</button>
@@ -346,4 +358,15 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
 
     </>
   );
+}
+
+/** The logo files the API emails with a certificate (apps/api/src/modules/certificates/brand-files.ts): the Green Award
+ * logo, and for an Inland vessel the seal of its level and of each Platinum label. */
+function logoFilesOf(c: Certificate, sea: boolean): { label: string; name: string; src: string }[] {
+  const out = [{ label: 'Green Award logo', name: 'Green-Award-logo.svg', src: '/brand/green-award-logo.svg' }];
+  if (!sea && c.kind === 'Ship' && !c.interim) {
+    if (['Bronze', 'Silver', 'Gold'].includes(c.level)) out.push({ label: `${c.level} seal`, name: `Green-Award-${c.level}-seal.svg`, src: `/brand/seal-${c.level.toLowerCase()}.svg` });
+    for (const p of c.platinum ?? []) out.push({ label: `Platinum ${p}`, name: `Green-Award-Platinum-${p}-seal.svg`, src: `/brand/seal-platinum-${p.toLowerCase()}.svg` });
+  }
+  return out;
 }

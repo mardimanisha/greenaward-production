@@ -91,7 +91,14 @@ describe('certificates', { timeout: 90_000 }, () => {
     // The client receives the certificate itself as a PDF.
     const email = a.app.get<LogTransport>(MAIL_TRANSPORT).sent.filter((m) => m.kind === 'certificate.sent').at(-1)!;
     expect(email.to).toEqual([MASTER]);
-    expect(email.attachments).toEqual([expect.objectContaining({ filename: `${certNumber}-v1.pdf`, contentType: 'application/pdf' })]);
+    // With the Green Award logo the client may use while the certificate is valid (no level seal on a Seagoing ship).
+    expect(email.attachments).toEqual([
+      expect.objectContaining({ filename: `${certNumber}-v1.pdf`, contentType: 'application/pdf' }),
+      expect.objectContaining({ filename: 'Green-Award-logo.png', contentType: 'image/png' }),
+      expect.objectContaining({ filename: 'Green-Award-logo.svg', contentType: 'image/svg+xml' }),
+    ]);
+    expect(Buffer.from(email.attachments![1]!.content).subarray(1, 4).toString('latin1')).toBe('PNG');
+    expect(email.text).toContain('Green Award logo');
     expect(Buffer.from(email.attachments![0]!.content).subarray(0, 5).toString('latin1')).toBe('%PDF-');
     expect(email.text).toContain(`${certNumber}-v1.pdf`);
     expect((await post('send')).status).toBe(409);

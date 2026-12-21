@@ -8,6 +8,7 @@ import { MailService } from '../../mail/mail.service';
 import { companyRecipients, defaultTo, financeStaff, nameFor, vesselRecipients } from '../../mail/recipients';
 import { certificateExtended, certificateSent, certificateWithdrawn } from '../../mail/templates';
 import type { Prisma } from '../../generated/prisma/client';
+import { logoFiles } from './brand-files';
 import { certificatePdfName, renderCertificatePdf } from './certificate-pdf';
 import type { ExtendDto, IssueCertificateDto, LabelsDto, RevokeDto } from './certificates.dto';
 
@@ -278,6 +279,7 @@ export class CertificatesService {
       level: v.scheme === 'inland' ? levelText(v.level, v.platinum) : null, issued: v.issued!, validUntil: (v.extendedTo && v.extendedTo > v.expires! ? v.extendedTo : v.expires)!, version: v.version,
       extendedFrom: v.extendedTo && v.extendedTo > v.expires! ? v.expires : null,
       attachment: { filename: doc.filename, content: doc.content, contentType: 'application/pdf' },
+      logos: logoFiles({ scheme: v.scheme, scope: v.scope, level: v.level, platinum: v.platinum }),
     }));
     return { ...v, emailedTo };
   }
