@@ -17,6 +17,7 @@ import { findStaff, loadStaff, toUser, type RoleId } from './staff';
 import { previewUser, readPreview, REVIEW_SITE, startPreview } from './preview';
 import { loadApiScheme, takeEmailedNote, type ApiScheme, type Company } from './api-data';
 import { setLiveToday } from './format';
+import { useOps } from './ops-store';
 import { loadSnapshot, saveSnapshot } from './snapshots';
 import { saveForOffline } from './offline';
 import { loadRealRegister, realRegisterAvailable, RealRegisterContext, useRealRegister, type RealRegisters } from './public-register';
@@ -251,7 +252,13 @@ export function useWorkspace(scheme: SchemeKey): WorkspaceProps {
   );
   // Checklist versions whose start date has come count as assigned.
   const own = data[scheme];
-  const sd = useMemo(() => matrixToday(own), [own]);
+  /* Signed in: who else attends is kept in this browser until the API stores them. */
+  const { ops } = useOps();
+  const plan = ops.auditPlan;
+  const sd = useMemo(() => {
+    const m = matrixToday(own);
+    return api && plan && Object.keys(plan).length ? { ...m, audits: m.audits.map((a) => (plan[a.id] ? { ...a, ...plan[a.id] } : a)) } : m;
+  }, [own, api, plan]);
   return {
     S,
     sd,

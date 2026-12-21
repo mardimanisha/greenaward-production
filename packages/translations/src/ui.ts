@@ -25,7 +25,7 @@ export const UI = {
   'nav.dashboard': { en: 'Dashboard', de: 'Dashboard', fr: 'Tableau de bord' },
   'nav.my': { en: 'My {items}', de: 'Meine {items}', fr: 'Mes {items}' },
   'nav.plan': { en: 'Plan {item}', de: '{item} planen', fr: 'Planifier {item}' },
-  'nav.planning': { en: 'Planning', de: 'Planung', fr: 'Planification' },
+  'nav.planning': { en: 'Planning overview', de: 'Planungsübersicht', fr: 'Vue de la planification' },
   'nav.incentives': { en: 'Incentive providers', de: 'Anreizgeber', fr: 'Fournisseurs d’incitations' },
   'nav.due': { en: 'Due and overdue', de: 'Fällig und überfällig', fr: 'Échéances et retards' },
   'nav.sync': { en: 'Field app sync', de: 'App-Synchronisierung', fr: 'Synchronisation de l’application' },

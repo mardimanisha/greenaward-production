@@ -7,6 +7,7 @@ import { UnsavedNotice } from '@/components/UnsavedNotice';
 import { useWorkspace } from '@/lib/platform';
 import { inMatrix } from '@/lib/assignments';
 import { can } from '@/lib/access';
+import { PlacesCard } from './PlacesCard';
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'type';
 
@@ -116,6 +117,7 @@ export function TypesPage({ scheme }: { scheme: SchemeKey }) {
           ) : null}
         </div>
       </div>
+      {admin ? <div style={{ marginTop: 16 }}><PlacesCard remote={remote} toast={toast} /></div> : null}
     </>
   );
 }

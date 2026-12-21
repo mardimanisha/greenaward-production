@@ -6,6 +6,7 @@ import type { SchemeKey } from '@gaf/checklist-schema';
 import { PageHead } from '@/components/PageHead';
 import { Kpi } from '@/components/charts';
 import { outbox } from '@/lib/api-data';
+import { attends } from '@/lib/access';
 import { fmtDate, relDays, statusHelp, statusLabel, statusTone } from '@/lib/format';
 import { daysFrom } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
@@ -35,7 +36,7 @@ export function SyncPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user, toast, remote } = useWorkspace(scheme);
   const { ops, save } = useOps();
   const queue = JSON.parse(useSyncExternalStore(remote ? watchQueue : watchNothing, remote ? readQueue : readEmpty, readEmpty)) as Queue;
-  const mine = sd.audits.filter((a) => a.person === user.name && a.status !== 'Approved').sort((a, b) => a.date.localeCompare(b.date));
+  const mine = sd.audits.filter((a) => attends(a, user.name) && a.status !== 'Approved').sort((a, b) => a.date.localeCompare(b.date));
   const auto = (date: string) => daysFrom(date) <= 14;
   /* With the service on, every audit on the list is copied to this device when the console opens with a connection. */
   const kept = (id: string, date: string) => remote || (ops.offline[id] ?? auto(date));

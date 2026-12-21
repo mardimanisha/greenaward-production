@@ -58,10 +58,10 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
     ] },
     { label: audits, items: [
       { id: 'audits', label: canOpen(user, 'audits') && !user.perms.includes('audits.viewAll') ? t('nav.my', { items: lang === 'de' ? audits : audits.toLowerCase() }) : audits, icon: 'clipboard', href: routes.audits(scheme), badge: open_, counts: `open ${S.audits.toLowerCase()}` },
-      { id: 'new', label: t('nav.plan', { item: lang === 'de' ? audit : audit.toLowerCase() }), icon: 'plus', href: routes.newAudit(scheme) },
-      // Planning is hidden for now; the page still exists at its route.
-      // { id: 'planning', label: t('nav.planning'), icon: 'calendar', href: routes.planning(scheme) },
+      // Due and overdue, then planning: the menu follows the work (see what is due, plan it, check who is free).
       { id: 'due', label: t('nav.due'), icon: 'calendar', href: routes.due(scheme), badge: overdue || '', counts: `${S.units.toLowerCase()} overdue`, tone: 'bad' },
+      { id: 'new', label: t('nav.plan', { item: lang === 'de' ? audit : audit.toLowerCase() }), icon: 'plus', href: routes.newAudit(scheme) },
+      { id: 'planning', label: t('nav.planning'), icon: 'users', href: routes.planning(scheme) },
       // Reports before findings, so the menu follows the work: the report is written, then its findings are followed up.
       { id: 'reports', label: t('nav.reports'), icon: 'file', href: routes.reports(scheme) },
       { id: 'findings', label: t('nav.findings'), icon: 'alert', href: routes.findings(scheme), badge: findings, counts: 'open findings', tone: 'bad', ico: 'warn' },

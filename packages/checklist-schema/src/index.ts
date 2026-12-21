@@ -164,6 +164,8 @@ export interface Audit {
   date: string;
   /** Where it takes place, stored as "Port, CC" (country code), or as typed. */
   place?: string | null;
+  /** Others who also attend and may open and fill it, such as a second auditor on an office audit. */
+  team?: string[];
   status: AuditStatus;
   answers: Record<string, Answer>;
   engines: Engine[];

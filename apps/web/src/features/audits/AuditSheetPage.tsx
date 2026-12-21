@@ -9,7 +9,7 @@ import { useWorkspace } from '@/lib/platform';
 import { approveAudit, returnAudit, saveAnswer, loadFindings, saveEngines, setFinding, startAudit, submitAudit, outbox, setSimulatedOffline, type ApiAudit } from '@/lib/api-data';
 import { fmtDate, NEGATIVE, statusHelp, statusLabel, statusTone } from '@/lib/format';
 import { routes } from '@/lib/routes';
-import { can, canFill, seesAudit } from '@/lib/access';
+import { attends, can, canFill, seesAudit } from '@/lib/access';
 import { FindingNotes } from '@/features/findings/FindingNotes';
 import { TravelCosts } from './TravelCosts';
 import { atName, personFor, typeName, type Part } from '@/lib/schemes';
@@ -19,6 +19,8 @@ import { Interviewees } from './Interviewees';
 import { ElementHead } from './ElementHead';
 import { PartCards, PartNav, type NavPart, type PartCard, type SectionItem } from './SheetParts';
 import { RescheduleDialog } from './RescheduleDialog';
+import { useOps } from '@/lib/ops-store';
+import { availabilityOn } from '@/lib/availability';
 import { EngineTable } from './EngineTable';
 import { usePrintJob } from './ChecklistPrint';
 import { ScorePanel, ScoringHelp } from './ScorePanel';
@@ -44,7 +46,8 @@ export function AuditSheetPage({ scheme }: { scheme: SchemeKey }) {
 }
 
 function AuditSheet({ scheme }: { scheme: SchemeKey }) {
-  const { S, sd, ix, user, update, toast, remote } = useWorkspace(scheme);
+  const { S, sd, ix, user, update, toast, remote, auditors } = useWorkspace(scheme);
+  const { ops } = useOps();
   const params = useSearchParams();
   const auditId = params.get('id') ?? '';
   const audit = sd.audits.find((a) => a.id === auditId);
@@ -427,7 +430,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
             <div className="sheet-id">
               <h1>{vessel.name} · {atName(S, audit.auditType)} <span className="mono small muted">{audit.ref}</span></h1>
               <div className="audit-meta small" title={cl ? `Checklist ${cl.name} v${cl.version}, fixed for this ${S.audit.toLowerCase()}` : undefined}>
-                <span>{typeName(S, vessel.type)}</span><span>{vessel.company}</span><span>{who} <b>{audit.person}</b></span><span>{fmtDate(audit.date)}</span>
+                <span>{typeName(S, vessel.type)}</span><span>{vessel.company}</span><span>{who} <b>{audit.person}</b>{audit.team?.length ? <> with <b>{audit.team.join(', ')}</b></> : null}</span><span>{fmtDate(audit.date)}</span>
                 {audit.status !== 'In progress' ? <span className="meta-state" title={statusHelp(audit.status)}><span className={`tone-dot ${statusTone(audit.status)}`} aria-hidden="true" />{statusLabel(audit.status)}</span> : null}
                 {filler ? <span role="status" className={online ? '' : 'bad'}>{online ? `Saved${savedAt ? ` ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}` : t('sheet.offlineQueued', { n: queue })}</span> : null}
               </div>
@@ -457,7 +460,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
               <button className="btn" onClick={() => printSheet(true)} title="A blank copy of this checklist to fill in by hand">{blankIcon}Print a blank copy</button>
               <AdminActions row>
                 <Link className="btn" href={routes.brief(scheme, audit.id)}>{briefName(S, audit)}</Link>
-                {remote && can(user, 'audits.plan') && (audit.status === 'Planned' || audit.status === 'In progress') ? <button className="btn" onClick={() => setMoving(true)}>Change date or place</button> : null}
+                {can(user, 'audits.plan') && (can(user, 'audits.viewAll') || attends(audit, user.name)) && (audit.status === 'Planned' || audit.status === 'In progress') ? <button className="btn" onClick={() => setMoving(true)}>Change date or place</button> : null}
                 {can(user, 'reports.write') || can(user, 'audits.plan') ? <Link className="btn" href={routes.reports(scheme)}>All reports</Link> : null}
               </AdminActions>
             </div>
@@ -604,7 +607,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
         </div>
       )}
       {/* Travel costs: the surveyor or inspector enters them; Finance and the certification team see them on the invoice. */}
-      {filler || can(user, 'invoices.manage') || can(user, 'invoices.view') ? <TravelCosts auditId={audit.id} by={user.name} editable={audit.person === user.name || can(user, 'invoices.manage')} /> : null}
+      {filler || can(user, 'invoices.manage') || can(user, 'invoices.view') ? <TravelCosts auditId={audit.id} by={user.name} editable={attends(audit, user.name) || can(user, 'invoices.manage')} /> : null}
       {/* Role preview only: the drawn phone and a simulated lost connection, for demonstrations. Live, the sheet itself works on a phone and notices a lost connection. */}
       {!remote ? (
         <div className="preview-tools small">
@@ -624,7 +627,8 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
       ) : null}
       {returning ? <ReturnDialog person={audit.person} who={who} audit={S.audit.toLowerCase()} onClose={() => setReturning(false)} onReturn={returnToAuditor} /> : null}
       {moving ? (
-        <RescheduleDialog S={S} audit={audit as ApiAudit} onClose={() => setMoving(false)}
+        <RescheduleDialog S={S} audit={audit as ApiAudit} onClose={() => setMoving(false)} remote={remote}
+          people={can(user, 'audits.viewAll') ? (d) => availabilityOn(S, { ...sd, audits: sd.audits.filter((x) => x.id !== audit.id) }, d, ops.leave).map((p) => ({ ...p, userId: auditors.find((a) => a.name === p.name)?.userId })) : undefined}
           onSaved={(res) => { replace(res); setMoving(false); toast(`${audit.ref} moved to ${fmtDate(res.date)}.`); }} />
       ) : null}
     </>

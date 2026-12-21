@@ -1,7 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { COUNTRIES, PORTS } from '@/lib/ports';
+import { countriesWith, portsWith } from '@/lib/ports';
+import { useOps } from '@/lib/ops-store';
+import { usePlatform } from '@/lib/platform';
+import { can } from '@/lib/access';
 
 export interface PlaceValue { port: string; cc: string }
 
@@ -14,12 +17,29 @@ const OTHER = '__other';
  */
 export function PlaceField({ id, value, onChange, hint, cells }: { id: string; value: PlaceValue; onChange: (v: PlaceValue) => void; hint?: string; cells?: boolean }) {
   const cc = value.cc.trim().toUpperCase();
+  const { ops, save } = useOps();
+  const { user } = usePlatform();
+  /* An administrator can add a typed port or country to the list, so it is offered next time. */
+  const admin = can(user, 'checklists.manage');
+  const PORTS = useMemo(() => portsWith(ops.places), [ops.places]);
+  const COUNTRIES = useMemo(() => countriesWith(ops.places), [ops.places]);
   const countries = useMemo(
-    () => [...new Set(PORTS.map((p) => p.cc))].map((c) => ({ cc: c, name: COUNTRIES[c] ?? c })).sort((a, b) => a.name.localeCompare(b.name)),
-    [],
+    () => [...new Set([...PORTS.map((p) => p.cc), ...Object.keys(ops.places?.countries ?? {})])].map((c) => ({ cc: c, name: COUNTRIES[c] ?? c })).sort((a, b) => a.name.localeCompare(b.name)),
+    [PORTS, COUNTRIES, ops.places],
   );
   const listedCountry = countries.some((c) => c.cc === cc);
-  const ports = useMemo(() => PORTS.filter((p) => p.cc === cc).sort((a, b) => a.name.localeCompare(b.name)), [cc]);
+  const ports = useMemo(() => PORTS.filter((p) => p.cc === cc).sort((a, b) => a.name.localeCompare(b.name)), [cc, PORTS]);
+  const [countryName, setCountryName] = useState('');
+  const addToList = () => {
+    const port = value.port.trim();
+    if (!/^[A-Z]{2}$/.test(cc) || !port) return;
+    save((o) => ({ ...o, places: {
+      ports: [...(o.places?.ports ?? []), { name: port, cc }],
+      countries: { ...(o.places?.countries ?? {}), ...(!COUNTRIES[cc] || countryName.trim() ? { [cc]: countryName.trim() || cc } : {}) },
+    } }));
+    setCountryManual(false);
+    setPortManual(false);
+  };
   const listedPort = ports.some((p) => p.name === value.port);
   const [countryManual, setCountryManual] = useState(!!cc && !listedCountry);
   const [portManual, setPortManual] = useState(!!value.port && !listedPort);
@@ -80,6 +100,12 @@ export function PlaceField({ id, value, onChange, hint, cells }: { id: string; v
           placeholder="Port, berth or office" style={countryManual ? undefined : { marginTop: 8 }} autoFocus={portManual && !countryManual}
           onChange={(e) => onChange({ ...value, port: e.target.value })}
         />
+      ) : null}
+      {typedPort && admin && value.port.trim() && /^[A-Z]{2}$/.test(cc) && !ports.some((p) => p.name.toLowerCase() === value.port.trim().toLowerCase()) ? (
+        <span style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {!COUNTRIES[cc] ? <input className="input" id={`${id}-cname`} aria-label="Country name" placeholder="Country name" value={countryName} onChange={(e) => setCountryName(e.target.value)} style={{ maxWidth: 200 }} /> : null}
+          <button type="button" className="btn sm" onClick={addToList}>Add {value.port.trim()} to the list</button>
+        </span>
       ) : null}
       {hint ? <span className="hint">{hint}</span> : null}
     </div>

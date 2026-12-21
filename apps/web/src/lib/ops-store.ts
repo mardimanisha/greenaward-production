@@ -105,6 +105,10 @@ export interface OpsState {
   creditNotes: CreditNote[];
   travelCosts: Record<string, TravelCost>;
   tariffRules: Partial<Record<SchemeKey, TariffRule[]>>;
+  /** Ports and countries an administrator added to the lists offered when planning. */
+  places: { ports: { name: string; cc: string }[]; countries: Record<string, string> };
+  /** Signed in: who else attends, per audit id, until the API stores it. */
+  auditPlan: Record<string, { team?: string[] }>;
   /** Certificate id → extra events added in the console. */
   certEvents: Record<string, { date: string; kind: 'Extension' | 'Date change' | 'Revoked' | 'Issued' | 'Level change'; note: string;
     /** Level change: the new level and Platinum labels. */
@@ -115,7 +119,7 @@ export interface OpsState {
   extensionBilling: Record<string, { status: 'Invoiced' | 'No charge'; on: string; note?: string; net?: number; invoice?: string }>;
 }
 
-const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {}, platinum: {}, ghg: {}, ghgFollow: {}, findingNotes: {}, incentiveProviders: [], shipBilling: {}, invoiceExtras: {}, creditNotes: [], travelCosts: {}, tariffRules: {} };
+const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {}, platinum: {}, ghg: {}, ghgFollow: {}, findingNotes: {}, incentiveProviders: [], shipBilling: {}, invoiceExtras: {}, creditNotes: [], travelCosts: {}, tariffRules: {}, places: { ports: [], countries: {} }, auditPlan: {} };
 const KEY = 'gaf-ops-v1';
 const CHANGED = 'gaf-ops-changed';
 

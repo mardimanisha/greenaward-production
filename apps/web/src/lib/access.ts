@@ -13,11 +13,13 @@ interface Who { name: string; perms: Permission[] }
 export const can = (u: Who, p: Permission) => u.perms.includes(p);
 
 /** Audits a person can open: all of them, or only the ones assigned to them. */
-export const seesAudit = (u: Who, a: Audit) => can(u, 'audits.viewAll') || (can(u, 'audits.fillOwn') && a.person === u.name);
+/** Whether this person goes on the audit: the one it is assigned to, or someone added to attend with them. */
+export const attends = (a: Pick<Audit, 'person' | 'team'>, name: string) => a.person === name || !!a.team?.includes(name);
+export const seesAudit = (u: Who, a: Audit) => can(u, 'audits.viewAll') || (can(u, 'audits.fillOwn') && attends(a, u.name));
 export const visibleAudits = <T extends Audit>(u: Who, audits: T[]) => audits.filter((a) => seesAudit(u, a));
 
 /** Whether a person may change answers on this audit. */
-export const canFill = (u: Who, a: Audit) => can(u, 'audits.fillAny') || (can(u, 'audits.fillOwn') && a.person === u.name);
+export const canFill = (u: Who, a: Audit) => can(u, 'audits.fillAny') || (can(u, 'audits.fillOwn') && attends(a, u.name));
 
 const PAGE_RULES: Record<PageId, (u: Who) => boolean> = {
   dashboard: () => true,
@@ -33,8 +35,7 @@ const PAGE_RULES: Record<PageId, (u: Who) => boolean> = {
   checklists: (u) => can(u, 'checklists.manage'),
   matrix: (u) => can(u, 'checklists.manage'),
   users: (u) => can(u, 'users.manage'),
-  /* Planning is hidden for now: nothing links to it. Restore: (u) => can(u, 'audits.plan') || can(u, 'planning.own') */
-  planning: () => false,
+  planning: (u) => can(u, 'audits.plan') || can(u, 'planning.own'),
   /** Ships due for a survey or inspection: surveyors and inspectors as well as the certification team. */
   due: (u) => can(u, 'audits.plan') || can(u, 'planning.own'),
   reports: (u) => can(u, 'reports.write') || can(u, 'audits.review') || can(u, 'audits.plan'),

@@ -23,7 +23,7 @@ export const NL: Record<UiKey, string> = {
   'nav.dashboard': 'Dashboard',
   'nav.my': 'Mijn {items}',
   'nav.plan': '{item} plannen',
-  'nav.planning': 'Planning',
+  'nav.planning': 'Planningsoverzicht',
   'nav.incentives': 'Incentivegevers',
   'nav.due': 'Vervallend en achterstallig',
   'nav.sync': 'Synchronisatie veldapp',

@@ -56,8 +56,16 @@ export function parsePlace(place: string | null | undefined): { port: string; cc
   return m ? { port: m[1].trim(), cc: m[2].toUpperCase() } : { port: s, cc: '' };
 }
 
+/** Ports and countries an administrator added on top of the lists above. */
+export interface ExtraPlaces { ports: Port[]; countries: Record<string, string> }
+
+/** The ports offered: the list above plus the ones an administrator added. */
+export const portsWith = (extra?: ExtraPlaces) => [...PORTS, ...(extra?.ports ?? []).filter((p) => !PORTS.some((x) => x.cc === p.cc && x.name.toLowerCase() === p.name.toLowerCase()))];
+/** Country names by code: the list above plus the ones an administrator added. */
+export const countriesWith = (extra?: ExtraPlaces): Record<string, string> => ({ ...COUNTRIES, ...(extra?.countries ?? {}) });
+
 /** The listed port with this name (case ignored), if there is one. */
-export const findPort = (name: string) => {
+export const findPort = (name: string, extra?: ExtraPlaces) => {
   const n = name.trim().toLowerCase();
-  return n ? PORTS.find((p) => p.name.toLowerCase() === n) : undefined;
+  return n ? portsWith(extra).find((p) => p.name.toLowerCase() === n) : undefined;
 };

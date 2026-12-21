@@ -167,3 +167,19 @@
   .sc-wd{display:inline}
   .sc-v{font-size:14px;padding:8px 10px}
 }
+
+/* Survey window bar (due and overdue, plan audit) */
+.sw{display:grid;gap:3px;min-width:170px}
+.sw-bar{position:relative;height:8px;border-radius:4px;background:var(--line)}
+.sw-win{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--good,#2e7d32);opacity:.55}
+.sw-win.warn{background:var(--warn)}.sw-win.bad{background:var(--bad)}.sw-win.neutral{background:var(--brand)}
+.sw-due{position:absolute;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:var(--ink,#222)}
+.sw-now{position:absolute;top:-4px;width:10px;height:16px;margin-left:-5px;border-radius:3px;border:2px solid var(--surface,#fff);background:var(--brand);box-shadow:0 0 0 1px var(--brand)}
+.sw-now.closed{background:var(--bad);box-shadow:0 0 0 1px var(--bad)}
+.sw-label.good{color:var(--good,#2e7d32)}.sw-label.warn{color:var(--warn)}.sw-label.bad{color:var(--bad)}
+/* Shared calendar: the year at a glance */
+.sc-year{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:14px 16px}
+.sc-month{display:grid;gap:4px;text-align:left;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+.sc-month:hover,.sc-month:focus-visible{border-color:var(--brand)}
+.sc-month.now{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-tint)}
+.sc-month b{font-size:1.4em}

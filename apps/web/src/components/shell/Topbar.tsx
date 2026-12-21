@@ -13,7 +13,7 @@ import { useOps } from '@/lib/ops-store';
 import { routes } from '@/lib/routes';
 import { useLocalRegister } from '@/lib/register-local';
 import { companyState, isActive } from '@/lib/api-data';
-import { can, seesAudit, visibleAudits } from '@/lib/access';
+import { attends, can, seesAudit, visibleAudits } from '@/lib/access';
 import { atName, typeName } from '@/lib/schemes';
 import { useTheme, type ThemeChoice } from '@/lib/theme';
 import { LANGS } from '@gaf/translations';
@@ -83,7 +83,7 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
     ...(unsent ? [{ k: 'iunsent', t: `${unsent} raised invoice${unsent > 1 ? 's' : ''} not sent to the client`, m: 'Open the invoice and send it', to: routes.invoices(scheme, 'Raised') }] : []),
     ...(fresh && can(user, 'applications.decide') ? [{ k: 'p', t: `${fresh} new application${fresh > 1 ? 's' : ''}`, m: 'Waiting for review', to: routes.applications(scheme) }] : []),
     ...fees.map((i) => ({ k: i.id, t: `Application fee invoice: ${S.vessels.find((v) => v.id === i.vesselId)?.name ?? i.company}`, m: `${money(i.net + i.vat)} · ready to export to finance`, to: routes.invoices(scheme, 'Raised') })),
-    ...(can(user, 'audits.fillOwn') && !can(user, 'audits.viewAll') ? sd.audits.filter((a) => a.person === user.name && (a.status === 'Planned' || a.status === 'In progress')).map((a) => {
+    ...(can(user, 'audits.fillOwn') && !can(user, 'audits.viewAll') ? sd.audits.filter((a) => attends(a, user.name) && (a.status === 'Planned' || a.status === 'In progress')).map((a) => {
       const v = S.vessels.find((x) => x.id === a.vesselId)!;
       return { k: `m${a.id}`, t: `${v.name}: assigned to you`, m: `${a.ref} · ${a.status}`, to: routes.auditSheet(scheme, a.id) };
     }) : []),

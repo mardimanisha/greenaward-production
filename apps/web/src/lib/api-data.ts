@@ -224,6 +224,8 @@ export interface CalendarVisit {
   id: string; kind: 'audit' | 'ship-waste'; ref: string | null; vessel: string; vesselRef: string;
   /** Null for a ship waste verification. */
   auditType: string | null; person: string; date: string; days: number; place: string | null; status: string;
+  /** Others who also attend (kept in the console until the API returns them). */
+  team?: string[];
 }
 export const loadCalendar = (scheme: SchemeKey, from: string, to: string) => api<CalendarVisit[]>(`/${scheme}/calendar?from=${from}&to=${to}`);
 

@@ -82,7 +82,7 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
                   <td><div style={{ fontWeight: 600 }}>{v.name}</div><div className="small muted">{typeName(S, v.type)}</div></td>
                   <td>{atName(S, a.auditType)}</td>
                   <td className="small">{cl?.name ?? '–'} <span className="mono muted">{cl ? `v${cl.version}` : ''}</span></td>
-                  <td>{a.person}</td>
+                  <td>{a.person}{a.team?.length ? <div className="small muted">with {a.team.join(', ')}</div> : null}</td>
                   <td className="num">{fmtDate(a.date)}</td>
                   <td className="num small">{certOf.get(a.vesselId) ? fmtDate(certOf.get(a.vesselId)!.issued) : <span className="muted">–</span>}</td>
                   <td style={{ minWidth: 110 }}><div className="bar"><i style={{ width: `${r.total ? (r.answered / r.total) * 100 : 0}%` }} /></div><div className="small muted num">{r.answered}/{r.total}</div></td>

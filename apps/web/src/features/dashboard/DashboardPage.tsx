@@ -9,7 +9,7 @@ import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
 import { PeekContext } from '@/components/shell/peek';
 import { BarChart, Kpi, Spark } from '@/components/charts';
-import { can, canOpen, seesAudit, visibleAudits } from '@/lib/access';
+import { attends, can, canOpen, seesAudit, visibleAudits } from '@/lib/access';
 import { isActive } from '@/lib/api-data';
 import { useWorkspace } from '@/lib/platform';
 import { allFindings, countGaps } from '@/lib/findings';
@@ -96,10 +96,10 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   const co2 = useMemo(() => co2Registrations(S, sd), [S, sd]);
   const amend = amendments(S, TODAY.slice(0, 7), ops);
   /* Documents still to prepare for the audits assigned to me (agenda, note, report). */
-  const docsTodo = sd.audits.filter((a) => a.person === user.name).flatMap((a) => DOC_KINDS.filter((k) => k !== 'letter' && docReady(a, k).ok && !stateOf(a)[DOC_STATE_KEY[k]]).map((k) => ({ a, k })));
+  const docsTodo = sd.audits.filter((a) => attends(a, user.name)).flatMap((a) => DOC_KINDS.filter((k) => k !== 'letter' && docReady(a, k).ok && !stateOf(a)[DOC_STATE_KEY[k]]).map((k) => ({ a, k })));
 
   const audits = visibleAudits(user, sd.audits);
-  const mine = sd.audits.filter((a) => a.person === user.name);
+  const mine = sd.audits.filter((a) => attends(a, user.name));
   const isOpenAudit = (s: string) => s === 'Planned' || s === 'In progress';
   const open = audits.filter((a) => isOpenAudit(a.status));
   const myOpen = mine.filter((a) => isOpenAudit(a.status)).sort((a, b) => a.date.localeCompare(b.date));
@@ -121,7 +121,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   });
   const results = scored.filter((x) => x.r && (x.a.status === 'Approved' || (p.all && x.a.status === 'Submitted')));
   const progress = scored.filter((x) => x.r && x.a.status === 'In progress');
-  const myProgress = scored.filter((x) => x.a.person === user.name && x.r && x.a.status !== 'Approved');
+  const myProgress = scored.filter((x) => attends(x.a, user.name) && x.r && x.a.status !== 'Approved');
   /* Anyone who fills audits (also a manager who surveys) sees the ones assigned to them. */
   const showMine = can(user, 'audits.fillOwn') && (p.own || myProgress.length > 0);
 

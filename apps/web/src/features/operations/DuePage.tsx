@@ -15,6 +15,7 @@ import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { downloadCsv } from '@/lib/vessel-report';
 import { briefName } from './reportKinds';
+import { SurveyWindow, positionUrl, windowOf } from '@/components/SurveyWindow';
 
 /**
  * Due and overdue: every ship that is due for a survey (inland: an inspection), on its own page so surveyors and the
@@ -45,8 +46,8 @@ export function DuePage({ scheme }: { scheme: SchemeKey }) {
   const units = S.units.toLowerCase();
 
   const exportCsv = () => downloadCsv(`gaf-${scheme}-due-${TODAY}.csv`, [
-    [S.unit, S.idLabel, 'Company', 'Port', 'Survey type', 'Code', 'Due', 'Window from', 'Window to', 'Certificate issued', 'Status', 'Planned on', S.person],
-    ...shown.map((r) => [r.vessel.name, r.vessel.ref, r.vessel.company, r.port, r.kind, r.code, r.due, r.windowFrom, r.windowTo, r.last ?? '', dueState(r), r.planned?.date ?? '', r.planned?.person ?? '']),
+    [S.unit, S.idLabel, 'Company', 'Port', 'Survey type', 'Code', 'Due', 'Window from', 'Window to', 'Window', 'Certificate issued', 'Status', 'Planned on', S.person],
+    ...shown.map((r) => [r.vessel.name, r.vessel.ref, r.vessel.company, r.port, r.kind, r.code, r.due, r.windowFrom, r.windowTo, windowOf(r.windowFrom, r.windowTo, r.planned?.date ?? TODAY, !!r.planned).label, r.last ?? '', dueState(r), r.planned?.date ?? '', r.planned?.person ?? '']),
   ]);
 
   return (
@@ -81,18 +82,21 @@ export function DuePage({ scheme }: { scheme: SchemeKey }) {
         {filtered ? <button className="btn sm ghost" onClick={() => { setF({ when: 'all', type: 'all', state: 'all' }); setQ(''); }}>Clear filters</button> : null}
       </div>
 
+      <p className="small muted" style={{ margin: '0 0 8px' }}>Window: {scheme === 'sea' ? 'annual and intermediate surveys from 3 months before to 3 months after the due date; initial and renewal surveys in the 3 months up to the due date' : 'the 3 months up to the due date'}. The coloured part is the window, the line is the due date and the marker is today (or the planned date).</p>
       <div className="tablewrap">
         <table>
-          <thead><tr><th>{S.unit}</th><th>Port</th><th>{scheme === 'sea' ? 'Survey' : 'Inspection'} type</th><th>Due</th><th>Certificate issued</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>{S.unit}</th><th>Port</th><th>{scheme === 'sea' ? 'Survey' : 'Inspection'} type</th><th>Due</th><th>{scheme === 'sea' ? 'Survey' : 'Inspection'} window</th><th>Certificate issued</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {shown.map((r) => {
               const st = dueState(r);
               return (
                 <tr key={r.vessel.id}>
-                  <td><div style={{ fontWeight: 600 }}>{r.vessel.name}</div><div className="small muted">{r.vessel.company}{r.vessel.ref ? ` · ${r.vessel.ref}` : ''}</div></td>
+                  <td><div style={{ fontWeight: 600 }}>{r.vessel.name}</div><div className="small muted">{r.vessel.company}{r.vessel.ref ? ` · ${r.vessel.ref}` : ''}</div>
+                    {r.vessel.ref ? <a className="small" href={positionUrl(r.vessel.ref, r.vessel.name)} target="_blank" rel="noopener noreferrer" title="Current position on a public AIS map (opens in a new tab)">Where is it now?</a> : null}</td>
                   <td className="small">{r.port}</td>
                   <td><span className="tag mono" title={r.kind}>{r.code}</span><div className="small muted">{r.kind}</div></td>
-                  <td className="num small nowrap">{fmtDate(r.due)} <span className="muted">({relDays(r.due)})</span><div className="small muted">window {fmtDate(r.windowFrom)} – {fmtDate(r.windowTo)}</div></td>
+                  <td className="num small nowrap">{fmtDate(r.due)} <span className="muted">({relDays(r.due)})</span></td>
+                  <td><SurveyWindow from={r.windowFrom} to={r.windowTo} due={r.due} on={r.planned?.date ?? TODAY} planned={!!r.planned} /></td>
                   <td className="small num nowrap">{r.last ? fmtDate(r.last) : '–'}</td>
                   <td>{r.planned
                     ? <span className="pill status good">Planned {fmtDate(r.planned.date)} · {r.planned.person}</span>
@@ -108,7 +112,7 @@ export function DuePage({ scheme }: { scheme: SchemeKey }) {
                 </tr>
               );
             })}
-            {!shown.length ? <tr><td colSpan={7} className="empty">{due.length ? 'Nothing matches these filters.' : `Nothing due in the next ${horizon > 200 ? '12' : 'six'} months.`}</td></tr> : null}
+            {!shown.length ? <tr><td colSpan={8} className="empty">{due.length ? 'Nothing matches these filters.' : `Nothing due in the next ${horizon > 200 ? '12' : 'six'} months.`}</td></tr> : null}
           </tbody>
         </table>
       </div>

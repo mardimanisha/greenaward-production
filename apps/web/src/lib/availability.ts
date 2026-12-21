@@ -29,7 +29,7 @@ export function availabilityOn(S: SchemeConfig, sd: SchemeData, date: string, ex
   return S.people.map((name) => {
     const leave = leaveOf(name, extra).find((l) => date >= l.from && date <= l.to);
     if (leave) return { name, available: false, reason: leave.reason };
-    const booked = sd.audits.find((a) => a.person === name && a.date === date && a.status !== 'Approved');
+    const booked = sd.audits.find((a) => (a.person === name || !!a.team?.includes(name)) && a.date === date && a.status !== 'Approved');
     if (booked) return { name, available: false, reason: `Booked on ${booked.ref}` };
     return { name, available: true };
   });
