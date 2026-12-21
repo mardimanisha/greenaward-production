@@ -10,6 +10,7 @@ import { approveAudit, returnAudit, saveAnswer, loadFindings, saveEngines, setFi
 import { fmtDate, NEGATIVE, statusHelp, statusLabel, statusTone } from '@/lib/format';
 import { routes } from '@/lib/routes';
 import { can, canFill, seesAudit } from '@/lib/access';
+import { FindingNotes } from '@/features/findings/FindingNotes';
 import { atName, personFor, typeName, type Part } from '@/lib/schemes';
 import { rolesOf } from '@/features/admin/bank';
 import { ItemCard } from './ItemCard';
@@ -113,10 +114,11 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   usePageTitle(audit ? `${audit.ref} ${S.vessels.find((v) => v.id === audit.vesselId)?.name ?? ''}`.trim() : S.audit);
   const focusId = focus?.q ? `q-${focus.q}` : focus?.el ? `el-${focus.el}` : null;
   const toFocus = () => { if (focusId) document.getElementById(focusId)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
-  /* Scroll to the highlighted requirement once it has rendered. It stays in its place: the checklist order never changes. */
+  /* Scroll to the highlighted requirement once it has rendered. It stays in its place: the checklist order never changes.
+   * A finding opened from the Findings page lands on its details form first; "Go to it" then moves to the requirement. */
   useEffect(() => {
     if (!focusId) return;
-    const t = window.setTimeout(() => document.getElementById(focusId)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80);
+    const t = window.setTimeout(() => (document.getElementById('finding-notes') ?? document.getElementById(focusId))?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80);
     return () => window.clearTimeout(t);
   }, [focusId, mode]);
 
@@ -513,6 +515,10 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
               <button className="btn sm ghost" onClick={() => setFocus(null)}>Clear</button>
             </span>
           </div>
+        ) : null}
+        {/* Notes on the finding, filled before it is accepted (only when there is a finding here). */}
+        {focus && ((focusQuestion && focusAnswer?.finding) || focusElement) ? (
+          <FindingNotes key={`${audit.id}|${focus.q ?? focus.el}`} auditId={audit.id} q={focus.q} el={focus.el} by={user.name} editable={filler || can(user, 'audits.review')} />
         ) : null}
         {attention ? (
           <div className="status-banner brand" role="status">

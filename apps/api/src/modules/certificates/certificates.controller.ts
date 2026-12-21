@@ -30,8 +30,8 @@ export class CertificatesController {
   @Post(':scheme/certificates') @RequirePermission('certificates.issue')
   issue(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey, @Body() dto: IssueCertificateDto) { return this.certs.issue(a, scheme, dto); }
 
-  /** Inland: another level or Platinum label, which makes a new version. Seagoing: the GHG label. */
-  @Post('certificates/:id/labels') @RequirePermission('certificates.issue')
+  /** Inland: another level or Platinum label, which makes a new version. Seagoing: the GHG label (also Research, with certificates.ghg). */
+  @Post('certificates/:id/labels') @RequirePermission('certificates.issue', 'certificates.ghg')
   labels(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LabelsDto) { return this.certs.labels(a, id, dto); }
 
   /** A later expiry date: a new version, and Finance is told so it can be invoiced. */

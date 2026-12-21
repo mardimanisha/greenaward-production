@@ -13,6 +13,15 @@ export interface Leave { id: string; person: string; from: string; to: string; r
 export interface Proposal { id: string; vesselId: string; date: string; by: string; note?: string; planned?: boolean }
 /** Dates each document was done: agenda sent, survey note handed over, report sent to client, letter sent. */
 export interface ReportState { agenda?: string; note?: string; report?: string; letter?: string; notes?: string }
+export const GHG_STEPS = ['To assess', 'Eligible, in progress', 'Label given', 'Not eligible'] as const;
+export type GhgStep = (typeof GHG_STEPS)[number];
+export interface GhgFollow { step: GhgStep; note?: string; on: string; by: string }
+export interface FindingNote {
+  observation?: string; evidence?: string; rootCause?: string; action?: string; deadline?: string; comment?: string;
+  /** When and by whom the finding was accepted with these notes. */
+  acceptedOn?: string; acceptedBy?: string;
+  updatedOn?: string; updatedBy?: string;
+}
 export type InvoiceStatus = 'To raise' | 'Raised' | 'Exported to finance' | 'Paid';
 
 export interface OpsState {
@@ -38,6 +47,10 @@ export interface OpsState {
   platinum: Record<string, PlatinumLabel[]>;
   /** Seagoing: certificate id → its GHG label, empty for none. */
   ghg: Record<string, string>;
+  /** Seagoing: certificate id → the GHG label follow-up after certification (Research). */
+  ghgFollow: Record<string, GhgFollow>;
+  /** Finding key (audit id | question or element) → the surveyor's notes on the finding, as in the findings database. */
+  findingNotes: Record<string, FindingNote>;
   /** Certificate id → extra events added in the console. */
   certEvents: Record<string, { date: string; kind: 'Extension' | 'Date change' | 'Revoked' | 'Issued' | 'Level change'; note: string;
     /** Level change: the new level and Platinum labels. */
@@ -48,7 +61,7 @@ export interface OpsState {
   extensionBilling: Record<string, { status: 'Invoiced' | 'No charge'; on: string; note?: string; net?: number; invoice?: string }>;
 }
 
-const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {}, platinum: {}, ghg: {} };
+const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {}, platinum: {}, ghg: {}, ghgFollow: {}, findingNotes: {} };
 const KEY = 'gaf-ops-v1';
 const CHANGED = 'gaf-ops-changed';
 

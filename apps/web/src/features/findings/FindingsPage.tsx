@@ -11,6 +11,8 @@ import { fmtDate } from '@/lib/format';
 import { routes } from '@/lib/routes';
 import { can, seesAudit } from '@/lib/access';
 import { closeFinding, loadFindings } from '@/lib/api-data';
+import { useOps } from '@/lib/ops-store';
+import { notesOf } from './FindingNotes';
 
 const ORDER: Record<Severity, number> = { Critical: 0, Major: 1, Minor: 2, Observation: 3, ImprovementNote: 4 };
 const TONE: Record<Severity, string> = { Critical: 'bad', Major: 'bad', Minor: 'warn', Observation: 'neutral', ImprovementNote: 'brand' };
@@ -18,6 +20,7 @@ const TONE: Record<Severity, string> = { Critical: 'bad', Major: 'bad', Minor: '
 export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, ix, user, update, toast, remote } = useWorkspace(scheme);
   const router = useRouter();
+  const { ops } = useOps();
   const [sev, setSev] = useState<'all' | Severity>('all');
   const [state, setState] = useState<'open' | 'all'>('open');
   const [shipId, setShipId] = useState('');
@@ -34,7 +37,7 @@ export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
   const shown = rows
     .filter((r) => (sev === 'all' || r.severity === sev) && (state === 'all' || r.stored?.status !== 'Closed')
       && (!shipId || r.vessel.id === shipId) && (!auditId || r.audit.id === auditId)
-      && (!needle || [r.title, r.code, r.vessel.name, r.audit.ref, severityLabel(r.severity), r.kind, r.stored?.response, r.stored?.closedNote].filter(Boolean).join(' ').toLowerCase().includes(needle)))
+      && (!needle || [r.title, r.code, r.vessel.name, r.audit.ref, severityLabel(r.severity), r.kind, r.stored?.response, r.stored?.closedNote, notesOf(ops, r.audit.id, r.qid, r.qid ? null : r.elKey)?.observation, notesOf(ops, r.audit.id, r.qid, r.qid ? null : r.elKey)?.comment].filter(Boolean).join(' ').toLowerCase().includes(needle)))
     .sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
   const filtered = !!(shipId || auditId || needle || sev !== 'all');
   const clear = () => { setShipId(''); setAuditId(''); setQ(''); setSev('all'); };
@@ -95,6 +98,18 @@ export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
                 onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) router.push(routes.auditSheet(scheme, r.audit.id, { q: r.qid, el: r.elKey })); }}>
                 <td style={{ minWidth: 280 }}>
                   <div>{r.title}</div><div className="small muted mono">{r.code}</div>
+                  {(() => {
+                    const n = notesOf(ops, r.audit.id, r.qid, r.qid ? null : r.elKey);
+                    if (!n) return <div className="small muted" style={{ marginTop: 4 }}>No surveyor notes yet. Open it to add them.</div>;
+                    return (
+                      <div className="small" style={{ marginTop: 6 }}>
+                        {n.acceptedOn ? <span className="pill status good">Accepted {fmtDate(n.acceptedOn)} · {n.acceptedBy}</span> : <span className="pill status warn">Notes saved, not accepted</span>}
+                        {n.observation ? <div><b>Found:</b> {n.observation}</div> : null}
+                        {n.action ? <div><b>Corrective action:</b> {n.action}{n.deadline ? ` (by ${fmtDate(n.deadline)})` : ''}</div> : null}
+                        {n.comment ? <div className="muted"><b>Surveyor:</b> {n.comment}</div> : null}
+                      </div>
+                    );
+                  })()}
                   {r.stored?.response ? <div className="small" style={{ marginTop: 6 }}><b>Client response{r.stored.respondedAt ? ` · ${fmtDate(r.stored.respondedAt.slice(0, 10))}` : ''}:</b> {r.stored.response}</div> : null}
                   {r.stored?.status === 'Closed' && r.stored.closedNote ? <div className="small muted" style={{ marginTop: 4 }}><b>Closed{r.stored.closedAt ? ` · ${fmtDate(r.stored.closedAt.slice(0, 10))}` : ''}:</b> {r.stored.closedNote}</div> : null}
                   {closing === r.stored?.id ? (

@@ -21,6 +21,7 @@ import { amendments, certificates, certStatus, co2Registrations, dueList, invoic
 import { DUE_STATES, DUE_TONE, DUE_TYPES, DUE_WHEN, dueState, filterDue, horizonFor, type DueState, type DueWhen } from '@/lib/due';
 import { useAuditDocuments } from '@/lib/audit-documents';
 import { useOps } from '@/lib/ops-store';
+import { ghgStepOf } from '@/features/operations/GhgFollowUp';
 import { DOC_KINDS, DOC_STATE_KEY, docName, docReady } from '@/features/operations/reportKinds';
 
 const MONTHS = ['Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
@@ -131,6 +132,11 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
     kpis.push(<Kpi key="due" {...kpiLink('audits', routes.audits(scheme))} label="Due in the next 14 days" icon="clock" tone={dueSoon.length ? 'warn' : ''} value={dueSoon.length} />);
     if (p.write) kpis.push(<Kpi key="docs" {...kpiLink('reports', routes.reports(scheme))} label="Documents to prepare" icon="file" tone={docsTodo.length ? 'warn' : ''} value={docsTodo.length} of="agendas, notes, reports" />);
     kpis.push(<Kpi key="sub" {...kpiLink('audits', routes.audits(scheme))} label="Submitted for review" icon="clock" value={mine.filter((a) => a.status === 'Submitted').length} />);
+  }
+  /* Research follows up the GHG label of every certified Seagoing ship (Certificates › GHG labels). */
+  if (scheme === 'sea' && can(user, 'certificates.ghg') && !p.plan) {
+    const toFollow = certs.filter((c) => c.kind === 'Ship' && !c.revoked && ['To assess', 'Eligible, in progress'].includes(ghgStepOf(c, ops))).length;
+    kpis.push(<Kpi key="ghg" {...kpiLink('certificates', `${routes.certificates(scheme)}?tab=ghg`)} label="GHG labels to follow up" icon="leaf" tone={toFollow ? 'warn' : ''} value={toFollow} of="certified ships" />);
   }
   if (p.apps) kpis.push(<Kpi key="apps" {...kpiLink('applications', routes.applications(scheme))} label="Open applications" icon="inbox" tone={waiting.length ? 'warn' : ''} value={waiting.length} />);
   if (p.review) kpis.push(<Kpi key="rev" {...kpiLink('audits', routes.audits(scheme))} label="Submitted for review" icon="clock" tone={review.length ? 'warn' : ''} value={review.length} />);

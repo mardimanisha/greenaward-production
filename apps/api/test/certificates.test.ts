@@ -9,6 +9,7 @@ const OFFICER = newUserId();
 const BUSINESS = newUserId();
 const INLAND_MANAGER = newUserId();
 const SURVEYOR = newUserId();
+const RESEARCH = newUserId();
 const MASTER = 'master@cert-one.example';
 
 describe('certificates', { timeout: 90_000 }, () => {
@@ -27,6 +28,7 @@ describe('certificates', { timeout: 90_000 }, () => {
     await a.addStaff({ userId: BUSINESS, name: 'Bo Vos', roles: ['business'], schemes: ['sea'] });
     await a.addStaff({ userId: INLAND_MANAGER, name: 'Femke de Graaf', roles: ['cert-manager'], schemes: ['inland'] });
     await a.addStaff({ userId: SURVEYOR, name: 'Rahul Menon', roles: ['surveyor'], schemes: ['sea'] });
+    await a.addStaff({ userId: RESEARCH, name: 'Iris de Wit', roles: ['research'], schemes: ['sea'] });
     const p = a.t.prisma;
     const type = await p.shipType.findFirstOrThrow({ where: { scheme: 'sea' } });
     const company = await p.company.create({ data: { scheme: 'sea', name: 'Cert Test Lines' } });
@@ -117,6 +119,10 @@ describe('certificates', { timeout: 90_000 }, () => {
     expect((await labels({ ghgLabel: 'A' })).status).toBe(400);
     expect((await labels({ level: 'Gold' })).status).toBe(400);
     expect((await labels({ ghgLabel: 'CO2 Level 1' }, BUSINESS)).status).toBe(403);
+    // Research follows the GHG label up after certification: it may change the label, nothing else.
+    expect((await labels({ ghgLabel: 'CO2 Level 1' }, RESEARCH)).body.ghgLabel).toBe('CO2 Level 1');
+    expect((await labels({ level: 'Gold' }, RESEARCH)).status).toBe(403);
+    expect((await http().post(`/v1/certificates/${certId}/review`).set('Authorization', await as(RESEARCH))).status).toBe(403);
   });
 
   it('keeps level and Platinum label apart for Inland; changing them makes a new version', async () => {

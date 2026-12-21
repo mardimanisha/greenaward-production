@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { can } from '@gaf/access';
 import { INLAND_LEVELS, levelText, PLATINUM_LABELS, type SchemeKey } from '@gaf/checklist-schema';
 import { AuditLogService } from '../../audit-log/audit-log.service';
 import type { Actor } from '../../auth/actor';
@@ -164,6 +165,8 @@ export class CertificatesService {
    * printed on the certificate, so changing them makes a new version that has to be reviewed and sent again. The GHG label is not.
    */
   labels(actor: Actor, id: string, dto: LabelsDto) {
+    // Research (certificates.ghg without certificates.issue) may only give or change the GHG label.
+    if (!can(actor, 'certificates.issue') && (dto.level !== undefined || dto.platinum !== undefined)) throw new ForbiddenException('Your role may only change the GHG label.');
     return this.change(actor, id, 'certificate.labels', (c) => {
       this.open(c);
       const inland = c.scheme === 'inland' && c.scope === 'ship', sea = c.scheme === 'sea' && c.scope === 'ship';

@@ -62,8 +62,9 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       // Planning is hidden for now; the page still exists at its route.
       // { id: 'planning', label: t('nav.planning'), icon: 'calendar', href: routes.planning(scheme) },
       { id: 'due', label: t('nav.due'), icon: 'calendar', href: routes.due(scheme), badge: overdue || '', counts: `${S.units.toLowerCase()} overdue`, tone: 'bad' },
-      { id: 'findings', label: t('nav.findings'), icon: 'alert', href: routes.findings(scheme), badge: findings, counts: 'open findings', tone: 'bad', ico: 'warn' },
+      // Reports before findings, so the menu follows the work: the report is written, then its findings are followed up.
       { id: 'reports', label: t('nav.reports'), icon: 'file', href: routes.reports(scheme) },
+      { id: 'findings', label: t('nav.findings'), icon: 'alert', href: routes.findings(scheme), badge: findings, counts: 'open findings', tone: 'bad', ico: 'warn' },
       { id: 'sync', label: t('nav.sync'), icon: 'cloud', href: routes.sync(scheme) },
     ] },
     // Invoices first: a certificate is sent only once its invoice is paid.
