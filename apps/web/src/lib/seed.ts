@@ -49,16 +49,16 @@ export function migrateSaved(data: PlatformData): PlatformData {
   const seaTypes = sea.auditTypes?.some((t) => t.id === 'annual')
     ? sea.auditTypes.flatMap((t) => (t.id === 'annual' ? SCHEMES_SEA_SPLIT() : [t]))
     : sea.auditTypes;
-  // Saved before the Ship Waste module applications were added: put the samples in.
-  const applications = sea.applications.some((a) => a.shipWaste) ? sea.applications : [...sea.applications, ...sampleApplications('sea').filter((a) => a.shipWaste)];
+  // Saved before some of the sample applications were added: put those in.
+  const withSamples = (saved: Application[], scheme: SchemeKey) => [...saved, ...sampleApplications(scheme).filter((s) => !saved.some((a) => a.id === s.id))];
   const inland = data.inland;
   const inlandTypes = inland.auditTypes && !inland.auditTypes.some((t) => t.id === 'interim')
     ? inland.auditTypes.flatMap((t) => (t.id === 'initial' ? [t, INTERIM()] : [t]))
     : inland.auditTypes;
   return {
-    sea: { ...sea, applications, assignments, auditTypes: seaTypes, audits: sea.audits.map((a) => (a.auditType === 'annual' ? { ...a, auditType: 'annual1' } : a)), checklists: sea.checklists.map((c) => ({ ...c, auditTypes: swap(c.auditTypes) })) },
+    sea: { ...sea, applications: withSamples(sea.applications, 'sea'), assignments, auditTypes: seaTypes, audits: sea.audits.map((a) => (a.auditType === 'annual' ? { ...a, auditType: 'annual1' } : a)), checklists: sea.checklists.map((c) => ({ ...c, auditTypes: swap(c.auditTypes) })) },
     inland: {
-      ...inland, auditTypes: inlandTypes,
+      ...inland, applications: withSamples(inland.applications, 'inland'), auditTypes: inlandTypes,
       checklists: inland.checklists.map((c) => (c.auditTypes.includes('initial') && !c.auditTypes.includes('interim') && c.id === 'CLI01' ? { ...c, auditTypes: ['initial', 'interim', ...c.auditTypes.filter((x) => x !== 'initial')] } : c)),
       assignments: Object.fromEntries(Object.entries(inland.assignments).flatMap(([k, v]) => (k.endsWith('|initial') && !(`${k.slice(0, -'initial'.length)}interim` in inland.assignments) ? [[k, v], [`${k.slice(0, -'initial'.length)}interim`, v]] : [[k, v]]))),
     },

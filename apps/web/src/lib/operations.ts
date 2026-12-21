@@ -3,6 +3,7 @@
  * Sample data shaped after Green Award's current files (certificate examples, "Ships due-overdue list",
  * "2024 Planning from surveyors", invoice templates, CO₂ calculation sheets) until the API provides them.
  */
+import { acceptedOn, sameShip } from './applications';
 import type { Audit, SchemeKey, Vessel } from '@gaf/checklist-schema';
 import { TODAY } from './format';
 import { isActive } from './api-data';
@@ -298,7 +299,7 @@ export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoi
   }
   // The Ship Waste module has its own fee, which is not in this schedule.
   for (const app of sd.applications.filter((x) => x.status === 'Accepted' && x.ship && !x.shipWaste)) {
-    out.push({ id: `inv-${app.id}`, no: '–', company: app.company, what: `${app.ref} · application fee`, date: app.received, net: S.key === 'sea' ? fee('application', `inv-${app.id}`, 'To raise') : 0, vat: 0, status: 'To raise' });
+    out.push({ id: `inv-${app.id}`, no: '–', company: app.company, vesselId: S.vessels.find((v) => sameShip(v.ref, app.ship!.number))?.id, what: `${app.ref} · application fee`, date: acceptedOn(app) ?? app.received, net: S.key === 'sea' ? fee('application', `inv-${app.id}`, 'To raise') : 0, vat: 0, status: 'To raise' });
   }
   for (const e of extensions(S, sd, ops)) {
     const net = ops?.extensionBilling[e.id]?.net;
@@ -310,6 +311,9 @@ export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoi
     return { ...i, status, no: i.no === '–' && status !== 'To raise' ? `${S.key === 'sea' ? 'SE' : 'IS'} 026.${String(100 + out.indexOf(i)).padStart(3, '0')}` : i.no };
   }).sort((a, b) => b.date.localeCompare(a.date));
 }
+/** The fee for handling an application (Seagoing only; Inland charges per inspection). */
+export const isApplicationFee = (i: Invoice) => i.what.endsWith('· application fee');
+export const applicationFee = (scheme: SchemeKey, ops?: OpsState) => tariffsOf(scheme, ops).find((t) => t.key === 'application')?.amount ?? 0;
 export const money = (n: number) => `€ ${n.toLocaleString('en-GB', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 /* ───────────── CO₂ (inland) ───────────── */

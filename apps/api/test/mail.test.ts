@@ -73,7 +73,8 @@ describe('emails', { timeout: 90_000 }, () => {
 
     await dec({ decision: 'review' });
     await dec({ decision: 'accept' });
-    expect(last()).toMatchObject({ kind: 'application.accept', to: ['pat@example.org'] });
+    expect(mail.sent.find((m) => m.kind === 'application.accept')).toMatchObject({ to: ['pat@example.org'] });
+    expect(mail.sent.filter((m) => m.kind === 'staff.application-fee-invoice').every((m) => !m.to.includes('pat@example.org'))).toBe(true);
   });
 
   it('escapes what people typed in the HTML version', () => {

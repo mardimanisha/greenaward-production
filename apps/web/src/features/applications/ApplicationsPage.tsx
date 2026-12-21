@@ -4,12 +4,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import type { SchemeKey, WasteRecord } from '@gaf/checklist-schema';
-import { decideApplication } from '@/lib/api-data';
+import { decideApplication, loadInvoices } from '@/lib/api-data';
+import { applicationFee, invoices, money } from '@/lib/operations';
+import { useOps } from '@/lib/ops-store';
+import { useLocalRegister } from '@/lib/register-local';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
 import { useWorkspace } from '@/lib/platform';
 import {
-  APPLICATION_STATUSES, applicationStatusLabel, applicationTitle, applicationTone, decide, isOpen, programmeLabel, vesselFrom,
+  APPLICATION_STATUSES, applicationStatusLabel, applicationTitle, applicationTone, decide, isOpen, programmeLabel, sameCompany, sameShip, vesselFrom,
   type Application, type ApplicationKind, type ApplicationStatus,
 } from '@/lib/applications';
 import { fmtDate, TODAY } from '@/lib/format';
@@ -18,6 +21,7 @@ import { typeName } from '@/lib/schemes';
 import { isOpenWaste, newWaste } from '@/lib/ship-waste';
 import { SAMPLE_WASTE } from '@/lib/ship-waste-sample';
 import { ApplicationDrawer } from './ApplicationDrawer';
+import type { RegisterCheck } from './RegisterNotice';
 
 /** Role preview: an accepted Ship Waste module application goes on to its onboard verification, as the API does it. */
 function withWasteFrom(records: WasteRecord[], a: Application): WasteRecord[] {
@@ -29,7 +33,9 @@ function withWasteFrom(records: WasteRecord[], a: Application): WasteRecord[] {
 
 /** Ships waiting to be registered, and companies waiting to be approved. */
 export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
-  const { S, sd, user, update, toast, remote } = useWorkspace(scheme);
+  const { S, sd, user, update, toast, remote, setInvoices } = useWorkspace(scheme);
+  const { ops, save: saveOps } = useOps();
+  const local = useLocalRegister(scheme, S.vessels);
   const router = useRouter();
   // The open application lives in the address, so the dashboard, search and notifications can link to it.
   const openId = useSearchParams().get('id');
@@ -48,6 +54,25 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
     .filter((a) => !q || `${applicationTitle(a)} ${a.company} ${a.ref} ${a.ship?.number ?? ''}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.received.localeCompare(a.received));
 
+  /**
+   * Compares an application with what is in the system. With the API on, the ship was put on the register with the application
+   * (the API refuses a number that belongs to another company), so there only a second application is worth telling.
+   */
+  const check = (a: Application): RegisterCheck => {
+    const vessel = a.ship && !a.shipWaste && !remote ? S.vessels.find((v) => sameShip(v.ref, a.ship!.number)) : undefined;
+    const company = remote ? undefined : S.vessels.find((v) => sameCompany(v.company, a.company))?.company ?? local.companies.find((c) => sameCompany(c.name, a.company))?.name;
+    return {
+      vessel, company, otherCompany: !!vessel && !sameCompany(vessel.company, a.company),
+      others: a.ship ? sd.applications.filter((x) => x.id !== a.id && isOpen(x) && x.ship && !!x.shipWaste === !!a.shipWaste && sameShip(x.ship.number, a.ship!.number)) : [],
+    };
+  };
+  /** What the list says about an open application at a glance. */
+  const flag = (a: Application) => {
+    if (!isOpen(a)) return null;
+    const c = check(a);
+    return c.otherCompany ? 'On the register under another company' : c.vessel ? 'Already on the register' : c.others.length ? `Also applied in ${c.others.map((x) => x.ref).join(', ')}` : null;
+  };
+
   const show = (id?: string) => router.replace(routes.applications(scheme, id), { scroll: false });
 
   const onDecide = async (next: ApplicationStatus, note?: string): Promise<string | null> => {
@@ -58,23 +83,30 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
       try {
         const saved = await decideApplication(selected.id, next, note);
         update((d) => ({ ...d, applications: d.applications.map((a) => (a.id === saved.id ? saved : a)) }));
-        toast(`${applicationTitle(selected)}: ${saved.status === 'Accepted' ? 'accepted, ready for its ' + (saved.shipWaste ? 'onboard verification' : 'first ' + S.audit.toLowerCase()) : applicationStatusLabel(saved.status).toLowerCase()}.`);
+        if (saved.feeInvoice && can(user, 'invoices.view')) await loadInvoices(scheme).then(setInvoices).catch(() => undefined);
+        toast(`${applicationTitle(selected)}: ${saved.status === 'Accepted' ? 'accepted, ready for its ' + (saved.shipWaste ? 'onboard verification' : 'first ' + S.audit.toLowerCase()) : applicationStatusLabel(saved.status).toLowerCase()}.${saved.feeInvoice ? ` Application fee invoice ${saved.feeInvoice.number} was created${saved.feeInvoice.financeNotified ? ' and Finance was emailed' : ''}.` : ''}`);
         return null;
       } catch (e) {
         return e instanceof ApiError ? e.message : 'The decision could not be saved. Try again.';
       }
     }
     // The Ship Waste module is not certification: accepting it plans no survey, so the ship is not added to the register.
-    const vessel = next === 'Accepted' && !selected.shipWaste ? vesselFrom(selected) : null;
-    const duplicate = vessel ? S.vessels.find((v) => v.ref === vessel.ref) : undefined;
-    if (duplicate) return `${S.idLabel} ${duplicate.ref} is already on the register as ${duplicate.name}.`;
+    const accepting = next === 'Accepted' && !!selected.ship && !selected.shipWaste;
+    const found = check(selected);
+    if (accepting && found.otherCompany) return `${S.idLabel} ${found.vessel!.ref} is on the register as ${found.vessel!.name} of ${found.vessel!.company}. Check who owns it before you accept.`;
+    // One number is one ship: an application for a ship that is already there uses that record. A known company is not added twice either.
+    const fresh = accepting && !found.vessel ? vesselFrom(selected) : null;
+    const vessel = fresh ? { ...fresh, ref: fresh.ref.trim(), company: found.company ?? fresh.company } : null;
+    const fee = accepting && scheme === 'sea' ? applicationFee(scheme, ops) : 0;
+    if (fee) saveOps((o) => ({ ...o, invoices: { ...o.invoices, [`inv-${selected.id}`]: 'Raised' }, invoiceNets: { ...o.invoiceNets, [`inv-${selected.id}`]: fee } }));
+    const billed = fee ? ` The application fee invoice (${money(fee)}) was created and is on Finance’s to-do list.` : '';
     update((d) => ({
       ...d,
       applications: d.applications.map((a) => (a.id === selected.id ? decide(a, next, user.name, note) : a)),
       registered: vessel ? [...d.registered, vessel] : d.registered,
       waste: next === 'Accepted' && selected.shipWaste ? withWasteFrom(d.waste ?? SAMPLE_WASTE, selected) : d.waste,
     }));
-    toast(vessel ? `${vessel.name} is now on the ${S.unit.toLowerCase()} register.` : next === 'Accepted' && selected.shipWaste ? `${applicationTitle(selected)}: accepted, ready for its onboard verification.` : `${applicationTitle(selected)}: ${applicationStatusLabel(next).toLowerCase()}.`);
+    toast(vessel ? `${vessel.name} is now on the ${S.unit.toLowerCase()} register.${billed}` : accepting ? `Accepted. ${found.vessel!.name} was already on the register, so no second record was made.${billed}` : next === 'Accepted' && selected.shipWaste ? `${applicationTitle(selected)}: accepted, ready for its onboard verification.` : `${applicationTitle(selected)}: ${applicationStatusLabel(next).toLowerCase()}.`);
     return null;
   };
 
@@ -123,7 +155,7 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
                 </td>
                 {a.ship ? (
                   <>
-                    <td><div style={{ fontWeight: 600 }}>{a.ship.name}</div><div className="small muted">{typeName(S, a.ship.type)}{a.ship.flag ? ` · ${a.ship.flag}` : ''}</div></td>
+                    <td><div style={{ fontWeight: 600 }}>{a.ship.name}</div><div className="small muted">{typeName(S, a.ship.type)}{a.ship.flag ? ` · ${a.ship.flag}` : ''}</div>{flag(a) ? <span className="pill warn">{flag(a)}</span> : null}</td>
                     <td className="mono small">{a.ship.number}</td>
                     <td>{a.company}</td>
                     {programmes ? <td>{a.shipWaste ? <span className="pill neutral">{programmeLabel(a)}</span> : programmeLabel(a)}</td> : null}
@@ -147,10 +179,11 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
       <p className="hint">{ship
         ? (remote
           ? `The ${S.unit.toLowerCase()} is on the ${S.units} register as soon as the client applies. Accepting completes the initial review, so its first ${S.audit.toLowerCase()} can be planned.`
-          : `Accepting an application adds the ${S.unit.toLowerCase()} to the ${S.units} register, ready for its first ${S.audit.toLowerCase()}.`) + (programmes ? ' A Ship Waste module application leads to an onboard verification instead.' : '')
+          : `Accepting an application adds the ${S.unit.toLowerCase()} to the ${S.units} register, ready for its first ${S.audit.toLowerCase()}. If the ${S.idLabel} number is already there, the application uses that record: nothing is added twice.`) + (programmes ? ' A Ship Waste module application leads to an onboard verification instead.' : '')
         : 'Approving a company confirms that Green Award has checked the organisation. It does not register any ships.'}</p>
 
-      {selected ? <ApplicationDrawer key={selected.id} S={S} app={selected} canDecide={can(user, 'applications.decide')} canPlan={can(user, 'audits.plan')} onClose={() => show()} onDecide={onDecide} /> : null}
+      {selected ? <ApplicationDrawer key={selected.id} S={S} app={selected} check={check(selected)} fee={!remote && scheme === 'sea' && selected.ship && !selected.shipWaste ? applicationFee(scheme, ops) : 0}
+        invoice={can(user, 'invoices.view') ? invoices(S, sd, ops).find((i) => i.what === `${selected.ref} · application fee`) : undefined} canDecide={can(user, 'applications.decide')} canPlan={can(user, 'audits.plan')} onClose={() => show()} onDecide={onDecide} /> : null}
     </>
   );
 }

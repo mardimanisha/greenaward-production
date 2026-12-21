@@ -4,10 +4,12 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { apiDownload } from '@gaf/auth';
 import { useDialog } from '@/components/use-dialog';
-import { applicationStatusLabel, applicationTitle, applicationTone, needsNote, NEXT_STATUSES, type Application, type ApplicationStatus } from '@/lib/applications';
+import { applicationStatusLabel, applicationTitle, applicationTone, isOpen, needsNote, sameShip, NEXT_STATUSES, type Application, type ApplicationStatus } from '@/lib/applications';
 import { fmtDate } from '@/lib/format';
 import { routes } from '@/lib/routes';
+import { money, type Invoice } from '@/lib/operations';
 import { typeName, type SchemeConfig } from '@/lib/schemes';
+import { RegisterNotice, type RegisterCheck } from './RegisterNotice';
 
 const actionLabel = (from: ApplicationStatus, to: ApplicationStatus, kind: Application['kind']): string => {
   if (to === 'Under review') return from === 'New' ? 'Start initial review' : 'Information received';
@@ -17,8 +19,10 @@ const actionLabel = (from: ApplicationStatus, to: ApplicationStatus, kind: Appli
 };
 
 /** One application: details, history and the reviewer's next step. */
-export function ApplicationDrawer({ S, app, canDecide, canPlan, onClose, onDecide }: {
-  S: SchemeConfig; app: Application; canDecide: boolean; canPlan: boolean; onClose: () => void;
+export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canPlan, onClose, onDecide }: {
+  S: SchemeConfig; app: Application; check: RegisterCheck;
+  /** Euros invoiced on acceptance, 0 for none. */ fee: number;
+  /** The application fee invoice, for people who may see invoices. */ invoice?: Invoice; canDecide: boolean; canPlan: boolean; onClose: () => void;
   onDecide: (status: ApplicationStatus, note?: string) => string | null | Promise<string | null>;
 }) {
   const box = useDialog<HTMLDivElement>(onClose);
@@ -27,7 +31,7 @@ export function ApplicationDrawer({ S, app, canDecide, canPlan, onClose, onDecid
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const next = NEXT_STATUSES[app.status];
-  const vessel = app.ship ? S.vessels.find((v) => v.ref === app.ship!.number) : undefined;
+  const vessel = app.ship ? S.vessels.find((v) => sameShip(v.ref, app.ship!.number)) : undefined;
   const rows: [string, string][] = [
     ...(app.ship
       ? [[`${S.unit} type`, typeName(S, app.ship.type)], [S.idLabel, app.ship.number], ['Flag', app.ship.flag || '–'], ['Company', app.company]] as [string, string][]
@@ -65,6 +69,11 @@ export function ApplicationDrawer({ S, app, canDecide, canPlan, onClose, onDecid
         <div className="card" style={{ padding: '12px 16px', display: 'grid', gap: 8 }}>
           {rows.map(([k, v]) => <div key={k} className="kv"><span className="muted">{k}</span><span style={{ textAlign: 'right', overflowWrap: 'anywhere' }}>{v}</span></div>)}
         </div>
+
+        {isOpen(app) ? <RegisterNotice S={S} app={app} check={check} /> : null}
+        {invoice ? (
+          <div className="notice small">Application fee invoice: {invoice.no === '–' ? '' : `${invoice.no}, `}{money(invoice.net + invoice.vat)}, {invoice.status.toLowerCase()}. <Link href={routes.invoices(S.key, invoice.status === 'Raised' ? 'Raised' : undefined)}>Open invoices</Link></div>
+        ) : null}
 
         {app.form?.length ? (
           <details open={app.shipWaste}>
@@ -135,13 +144,13 @@ export function ApplicationDrawer({ S, app, canDecide, canPlan, onClose, onDecid
                 <button type="button" className="btn" onClick={() => { setAsking(null); setError(''); }}>Back</button>
               </>
             ) : next.map((s, i) => (
-              <button key={s} type="button" className={`btn${i === 0 ? ' primary' : ''}`} style={s === 'Rejected' ? { color: 'var(--bad)' } : undefined} disabled={busy} onClick={() => void act(s)}>
+              <button key={s} type="button" className={`btn${i === 0 ? ' primary' : ''}`} style={s === 'Rejected' ? { color: 'var(--bad)' } : undefined} disabled={busy || (s === 'Accepted' && check.otherCompany)} onClick={() => void act(s)}>
                 {actionLabel(app.status, s, app.kind)}
               </button>
             ))}
           </div>
         ) : null}
-        {canDecide && next.includes('Accepted') && !asking ? <p className="hint">The client is emailed as soon as you accept, ask for information or reject.</p> : null}
+        {canDecide && next.includes('Accepted') && !asking ? <p className="hint">The client is emailed as soon as you accept, ask for information or reject.{fee ? ` Accepting also creates the application fee invoice (${money(fee)}) and puts it on Finance’s to-do list.` : ''}</p> : null}
       </div>
     </div>
   );

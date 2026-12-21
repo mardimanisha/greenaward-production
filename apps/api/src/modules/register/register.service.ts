@@ -77,7 +77,7 @@ export class RegisterService {
 
   async createVessel(actor: Actor, scheme: SchemeKey, dto: CreateVesselDto) {
     const type = await this.shipType(scheme, dto.type);
-    const ref = dto.ref.trim();
+    const ref = dto.ref.trim().toUpperCase();
     const problem = refProblem(scheme, scheme === 'inland' && dto.type === 'terminal' ? 'terminal' : 'cargo', ref);
     if (problem) throw new BadRequestException(problem);
     if (!(await this.db.company.findFirst({ where: { id: dto.companyId, scheme } }))) throw new BadRequestException('That company is not in this scheme.');

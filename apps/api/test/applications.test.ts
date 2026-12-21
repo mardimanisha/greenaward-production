@@ -57,6 +57,12 @@ describe('applications (staff side)', { timeout: 90_000 }, () => {
     expect(accepted.body.history.map((h: { status: string }) => h.status)).toEqual(['Submitted', 'Under review', 'More information needed', 'Information received', 'Accepted']);
     expect(accepted.body.history[2]).toMatchObject({ by: 'Daan Smit', note: 'Send the IMO certificate.' });
     expect((await dec({ decision: 'accept' })).status).toBe(409); // only once
+    // The application fee is invoiced on acceptance, once.
+    const invoices = await a.t.prisma.invoice.findMany({ where: { applicationId: appId } });
+    expect(invoices).toHaveLength(1);
+    expect(accepted.body.feeInvoice).toMatchObject({ number: invoices[0].number });
+    expect(Number(invoices[0].amount)).toBe(1250);
+    expect(invoices[0]).toMatchObject({ scheme: 'sea', description: 'APP-S-9001 · application fee', auditId: null, status: 'Open' });
     expect(await a.t.prisma.auditLog.count({ where: { action: 'application.decide', entityId: appId } })).toBe(4);
   });
 
@@ -66,12 +72,25 @@ describe('applications (staff side)', { timeout: 90_000 }, () => {
     const waste = await p.application.create({ data: { scheme: 'sea', ref: 'APP-S-9003', companyId: base.companyId, vesselId: base.vesselId, programme: 'ship-waste', stage: 1, answers: {}, form: [] } });
     const dec = async (decision: string) => http().post(`/v1/applications/${waste.id}/decision`).set('Authorization', await as(OFFICER)).send({ decision }).expect(201);
     await dec('review');
-    expect((await dec('accept')).body).toMatchObject({ programme: 'ship-waste', status: 'InProgress', stage: 2 });
+    expect((await dec('accept')).body).toMatchObject({ programme: 'ship-waste', status: 'InProgress', stage: 2, feeInvoice: null });
+    expect(await p.invoice.count({ where: { applicationId: waste.id } })).toBe(0);
     const finance = newUserId();
     await a.addStaff({ userId: finance, name: 'Fin Ance', roles: ['admin'], schemes: ['sea'] });
     const inv = await http().get('/v1/sea/invoices').set('Authorization', await as(finance)).expect(200);
     expect(inv.body.toRaise.some((x: { applicationId: string }) => x.applicationId === waste.id)).toBe(false);
-    expect(inv.body.toRaise.some((x: { applicationId: string }) => x.applicationId === appId)).toBe(true);
+    expect(inv.body.toRaise.some((x: { applicationId: string }) => x.applicationId === appId)).toBe(false); // invoiced already
+  });
+
+  it('makes no application fee invoice for Inland', async () => {
+    const p = a.t.prisma;
+    const type = await p.shipType.findFirstOrThrow({ where: { scheme: 'inland' } });
+    const company = await p.company.create({ data: { scheme: 'inland', name: 'Test Binnenvaart' } });
+    const vessel = await p.vessel.create({ data: { scheme: 'inland', name: 'Inland One', ref: '02999001', shipTypeId: type.id, companyId: company.id } });
+    const app = await p.application.create({ data: { scheme: 'inland', ref: 'APP-I-9001', companyId: company.id, vesselId: vessel.id, programme: 'cargo', stage: 1, answers: {}, form: [] } });
+    const dec = async (decision: string) => http().post(`/v1/applications/${app.id}/decision`).set('Authorization', await as(INLAND_OFFICER)).send({ decision }).expect(201);
+    await dec('review');
+    expect((await dec('accept')).body.feeInvoice).toBeNull();
+    expect(await p.invoice.count({ where: { applicationId: app.id } })).toBe(0);
   });
 
   it('declines with a reason, and a declined application stays declined', async () => {

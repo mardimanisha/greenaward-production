@@ -33,6 +33,8 @@ export interface Application {
   form?: FormSection[];
   /** Documents the client sent; `uploaded` is false when only the file's details reached Green Award. */
   files?: { id: string; name: string; size: number | null; uploaded: boolean }[];
+  /** Seagoing, API mode: the application fee invoice made when it was accepted just now. */
+  feeInvoice?: { number: string; financeNotified: boolean };
 }
 
 export const APPLICATION_STATUSES: ApplicationStatus[] = ['New', 'Under review', 'More information needed', 'Accepted', 'Rejected'];
@@ -65,6 +67,15 @@ export const decide = (a: Application, status: ApplicationStatus, by: string, no
   ...a, status, history: [...a.history, { date: TODAY, by, status, ...(note ? { note } : {}) }],
 });
 
+/** IMO or ENI number as it is compared: "IMO 973 4512" and "9734512" are the same ship. */
+export const shipNumber = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(IMO|ENI)(?=\d)/, '');
+export const sameShip = (a: string, b: string) => shipNumber(a) !== '' && shipNumber(a) === shipNumber(b);
+const companyKey = (v: string) => v.trim().toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ');
+export const sameCompany = (a: string, b: string) => companyKey(a) === companyKey(b);
+
+/** The day it was accepted, or undefined. */
+export const acceptedOn = (a: Application) => [...a.history].reverse().find((h) => h.status === 'Accepted')?.date;
+
 export const vesselFrom = (a: Application): Vessel | null =>
   a.ship ? { id: `v-${a.id}`, name: a.ship.name, type: a.ship.type, ref: a.ship.number, company: a.company, flag: a.ship.flag } : null;
 
@@ -96,10 +107,15 @@ export const sampleApplications = (scheme: SchemeKey): Application[] => (scheme 
       form: wasteForm({ applicant: 'Sanne Visser', company: 'Noordzee Bulk BV', relation: 'Ship manager', email: 'sanne@example.org', phone: '+31 10 555 0143', ship: 'Noordzee Pioneer', imo: '9412359', type: 'Bulk carrier', gt: '32450', ismManager: 'Noordzee Bulk BV', motivation: 'First application', remarks: 'Next call at Rotterdam is planned for mid-December.' }) }),
     sample({ id: 'sw2', kind: 'ship', shipWaste: true, ref: 'APP-2026-0037', company: 'Baltic Feeder Lines', contact: 'Jonas Berg', email: 'jonas@example.org', received: '2026-11-14', source: 'Client Portal', status: 'Under review', ship: { name: 'Baltic Trader', type: 'cont', number: '9534107', flag: 'SE' },
       form: wasteForm({ applicant: 'Jonas Berg', company: 'Baltic Feeder Lines', relation: 'Ship owner', email: 'jonas@example.org', phone: '+46 31 555 0178', ship: 'Baltic Trader', imo: '9534107', type: 'Container carrier', gt: '17880', ismManager: 'Baltic Feeder Lines', motivation: 'Extension' }) }),
+    // Already on the register: accepting it must not make a second Marina Celeste.
+    sample({ id: 'ap5', kind: 'ship', ref: 'APP-2026-0044', company: 'Adriatica Chemical Shipping', contact: 'Marco Bellini', email: 'marco@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Marina Celeste', type: 'chem', number: 'IMO 9681203', flag: 'MT' } }),
     sample({ id: 'cr1', kind: 'company', ref: 'REG-2026-0012', company: 'Fjordline Tankers AS', contact: 'Sven Olsen', email: 'sven@example.org', received: '2026-11-22', source: 'Client Portal', organisation: { type: 'Ship owner or ship manager', country: 'Norway' } }),
   ]
   : [
     sample({ id: 'ap11', kind: 'ship', ref: 'APP-2026-0042', company: 'Van Dijk Binnenvaart', contact: 'Joost van Dijk', email: 'joost@example.org', received: '2026-11-22', source: 'Public website', ship: { name: 'Rijnvaart 12', type: 'dry', number: '02341188', flag: 'NL' } }),
     sample({ id: 'ap12', kind: 'ship', ref: 'APP-2026-0039', company: 'Rheinland Tankschiff GmbH', contact: 'Katrin Vogel', email: 'katrin@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Lorelei', type: 'tanker', number: '04812290', flag: 'DE' } }),
+    // Already on the register: one from its own company, one from another company.
+    sample({ id: 'ap13', kind: 'ship', ref: 'APP-2026-0045', company: 'Van Dijk Binnenvaart', contact: 'Joost van Dijk', email: 'joost@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Rijnvaart 7', type: 'dry', number: '0233 4567', flag: 'NL' } }),
+    sample({ id: 'ap14', kind: 'ship', ref: 'APP-2026-0046', company: 'Mosel Reederei KG', contact: 'Paul Braun', email: 'paul@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Mosella', type: 'tanker', number: '04801234', flag: 'DE' } }),
     sample({ id: 'cr11', kind: 'company', ref: 'REG-2026-0013', company: 'Waal Cargo BV', contact: 'Mila Peeters', email: 'mila@example.org', received: '2026-11-20', source: 'Client Portal', organisation: { type: 'Inland vessel owner or operator', country: 'Netherlands' } }),
   ]);

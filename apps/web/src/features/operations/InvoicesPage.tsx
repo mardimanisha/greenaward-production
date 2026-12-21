@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import type { SchemeKey } from '@gaf/checklist-schema';
@@ -30,7 +31,12 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   const { ops, save } = useOps();
   const manage = can(user, 'invoices.manage');
   const all = useMemo(() => invoices(S, sd, ops), [S, sd, ops]);
-  const [tab, setTab] = useState<InvoiceStatus | 'all' | 'extensions'>('To raise');
+  /* The to-do list opens this page on the raised invoices. */
+  const wanted = useSearchParams().get('tab');
+  const asked: InvoiceStatus = STATUSES.find((s) => s === wanted) ?? 'To raise';
+  const [tab, setTab] = useState<InvoiceStatus | 'all' | 'extensions'>(asked);
+  const [seen, setSeen] = useState(asked);
+  if (seen !== asked) { setSeen(asked); setTab(asked); }
   const exts = useMemo(() => extensions(S, sd, ops), [S, sd, ops]);
   const toCheck = exts.filter((e) => e.status === 'To check').length;
   /** The extended expiry date of the ship's certificate, so nobody invoices it without knowing. */
@@ -81,7 +87,7 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="coin" title="Invoices" sub={`Raise the invoice after the ${S.audit.toLowerCase()} is approved, export it to finance, and mark it paid when finance confirms. The certificate follows after payment.${manage ? '' : ' You can read this page but not change it.'}`}
+      <PageHead icon="coin" title="Invoices" sub={`Raise the invoice after the ${S.audit.toLowerCase()} is approved, export it to finance, and mark it paid when finance confirms. The certificate follows after payment.${scheme === 'sea' && !remote ? ' The application fee invoice is made when an application is accepted.' : ''}${manage ? '' : ' You can read this page but not change it.'}`}
         admin={manage ? <button className="btn primary" disabled={!all.some((i) => i.status === 'Raised')} onClick={() => void exportBatch()}>Export raised invoices to finance</button> : null} />
       <div className="kpis">
         <Kpi label="To raise" icon="inbox" tone={sum('To raise') ? 'warn' : ''} value={all.filter((i) => i.status === 'To raise').length} of={money(sum('To raise'))} />

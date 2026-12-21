@@ -28,7 +28,7 @@ export const routes = {
   sync: (s: SchemeKey) => `/${s}/sync/`,
   library: (s: SchemeKey) => `/${s}/library/`,
   certificates: (s: SchemeKey) => `/${s}/certificates/`,
-  invoices: (s: SchemeKey) => `/${s}/invoices/`,
+  invoices: (s: SchemeKey, tab?: 'Raised') => `/${s}/invoices/${tab ? `?tab=${tab}` : ''}`,
   statistics: (s: SchemeKey) => `/${s}/statistics/`,
   vesselReport: (s: SchemeKey, vesselId: string, tab: 'benchmark' | 'history' | 'certification' = 'benchmark') => `/${s}/statistics/vessel/?id=${encodeURIComponent(vesselId)}${tab === 'benchmark' ? '' : `&tab=${tab}`}`,
   co2: (s: SchemeKey) => `/${s}/co2/`,

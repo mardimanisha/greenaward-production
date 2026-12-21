@@ -8,6 +8,8 @@ import { Icon, type IconName } from '../Icon';
 import { useWorkspace } from '@/lib/platform';
 import { allFindings, countGaps } from '@/lib/findings';
 import { applicationTitle, isOpen } from '@/lib/applications';
+import { invoices, isApplicationFee, money } from '@/lib/operations';
+import { useOps } from '@/lib/ops-store';
 import { routes } from '@/lib/routes';
 import { useLocalRegister } from '@/lib/register-local';
 import { isActive } from '@/lib/api-data';
@@ -57,9 +59,13 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
 
   const findings = useMemo(() => allFindings(S, sd, ix).filter((f) => seesAudit(user, f.audit)).length, [S, sd, ix, user]);
   const gaps = countGaps(S, sd);
+  /* Finance hears about each application fee invoice made on acceptance, until it is exported. */
+  const { ops } = useOps();
+  const fees = useMemo(() => (can(user, 'invoices.manage') ? invoices(S, sd, ops).filter((i) => i.status === 'Raised' && isApplicationFee(i)) : []), [S, sd, ops, user]);
   const fresh = sd.applications.filter((a) => a.status === 'New').length;
   const notes = [
     ...(fresh && can(user, 'applications.decide') ? [{ k: 'p', t: `${fresh} new application${fresh > 1 ? 's' : ''}`, m: 'Waiting for review', to: routes.applications(scheme) }] : []),
+    ...fees.map((i) => ({ k: i.id, t: `Application fee invoice: ${S.vessels.find((v) => v.id === i.vesselId)?.name ?? i.company}`, m: `${money(i.net + i.vat)} · ready to export to finance`, to: routes.invoices(scheme, 'Raised') })),
     ...(can(user, 'audits.fillOwn') && !can(user, 'audits.viewAll') ? sd.audits.filter((a) => a.person === user.name && (a.status === 'Planned' || a.status === 'In progress')).map((a) => {
       const v = S.vessels.find((x) => x.id === a.vesselId)!;
       return { k: `m${a.id}`, t: `${v.name}: assigned to you`, m: `${a.ref} · ${a.status}`, to: routes.auditSheet(scheme, a.id) };

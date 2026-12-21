@@ -6,5 +6,5 @@ import { InvoicesController } from './invoices.controller';
 import { InvoicesService } from './invoices.service';
 import { TariffsService } from './tariffs.service';
 
-@Module({ imports: [CertificatesModule], controllers: [InvoicesController, ExtensionBillingController], providers: [InvoicesService, ExtensionBillingService, TariffsService] })
+@Module({ imports: [CertificatesModule], controllers: [InvoicesController, ExtensionBillingController], providers: [InvoicesService, ExtensionBillingService, TariffsService], exports: [InvoicesService] })
 export class InvoicesModule {}

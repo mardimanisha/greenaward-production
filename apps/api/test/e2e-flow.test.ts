@@ -120,7 +120,12 @@ describe('end-to-end: Seagoing application to certificate, with every email', { 
     expect(since()).toHaveLength(0);
     const accepted = await dec({ decision: 'accept' });
     expect(accepted).toMatchObject({ status: 'InProgress', stage: 2, emailedTo: [CLIENT] });
-    const acc = one(since(), 'application.accept');
+    const mails = since();
+    const acc = one(mails, 'application.accept');
+    const fee = one(mails, 'staff.application-fee-invoice');
+    expect(fee.text).toContain('Nordic Test');
+    expect(fee.to).not.toContain(CLIENT);
+    expect(accepted.feeInvoice).toMatchObject({ financeNotified: true });
     expect(acc.text).toContain('The next step is the office audit.');
   });
 

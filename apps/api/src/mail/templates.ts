@@ -234,6 +234,14 @@ export const wasteReportIssued = (p: { to: string[]; name?: string; ship: string
     REPLY,
   ], { scheme: 'sea', attachments: [p.attachment] });
 
+/** Staff email to Finance: a Seagoing application was accepted and its application fee invoice was made. */
+export const applicationFeeInvoice = (p: { to: string[]; number: string; company: string; ship: string; imo: string; ref: string; amount: string; due: string; by: string; url: string }) =>
+  build('staff.application-fee-invoice', p.to, `Application fee invoice ${p.number}: ${p.company}`, [
+    `${p.by} accepted the Seagoing application below, and the invoice for the application fee was created.`,
+    { table: [['', ''], ['Invoice', p.number], ['Company', p.company], ['Ship', p.ship], ['IMO number', p.imo], ['Application', p.ref], ['Amount', p.amount], ['Due date', p.due]] },
+    'It is on the Invoices page under "Raised", ready to export to finance. The client has not been sent this invoice.',
+  ], { link: { label: 'Open Invoices', url: p.url } });
+
 /** Staff email to Finance: a certificate got a later expiry date, so it has to be invoiced or marked as no charge. */
 export const certificateExtended = (p: { to: string[]; workspace: SchemeKey; number: string; holder: string | null; company: string; original: string; from: string; until: string; decidedOn: string; reason: string; by: string; url: string }) =>
   build('certificate.extended', p.to, `To invoice: certificate ${p.number} extended to ${p.until}`, [

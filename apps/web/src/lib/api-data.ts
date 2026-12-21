@@ -65,6 +65,8 @@ interface ApiApplication {
   history: { date: string; by: string; status: string; note?: string }[];
   form?: FormSection[];
   files?: { id: string; name: string; size: number | null; uploaded?: boolean }[];
+  /** Only in the answer to accepting a Seagoing certification application. */
+  feeInvoice?: { number: string; financeNotified: boolean } | null;
 }
 export interface ApiCertificate {
   id: string; number: string; scope: 'ship' | 'office'; company: { id: string; name: string }; vessel: { id: string; name: string; ref: string } | null;
@@ -120,7 +122,8 @@ export function toCertificate(c: ApiCertificate): Certificate {
 const DECISIONS = { 'Under review': 'review', Accepted: 'accept', 'More information needed': 'ask', Rejected: 'decline' } as const;
 /** Takes a decision on an application and returns it as the API now has it. */
 export const decideApplication = (id: string, status: keyof typeof DECISIONS, note?: string) =>
-  api<ApiApplication>(`/applications/${id}/decision`, { method: 'POST', body: { decision: DECISIONS[status], ...(note ? { note } : {}) } }).then(noteEmailed).then(toApplication);
+  api<ApiApplication>(`/applications/${id}/decision`, { method: 'POST', body: { decision: DECISIONS[status], ...(note ? { note } : {}) } }).then(noteEmailed)
+    .then((a) => ({ ...toApplication(a), ...(a.feeInvoice ? { feeInvoice: a.feeInvoice } : {}) }));
 
 /* Last answer version the server confirmed, per audit and question, so a save can say what it last saw. */
 const versions = new Map<string, Record<string, number>>();

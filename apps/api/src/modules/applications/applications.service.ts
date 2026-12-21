@@ -1,13 +1,14 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { AuditLogService } from '../../audit-log/audit-log.service';
 import type { Actor } from '../../auth/actor';
 import { assertInScheme } from '../../auth/scheme-access';
 import { DatabaseService } from '../../database/database.service';
 import { MailService } from '../../mail/mail.service';
-import { companyRecipients, defaultTo } from '../../mail/recipients';
-import { applicationDecision, nextStepAfterAccept } from '../../mail/templates';
+import { companyRecipients, defaultTo, financeStaff } from '../../mail/recipients';
+import { applicationDecision, applicationFeeInvoice, nextStepAfterAccept } from '../../mail/templates';
 import type { Prisma } from '../../generated/prisma/client';
+import { InvoicesService } from '../invoices/invoices.service';
 import type { DecideDto } from './applications.dto';
 import { isShipWaste, stageAfterReview } from './programmes';
 
@@ -33,7 +34,8 @@ const FROM: Record<string, string[]> = {
 /** Staff side of the applications that clients send through the portal and the public website. */
 @Injectable()
 export class ApplicationsService {
-  constructor(private readonly database: DatabaseService, private readonly log: AuditLogService, private readonly mail: MailService) {}
+  constructor(private readonly database: DatabaseService, private readonly log: AuditLogService, private readonly mail: MailService, private readonly invoices: InvoicesService) {}
+  private readonly logger = new Logger('Applications');
   private get db() { return this.database.db; }
 
   private view(a: Row, history: { date: string; by: string; status: string; note?: string }[]) {
@@ -70,6 +72,25 @@ export class ApplicationsService {
     const rows = await this.db.application.findMany({ where: { scheme }, include: INCLUDE, orderBy: { submittedAt: 'desc' } });
     const h = await this.histories(rows);
     return rows.map((r) => this.view(r, h.get(r.id)!));
+  }
+
+  /**
+   * Seagoing certification: an accepted application is charged for straight away. Finance is emailed. The decision stands when
+   * this fails; the fee then waits under "To raise" on the Invoices page, as it does for older applications.
+   */
+  private async chargeApplicationFee(actor: Actor, row: Row) {
+    if (row.scheme !== 'sea' || isShipWaste(row.programme)) return null;
+    try {
+      const i = await this.invoices.raise(actor, 'sea', { applicationId: row.id });
+      const told = await this.mail.send(applicationFeeInvoice({
+        to: (await financeStaff(this.db, 'sea')).map((s) => s.email), number: i.number, company: row.company.name, ship: row.vessel.name, imo: row.vessel.ref, ref: row.ref,
+        amount: new Intl.NumberFormat('en-GB', { style: 'currency', currency: i.currency }).format(i.amount), due: i.due!, by: actor.name, url: `${this.mail.consoleUrl}/sea/invoices/?tab=Raised`,
+      }));
+      return { number: i.number, financeNotified: told.length > 0 };
+    } catch (e) {
+      this.logger.error(`No application fee invoice for ${row.ref}: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
   }
 
   async decide(actor: Actor, id: string, dto: DecideDto) {
@@ -130,7 +151,8 @@ export class ApplicationsService {
           next: nextStepAfterAccept(row.scheme, row.programme, row.officeNeeded),
         }));
       }
-      return { ...this.view(row, (await this.histories([row])).get(id)!), emailedTo };
+      const feeInvoice = dto.decision === 'accept' ? await this.chargeApplicationFee(actor, row) : null;
+      return { ...this.view(row, (await this.histories([row])).get(id)!), emailedTo, feeInvoice };
     });
   }
 }
