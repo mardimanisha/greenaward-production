@@ -11,6 +11,7 @@ import { fmtDate, NEGATIVE, statusHelp, statusLabel, statusTone } from '@/lib/fo
 import { routes } from '@/lib/routes';
 import { can, canFill, seesAudit } from '@/lib/access';
 import { FindingNotes } from '@/features/findings/FindingNotes';
+import { TravelCosts } from './TravelCosts';
 import { atName, personFor, typeName, type Part } from '@/lib/schemes';
 import { rolesOf } from '@/features/admin/bank';
 import { ItemCard } from './ItemCard';
@@ -602,6 +603,8 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
           </div>
         </div>
       )}
+      {/* Travel costs: the surveyor or inspector enters them; Finance and the certification team see them on the invoice. */}
+      {filler || can(user, 'invoices.manage') || can(user, 'invoices.view') ? <TravelCosts auditId={audit.id} by={user.name} editable={audit.person === user.name || can(user, 'invoices.manage')} /> : null}
       {/* Role preview only: the drawn phone and a simulated lost connection, for demonstrations. Live, the sheet itself works on a phone and notices a lost connection. */}
       {!remote ? (
         <div className="preview-tools small">

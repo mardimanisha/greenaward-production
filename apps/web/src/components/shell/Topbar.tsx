@@ -72,7 +72,15 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
   /* Finance hears about each application fee invoice made on acceptance, until it is exported. */
   const fees = useMemo(() => (can(user, 'invoices.manage') ? invoices(S, sd, ops).filter((i) => i.status === 'Raised' && isApplicationFee(i)) : []), [S, sd, ops, user]);
   const fresh = sd.applications.filter((a) => a.status === 'New').length;
+  const invList = useMemo(() => (can(user, 'invoices.view') ? invoices(S, sd, ops) : []), [S, sd, ops, user]);
+  const drafts = can(user, 'invoices.approve') ? invList.filter((i) => i.status === 'To raise' && ops.invoiceExtras[i.id]?.draftOn && ops.invoiceExtras[i.id]?.draftBy !== user.name) : [];
+  const travel = can(user, 'invoices.manage') ? Object.entries(ops.travelCosts).filter(([id]) => sd.audits.some((a) => a.id === id) && !Object.values(ops.invoiceExtras).some((x) => x.lines?.some((l) => l.id === `travel-${id}`))) : [];
+  const unsent = can(user, 'invoices.manage') || can(user, 'certificates.issue') ? invList.filter((i) => i.status === 'Raised' && !ops.invoiceExtras[i.id]?.sentOn).length : 0;
   const notes = [
+    /* Invoices: drafts for Finance to approve, travel costs entered by surveyors, and raised invoices not sent yet. */
+    ...(drafts.length ? [{ k: 'idraft', t: `${drafts.length} draft invoice${drafts.length > 1 ? 's' : ''} to approve`, m: 'Approving raises the invoice', to: routes.invoices(scheme, 'Draft') }] : []),
+    ...travel.map(([id, x]) => ({ k: `tc${id}`, t: `Travel costs entered: ${S.vessels.find((v) => v.id === sd.audits.find((a) => a.id === id)?.vesselId)?.name ?? id}`, m: `${money(x.amount)} by ${x.by} · goes on the invoice`, to: routes.invoices(scheme) })),
+    ...(unsent ? [{ k: 'iunsent', t: `${unsent} raised invoice${unsent > 1 ? 's' : ''} not sent to the client`, m: 'Open the invoice and send it', to: routes.invoices(scheme, 'Raised') }] : []),
     ...(fresh && can(user, 'applications.decide') ? [{ k: 'p', t: `${fresh} new application${fresh > 1 ? 's' : ''}`, m: 'Waiting for review', to: routes.applications(scheme) }] : []),
     ...fees.map((i) => ({ k: i.id, t: `Application fee invoice: ${S.vessels.find((v) => v.id === i.vesselId)?.name ?? i.company}`, m: `${money(i.net + i.vat)} · ready to export to finance`, to: routes.invoices(scheme, 'Raised') })),
     ...(can(user, 'audits.fillOwn') && !can(user, 'audits.viewAll') ? sd.audits.filter((a) => a.person === user.name && (a.status === 'Planned' || a.status === 'In progress')).map((a) => {

@@ -18,6 +18,8 @@ describe('permissionsFor', () => {
   it('lets only finance and the administrator change the tariffs', () => {
     expect(ROLE_IDS.filter((r) => permissionsFor([r]).includes('tariffs.manage'))).toEqual(['admin', 'finance']);
     expect(ROLE_IDS.filter((r) => permissionsFor([r]).includes('certificates.ghg'))).toEqual(['admin', 'cert-manager', 'cert-officer', 'research']);
+    // Only Finance approves a draft invoice (which raises it); the certification team prepares and sends.
+    expect(ROLE_IDS.filter((r) => permissionsFor([r]).includes('invoices.approve'))).toEqual(['admin', 'finance']);
   });
   it('lets the certification team, and nobody else, review, send, extend and withdraw certificates', () => {
     expect(ROLE_IDS.filter((r) => permissionsFor([r]).includes('certificates.issue'))).toEqual(['admin', 'cert-manager', 'cert-officer']);

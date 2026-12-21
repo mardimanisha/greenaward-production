@@ -8,7 +8,7 @@ import { splitLevel, type Audit, type PlatinumLabel, type SchemeKey, type Vessel
 import { TODAY } from './format';
 import { isActive } from './api-data';
 import { extensionItem, extensions } from './extensions';
-import type { OpsState } from './ops-store';
+import type { InvoiceLine, OpsState, TariffRule } from './ops-store';
 import type { SchemeConfig } from './schemes';
 import type { SchemeData } from './seed';
 
@@ -252,6 +252,10 @@ export interface Invoice {
   /** API mode: what a "To raise" row is the fee for, and when the last payment reminder went out. */
   raise?: { auditId?: string; applicationId?: string };
   remindedOn?: string;
+  /** Role preview: the audit the fee is for (travel costs entered for it go on this invoice). */
+  auditId?: string;
+  /** Role preview: the tariff rule that gave the amount. */
+  rule?: string;
 }
 
 export interface Tariff {
@@ -276,6 +280,41 @@ const TARIFFS: Record<SchemeKey, Tariff[]> = {
   ],
 };
 export const tariffsOf = (scheme: SchemeKey, ops?: OpsState): Tariff[] => ops?.tariffs[scheme] ?? TARIFFS[scheme];
+/**
+ * The tariff rule Finance added that fits this invoice best: same kind of fee, the ship's type and gross tonnage
+ * within the rule's limits. The rule with the most conditions wins.
+ */
+export function ruleFor(scheme: SchemeKey, ops: OpsState | undefined, applies: TariffRule['applies'], vessel?: { id: string; type: string }): TariffRule | undefined {
+  const gt = vessel ? ops?.shipBilling[vessel.id]?.gt : undefined;
+  const fits = (r: TariffRule) => r.applies === applies
+    && (!r.shipTypes?.length || (!!vessel && r.shipTypes.includes(vessel.type)))
+    && (r.gtFrom === undefined || (gt !== undefined && gt >= r.gtFrom))
+    && (r.gtTo === undefined || (gt !== undefined && gt < r.gtTo));
+  const weight = (r: TariffRule) => Number(!!r.shipTypes?.length) + Number(r.gtFrom !== undefined) + Number(r.gtTo !== undefined);
+  return (ops?.tariffRules[scheme] ?? []).filter(fits).sort((a, b) => weight(b) - weight(a))[0];
+}
+
+/** Travel costs entered for the audit an invoice is for, as an invoice line. */
+export const travelLine = (i: Invoice, ops: OpsState): InvoiceLine | undefined => {
+  const auditId = i.raise?.auditId ?? i.auditId;
+  const t = auditId ? ops.travelCosts[auditId] : undefined;
+  return t ? { id: `travel-${auditId}`, text: `Travel costs${t.note ? ` · ${t.note}` : ''}`, amount: t.amount, by: t.by, on: t.on, travel: true } : undefined;
+};
+
+/**
+ * All lines of an invoice and its totals: the fee, the lines added to it (travel costs, other tariffs) and VAT at the
+ * rate of the fee. Until a draft is made the travel costs entered for its audit are shown; the draft copies them in.
+ */
+export function invoiceTotals(i: Invoice, ops: OpsState) {
+  const x = ops.invoiceExtras[i.id];
+  const travel = travelLine(i, ops);
+  const extra = x?.lines ?? (travel && i.status === 'To raise' ? [travel] : []);
+  const rate = i.net ? i.vat / i.net : 0;
+  const net = i.net + extra.reduce((a, l) => a + l.amount, 0);
+  const vat = Math.round(net * rate * 100) / 100;
+  return { lines: [{ id: 'fee', text: i.what, amount: i.net }, ...extra], net, vat, total: net + vat, rate };
+}
+
 const inlandTariff = (type: string) => (type === 'cruise' || type === 'terminal' ? 'cruise' : type === 'push' ? 'push' : type === 'sand' || type === 'dry' ? 'below-2500' : 'below-1250');
 const vatFor = (flag: string, net: number) => (flag === 'NL' ? Math.round(net * 0.21) : 0);
 
@@ -286,10 +325,13 @@ export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoi
   const no = () => `${S.key === 'sea' ? 'SE' : 'IS'} 026.${String(++n).padStart(3, '0')}`;
   const vessel = (id?: string) => S.vessels.find((v) => v.id === id);
   /** The current tariff for what is still to be raised; a raised invoice keeps the amount it was raised for. */
-  const fee = (key: string, id: string, status: Invoice['status']) => {
+  const fee = (key: string, id: string, status: Invoice['status'], applies?: TariffRule['applies'], v?: Vessel) => {
     const waiting = (ops?.invoices[id] ?? status) === 'To raise';
-    return (waiting ? undefined : ops?.invoiceNets[id]) ?? tariffsOf(S.key, waiting ? ops : undefined).find((t) => t.key === key)?.amount ?? 0;
+    const rule = waiting && applies ? ruleFor(S.key, ops, applies, v) : undefined;
+    if (rule) rules.set(id, rule.name);
+    return (waiting ? undefined : ops?.invoiceNets[id]) ?? rule?.amount ?? tariffsOf(S.key, waiting ? ops : undefined).find((t) => t.key === key)?.amount ?? 0;
   };
+  const rules = new Map<string, string>();
   for (const c0 of certificates(S, ops)) {
     const v = vessel(c0.vesselId);
     if (c0.revoked || c0.interim) continue;
@@ -302,12 +344,15 @@ export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoi
   }
   for (const a of sd.audits.filter((x) => x.status === 'Approved' || x.status === 'Submitted')) {
     const v = vessel(a.vesselId);
-    const net = fee(S.key === 'inland' ? inlandTariff(v?.type ?? '') : a.auditType === 'office' ? 'office' : 'annual', `inv-${a.id}`, 'To raise');
-    out.push({ id: `inv-${a.id}`, no: '–', company: v?.company ?? '', vesselId: a.vesselId, what: `${a.ref} · ${S.key === 'inland' ? 'inspection fee' : a.auditType === 'office' ? 'office audit fee' : 'survey fee'}`, date: a.date, net, vat: vatFor(v?.flag ?? '', net), status: 'To raise' });
+    const net = fee(S.key === 'inland' ? inlandTariff(v?.type ?? '') : a.auditType === 'office' ? 'office' : 'annual', `inv-${a.id}`, 'To raise', a.auditType === 'office' ? 'office' : 'survey', v);
+    out.push({ id: `inv-${a.id}`, auditId: a.id, no: '–', company: v?.company ?? '', vesselId: a.vesselId, what: `${a.ref} · ${S.key === 'inland' ? 'inspection fee' : a.auditType === 'office' ? 'office audit fee' : 'survey fee'}`, date: a.date, net, vat: vatFor(v?.flag ?? '', net), status: 'To raise' });
   }
-  // The Ship Waste module has its own fee, which is not in this schedule.
-  for (const app of sd.applications.filter((x) => x.status === 'Accepted' && x.ship && !x.shipWaste)) {
-    out.push({ id: `inv-${app.id}`, no: '–', company: app.company, vesselId: S.vessels.find((v) => sameShip(v.ref, app.ship!.number))?.id, what: `${app.ref} · application fee`, date: acceptedOn(app) ?? app.received, net: S.key === 'sea' ? fee('application', `inv-${app.id}`, 'To raise') : 0, vat: 0, status: 'To raise' });
+  // The Ship Waste module has its own fee: invoiced once Finance has added a tariff for it (applies to: Ship Waste module).
+  for (const app of sd.applications.filter((x) => x.status === 'Accepted' && x.ship)) {
+    const v = S.vessels.find((x) => sameShip(x.ref, app.ship!.number));
+    const net = app.shipWaste ? (ruleFor(S.key, ops, 'shipwaste', v)?.amount ?? 0) : S.key === 'sea' ? fee('application', `inv-${app.id}`, 'To raise', 'application', v) : 0;
+    if (app.shipWaste && net) rules.set(`inv-${app.id}`, ruleFor(S.key, ops, 'shipwaste', v)!.name);
+    out.push({ id: `inv-${app.id}`, no: '–', company: app.company, vesselId: v?.id, what: `${app.ref} · ${app.shipWaste ? 'Ship Waste module fee' : 'application fee'}`, date: acceptedOn(app) ?? app.received, net, vat: 0, status: 'To raise' });
   }
   for (const e of extensions(S, sd, ops)) {
     const net = ops?.extensionBilling[e.id]?.net;
@@ -316,13 +361,13 @@ export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoi
   }
   return out.filter((i) => i.net > 0).map((i) => {
     const status = ops?.invoices[i.id] ?? i.status;
-    return { ...i, status, no: i.no === '–' && status !== 'To raise' ? `${S.key === 'sea' ? 'SE' : 'IS'} 026.${String(100 + out.indexOf(i)).padStart(3, '0')}` : i.no };
+    return { ...i, status, rule: rules.get(i.id), no: i.no === '–' && status !== 'To raise' ? `${S.key === 'sea' ? 'SE' : 'IS'} 026.${String(100 + out.indexOf(i)).padStart(3, '0')}` : i.no };
   }).sort((a, b) => b.date.localeCompare(a.date));
 }
 /** The fee for handling an application (Seagoing only; Inland charges per inspection). */
 export const isApplicationFee = (i: Invoice) => i.what.endsWith('· application fee');
 export const applicationFee = (scheme: SchemeKey, ops?: OpsState) => tariffsOf(scheme, ops).find((t) => t.key === 'application')?.amount ?? 0;
-export const money = (n: number) => `€ ${n.toLocaleString('en-GB', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+export const money = (n: number) => `${n < 0 ? '−' : ''}€ ${Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 /* ───────────── CO₂ (inland) ───────────── */
 

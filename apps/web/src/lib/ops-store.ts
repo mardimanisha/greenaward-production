@@ -29,6 +29,41 @@ export interface IncentiveProvider {
   onWebsite: boolean; active: boolean; validUntil?: string; note?: string; updatedOn: string; updatedBy: string;
 }
 
+/** Who an invoice for this ship goes to, when that is not the company's invoice details. Empty fields fall back to the company. */
+export interface ShipBilling {
+  /** Company name on the invoice, when it is a different company (e.g. the owner or charterer pays). */
+  name?: string; address?: string; vat?: string; emails?: string[];
+  /** Gross tonnage (Seagoing), used by tariff rules. */
+  gt?: number;
+  updatedOn: string; updatedBy: string;
+}
+export interface InvoiceLine { id: string; text: string; amount: number; by?: string; on?: string; travel?: boolean }
+/** What the system adds to an invoice before and after it is raised. */
+export interface InvoiceExtra {
+  po?: string;
+  /** Lines besides the fee: travel costs, other tariffs. Euros without VAT. */
+  lines?: InvoiceLine[];
+  /** Draft (concept): made by, and sent to the client (e.g. to get a purchase order number). */
+  draftOn?: string; draftBy?: string; draftSentOn?: string;
+  /** Approved and raised by Finance: someone other than who made the draft. */
+  approvedOn?: string; approvedBy?: string;
+  sentOn?: string; sentBy?: string; sentTo?: string[];
+}
+export interface CreditNote {
+  id: string; no: string; invoiceId: string; invoiceNo: string; company: string; vesselId?: string;
+  reason: string; net: number; vat: number; date: string; by: string;
+  status: 'Raised' | 'Exported to finance'; sentOn?: string;
+}
+/** Travel costs a surveyor or inspector entered for an audit: they go on its invoice. */
+export interface TravelCost { amount: number; note?: string; by: string; on: string }
+/** A tariff that Finance added, with the rule that says when an invoice uses it. */
+export interface TariffRule {
+  key: string; name: string; amount: number; note?: string;
+  /** What it is the fee for; 'extra' lines are only added to an invoice by hand. */
+  applies: 'survey' | 'office' | 'application' | 'shipwaste' | 'extra';
+  shipTypes?: string[]; gtFrom?: number; gtTo?: number;
+}
+
 export interface FindingNote {
   observation?: string; evidence?: string; rootCause?: string; action?: string; deadline?: string; comment?: string;
   /** When and by whom the finding was accepted with these notes. */
@@ -65,6 +100,11 @@ export interface OpsState {
   /** Finding key (audit id | question or element) → the surveyor's notes on the finding, as in the findings database. */
   findingNotes: Record<string, FindingNote>;
   incentiveProviders: IncentiveProvider[];
+  shipBilling: Record<string, ShipBilling>;
+  invoiceExtras: Record<string, InvoiceExtra>;
+  creditNotes: CreditNote[];
+  travelCosts: Record<string, TravelCost>;
+  tariffRules: Partial<Record<SchemeKey, TariffRule[]>>;
   /** Certificate id → extra events added in the console. */
   certEvents: Record<string, { date: string; kind: 'Extension' | 'Date change' | 'Revoked' | 'Issued' | 'Level change'; note: string;
     /** Level change: the new level and Platinum labels. */
@@ -75,7 +115,7 @@ export interface OpsState {
   extensionBilling: Record<string, { status: 'Invoiced' | 'No charge'; on: string; note?: string; net?: number; invoice?: string }>;
 }
 
-const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {}, platinum: {}, ghg: {}, ghgFollow: {}, findingNotes: {}, incentiveProviders: [] };
+const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {}, platinum: {}, ghg: {}, ghgFollow: {}, findingNotes: {}, incentiveProviders: [], shipBilling: {}, invoiceExtras: {}, creditNotes: [], travelCosts: {}, tariffRules: {} };
 const KEY = 'gaf-ops-v1';
 const CHANGED = 'gaf-ops-changed';
 
