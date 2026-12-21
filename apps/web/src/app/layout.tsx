@@ -13,6 +13,7 @@ import '@/styles/responsive.css';
 import { ThemeProvider, themeInitScript } from '@/lib/theme';
 import { AuthSetup } from '@/lib/auth-setup';
 import { OfflineRegister } from '@/lib/offline';
+import { NavProgress } from '@/lib/nav-progress';
 
 const body = Source_Sans_3({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-body', display: 'swap' });
 const display = Roboto({ subsets: ['latin'], weight: ['500', '700'], variable: '--font-display', display: 'swap' });
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeProvider>
           <AuthSetup />
           <OfflineRegister />
+          <NavProgress />
           {children}
         </ThemeProvider>
       </body>

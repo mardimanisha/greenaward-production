@@ -1,6 +1,7 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/nav-progress';
 import { useMemo, useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import type { SchemeKey, WasteRecord } from '@gaf/checklist-schema';

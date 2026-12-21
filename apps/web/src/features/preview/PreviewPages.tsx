@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/nav-progress';
 import { useEffect } from 'react';
 import { AuthHeading } from '@gaf/ui';
 import { Loader } from '@/components/Loader';
@@ -20,6 +21,13 @@ const Off = () => (
 export function PreviewPicker() {
   // Leaving a preview lands here; make sure it is really over.
   useEffect(() => { stopPreview(); }, []);
+  const router = useRouter();
+  /* Go straight to the dashboard, without first loading the /preview/<role>/ page; that page stays for direct links and new tabs. */
+  const open = (role: RoleId, scheme: 'sea' | 'inland') => (e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    startPreview(role);
+    router.push(routes.dashboard(scheme));
+  };
   if (!PREVIEW_ENABLED) return <Off />;
   return (
     <>
@@ -29,8 +37,8 @@ export function PreviewPicker() {
           <div key={r.id} className="af-check" style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between', padding: '10px 14px' }}>
             <span style={{ minWidth: 0 }}><b>{r.name}</b><br /><span className="small muted">{r.description}</span></span>
             <span style={{ display: 'flex', gap: 6, flex: 'none' }}>
-              <Link className="btn sm" href={`/preview/${r.id}/`}>Seagoing</Link>
-              <Link className="btn sm" href={`/preview/${r.id}/?scheme=inland`}>Inland</Link>
+              <Link className="btn sm" href={`/preview/${r.id}/`} onNavigate={open(r.id, 'sea')}>Seagoing</Link>
+              <Link className="btn sm" href={`/preview/${r.id}/?scheme=inland`} onNavigate={open(r.id, 'inland')}>Inland</Link>
             </span>
           </div>
         ))}

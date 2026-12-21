@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/nav-progress';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@gaf/auth';
 import { applies, type SchemeKey } from '@gaf/checklist-schema';

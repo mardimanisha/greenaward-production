@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- static export, small SVG logo */
 
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/nav-progress';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { Icon, type IconName } from '../Icon';

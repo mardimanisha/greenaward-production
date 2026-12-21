@@ -10,9 +10,20 @@ export const OFFLINE_ENABLED = process.env.NODE_ENV === 'production' || process.
 const PAGES = ['/', '/sea/', '/sea/audits/', '/sea/audits/sheet/', '/sea/findings/', '/inland/', '/inland/audits/', '/inland/audits/sheet/', '/inland/findings/',
   ...(PREVIEW_ENABLED ? ['/preview/', ...PREVIEW_ROLES.map((r) => `/preview/${r}/`)] : [])];
 
-/** Asks the service worker to store the pages a surveyor needs in the field. Safe to call often. */
+const WARMED = 'gaf-offline-warmed';
+const WARM_EVERY = 30 * 60 * 1000;
+
+/**
+ * Asks the service worker to store the pages a surveyor needs in the field. Safe to call often: it runs at most
+ * every 30 minutes, so the download does not compete with the pages someone is opening on every visit.
+ */
 export function saveForOffline() {
   if (!OFFLINE_ENABLED || typeof navigator === 'undefined' || !navigator.onLine) return;
+  try {
+    const last = Number(localStorage.getItem(WARMED) ?? 0);
+    if (Date.now() - last < WARM_EVERY) return;
+    localStorage.setItem(WARMED, String(Date.now()));
+  } catch { /* storage blocked: warm anyway */ }
   void navigator.serviceWorker?.ready.then((reg) => reg.active?.postMessage({ type: 'warm', urls: PAGES }));
 }
 

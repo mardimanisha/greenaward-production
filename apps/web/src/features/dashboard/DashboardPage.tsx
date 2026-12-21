@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/nav-progress';
 import { useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';

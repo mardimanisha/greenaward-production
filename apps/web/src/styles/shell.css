@@ -117,3 +117,23 @@ main.page:focus{outline:none}
 .ws-badge .ws-switch{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--brand-ink);text-decoration:none;white-space:nowrap}
 .ws-badge .ws-switch:hover{text-decoration:underline}
 .collapsed .ws-switch{display:none}
+
+/* Navigation progress bar (lib/nav-progress.tsx): grows while a page loads, fills and fades when it is shown. */
+.nav-progress{position:fixed;inset:0 0 auto 0;height:3px;z-index:9999;pointer-events:none;opacity:0;transition:opacity .25s ease}
+.nav-progress i{display:block;height:100%;width:100%;background:var(--brand);box-shadow:0 0 8px var(--brand);transform-origin:0 50%;transform:scaleX(0)}
+.nav-progress.loading{opacity:1}
+.nav-progress.loading i{animation:nav-grow 8s cubic-bezier(.08,.6,.2,1) forwards}
+.nav-progress.done{opacity:0;transition:opacity .3s ease .15s}
+.nav-progress.done i{transform:scaleX(1);transition:transform .15s ease-out}
+@keyframes nav-grow{0%{transform:scaleX(0)}10%{transform:scaleX(.35)}100%{transform:scaleX(.92)}}
+@media (prefers-reduced-motion:reduce){.nav-progress.loading i{animation:none;transform:scaleX(.6)}}
+
+/* In-page loader shown under the sidebar and top bar while a page's code loads (app/(workspace)/[scheme]/loading.tsx). */
+.page-loading{display:grid;gap:14px;padding:4px 0}
+.page-loading .sk{border-radius:10px;background:linear-gradient(90deg,var(--line) 0%,var(--bg) 50%,var(--line) 100%);background-size:200% 100%;animation:sk-shimmer 1.2s ease-in-out infinite;opacity:.7}
+.page-loading .sk.h{height:28px;width:min(320px,60%)}
+.page-loading .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}
+.page-loading .sk.tile{height:84px}
+.page-loading .sk.big{height:260px}
+@keyframes sk-shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+@media (prefers-reduced-motion:reduce){.page-loading .sk{animation:none}}

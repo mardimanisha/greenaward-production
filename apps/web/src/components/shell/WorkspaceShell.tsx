@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
+import { useRouter } from '@/lib/nav-progress';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -13,7 +14,7 @@ import { usePlatform } from '@/lib/platform';
 import { pageFromPath, routes, type PageId } from '@/lib/routes';
 import { canOpen } from '@/lib/access';
 import { SCHEMES } from '@/lib/schemes';
-import { roleName, VISIBLE_ROLES } from '@/lib/staff';
+import { roleName, VISIBLE_ROLES, type RoleId } from '@/lib/staff';
 
 import { readStorage, writeStorage } from '@/lib/storage';
 import { useMedia } from '@/lib/use-media';
@@ -23,7 +24,7 @@ import { useLang } from '@/lib/i18n';
 export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user } = usePlatform();
+  const { user, switchRole } = usePlatform();
   const allowed = user.schemes.includes(scheme);
   const page = pageFromPath(pathname);
   const lang = useLang();
@@ -70,7 +71,11 @@ export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; childr
             <div className="preview-bar" role="status">
               <span><b>Role preview</b> · sample data, not signed in</span>
               <label className="small">View as{' '}
-                <select className="input" value={user.roles[0]} onChange={(e) => router.push(`/preview/${e.target.value}/${scheme === 'inland' ? '?scheme=inland' : ''}`)}>
+                <select className="input" value={user.roles[0]} onChange={(e) => {
+                  // Switch in place: the data is already loaded, so only the dashboard of the new role is drawn.
+                  switchRole(e.target.value as RoleId);
+                  router.push(routes.dashboard(scheme));
+                }}>
                   {VISIBLE_ROLES.map((r) => <option key={r.id} value={r.id}>{roleName(r.id, [scheme])}</option>)}
                 </select>
               </label>
@@ -88,7 +93,8 @@ export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; childr
             ) : (
               <AdminSlot.Provider value={adminSlot}>
                 {user.admin ? <AdminSection scheme={scheme} page={page} slotRef={setAdminSlot} /> : null}
-                {children}
+                {/* A new role in the preview starts each page fresh (filters, open drawers). */}
+                <Fragment key={user.id}>{children}</Fragment>
               </AdminSlot.Provider>
             )}
           </main>

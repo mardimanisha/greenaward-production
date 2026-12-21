@@ -14,7 +14,7 @@ import { migrateSaved, seed, type PlatformData, type SchemeData } from './seed';
 import { readJson, writeStorage } from './storage';
 import { SCHEMES, type SchemeConfig, type User } from './schemes';
 import { findStaff, loadStaff, toUser, type RoleId } from './staff';
-import { previewUser, readPreview, REVIEW_SITE } from './preview';
+import { previewUser, readPreview, REVIEW_SITE, startPreview } from './preview';
 import { loadApiScheme, takeEmailedNote, type ApiScheme, type Company } from './api-data';
 import { setLiveToday } from './format';
 import { loadSnapshot, saveSnapshot } from './snapshots';
@@ -41,6 +41,8 @@ interface PlatformContextValue {
   reset: () => void;
   /** A short message. Errors stay until the person closes them. */
   toast: (message: string, kind?: 'error') => void;
+  /** Role preview only: look at the console as another role at once, keeping the loaded data (no page reload). */
+  switchRole: (role: RoleId) => void;
 }
 
 const PlatformContext = createContext<PlatformContextValue | null>(null);
@@ -154,6 +156,7 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
   const setInvoices = useCallback<PlatformContextValue['setInvoices']>((scheme, invs) => {
     setRemote((r) => (r?.[scheme] ? { ...r, [scheme]: { ...r[scheme]!, invs } } : r));
   }, []);
+  const switchRole = useCallback((role: RoleId) => { startPreview(role); setPreview(role); }, []);
   const reset = useCallback(() => {
     if (raw) { setData(seed(raw)); setToastMsg('Sample data reset. Checklist content reloaded from the GAF files.'); }
   }, [raw, setToastMsg]);
@@ -167,7 +170,7 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
   if (!data || !indexes || !user || (apiOn && !preview && !remote)) return <>{loading}</>;
 
   return (
-    <PlatformContext.Provider value={{ data, remote, setRegister, setCertificates, setInvoices, indexes, user, update, reset, toast: (m, kind) => setToastMsg(m + takeEmailedNote(), kind === 'error') }}>
+    <PlatformContext.Provider value={{ data, remote, setRegister, setCertificates, setInvoices, indexes, user, update, reset, switchRole, toast: (m, kind) => setToastMsg(m + takeEmailedNote(), kind === 'error') }}>
       {children}
       {toastMsg ? (
         <div className={`toast${toastMsg.error ? ' err' : ''}`} role={toastMsg.error ? 'alert' : 'status'}>

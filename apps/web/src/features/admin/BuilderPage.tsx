@@ -1,6 +1,7 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/nav-progress';
 import { useMemo, useState } from 'react';
 import { publishChecklist } from '@/lib/api-data';
 import { applies, elKey, secKey, type Checklist, type Question, type RequirementType, type SchemeKey } from '@gaf/checklist-schema';

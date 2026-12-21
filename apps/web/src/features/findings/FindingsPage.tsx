@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/nav-progress';
 import { useMemo, useState, type MouseEvent } from 'react';
 import { SEVERITIES, severityLabel, type SchemeKey, type Severity } from '@gaf/checklist-schema';
 import { Icon } from '@/components/Icon';
