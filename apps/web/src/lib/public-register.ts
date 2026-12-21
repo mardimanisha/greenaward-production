@@ -1,20 +1,21 @@
 'use client';
 
 /**
- * The real register in the role preview: ships, companies and certificates read from the Green Award database on AWS,
+ * The real register in the role preview: ships, companies (with addresses and contacts) and certificates read from the Green Award database on AWS,
  * through the API's open route GET /v1/public/:scheme/register (no sign-in). Green Award asked to see its own data
  * load in the preview while sign-in is still being built. Audits, applications and the other screens keep their samples.
  */
 import { createContext, useContext } from 'react';
 import { splitLevel, type SchemeKey } from '@gaf/checklist-schema';
-import type { Company, RegisterVessel } from './api-data';
+import type { Company, ContactInfo, RegisterVessel } from './api-data';
 import type { Certificate } from './operations';
 import { SCHEMES, type ShipType } from './schemes';
 
-/** What the API sends (apps/api/src/modules/register/public-register.ts). */
+/** What the API sends (apps/api/src/modules/register/public-register.ts). Details and contacts are missing from an API from before them. */
 interface PublicRegister {
-  companies: { id: string; name: string; country: string | null; ships: number }[];
-  ships: { id: string; name: string; ref: string; type: string; flag: string | null; built: number | null; homePort: string | null; companyId: string; company: string }[];
+  companies: ({ id: string; name: string; country: string | null; ships: number; contacts?: ContactInfo[] } & Partial<Pick<Company,
+    'address' | 'postalAddress' | 'invoiceAddress' | 'invoiceEmail' | 'moreInvoiceEmails' | 'email' | 'moreEmails' | 'phone' | 'website' | 'vat' | 'registration' | 'imoNumber'>>)[];
+  ships: { id: string; name: string; ref: string; type: string; flag: string | null; built: number | null; homePort: string | null; companyId: string; company: string; owner?: string | null; invoiceEmails?: string[]; contacts?: ContactInfo[] }[];
   certificates: { number: string; kind: 'Ship' | 'Office'; ship: string | null; company: string; level: string | null; issued: string; expires: string }[];
 }
 
@@ -47,12 +48,16 @@ export function toRealRegister(scheme: SchemeKey, r: PublicRegister): RealRegist
   const vessels: RegisterVessel[] = r.ships.map((s) => ({
     id: s.id, name: s.name, ref: s.ref, type: types.idOf(s.type), company: s.company, companyId: s.companyId,
     flag: s.flag ?? '', built: s.built, homePort: s.homePort, active: true,
+    owner: s.owner ?? undefined, invoiceEmails: s.invoiceEmails ?? [], contacts: s.contacts ?? [],
   }));
   const companyOf = new Map(r.companies.map((c) => [c.id, c]));
   const companies: Company[] = r.companies.map((c) => ({
-    id: c.id, name: c.name, country: c.country, state: 'active', vessels: c.ships, contacts: [],
-    address: null, postalAddress: null, invoiceAddress: null, invoiceEmail: null, vat: null, registration: null, imoNumber: null, website: null, phone: null, email: null,
-    moreEmails: [], moreInvoiceEmails: [],
+    id: c.id, name: c.name, country: c.country, state: 'active', vessels: c.ships,
+    // Company contacts cover all its ships unless staff limit them (that is not sent here).
+    contacts: (c.contacts ?? []).map((p) => ({ ...p, allVessels: true, vesselIds: [] })),
+    address: c.address ?? null, postalAddress: c.postalAddress ?? null, invoiceAddress: c.invoiceAddress ?? null, invoiceEmail: c.invoiceEmail ?? null,
+    vat: c.vat ?? null, registration: c.registration ?? null, imoNumber: c.imoNumber ?? null, website: c.website ?? null, phone: c.phone ?? null, email: c.email ?? null,
+    moreEmails: c.moreEmails ?? [], moreInvoiceEmails: c.moreInvoiceEmails ?? [],
     shipTypes: [...new Set(vessels.filter((v) => v.companyId === c.id).map((v) => v.type))],
   }));
   // Certificates name their ship and company; the ship is found by both, so two ships of the same name stay apart.

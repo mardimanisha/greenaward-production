@@ -207,7 +207,7 @@ describe('end-to-end: Seagoing application to certificate, with every email', { 
     expect(cert.replyTo).toBe('info@greenaward.org');
     // The certificate itself is attached as a PDF, and staff can download the same file from the console.
     const file = `${issued.body.number}-v1.pdf`;
-    expect(cert.attachments).toEqual([expect.objectContaining({ filename: file, contentType: 'application/pdf' })]);
+    expect(cert.attachments).toEqual(expect.arrayContaining([expect.objectContaining({ filename: file, contentType: 'application/pdf' })])); // with the logo and level seals
     const attached = Buffer.from(cert.attachments![0]!.content);
     expect(attached.subarray(0, 5).toString('latin1')).toBe('%PDF-');
     expect(cert.text).toContain(`The certificate is attached as a PDF (${file})`);

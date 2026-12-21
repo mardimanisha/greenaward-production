@@ -6,7 +6,7 @@ import { publicRegister, type PublicRegister } from './public-register';
 
 const KEEP_MS = 5 * 60_000;
 
-/** Ships, companies and certificates for the role preview, without signing in. Read-only, and only the fields in public-register.ts. */
+/** Ships, companies (with contacts and addresses) and certificates for the role preview, without signing in. Read-only, and only the fields in public-register.ts. Private caching only: it holds contact details. */
 @Controller('public')
 export class PublicRegisterController {
   /** Kept for five minutes, so repeated visits without a sign-in do not load the database. */
@@ -14,7 +14,7 @@ export class PublicRegisterController {
 
   constructor(private readonly database: DatabaseService) {}
 
-  @Get(':scheme/register') @Public() @Header('Cache-Control', 'public, max-age=300') @Header('X-Robots-Tag', 'noindex')
+  @Get(':scheme/register') @Public() @Header('Cache-Control', 'private, max-age=300') @Header('X-Robots-Tag', 'noindex')
   register(@Param('scheme') scheme: string): Promise<PublicRegister> {
     if (scheme !== 'sea' && scheme !== 'inland') throw new NotFoundException();
     const had = this.kept.get(scheme);

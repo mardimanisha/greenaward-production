@@ -117,7 +117,7 @@ export function useLocalRegister(scheme: string, vessels: Pick<RegisterVessel, '
   }, [scheme, vessels, store, companyIdOf, real]);
   const people = (s: Store, id: string) => s.people[id] ?? companies.find((x) => x.id === id)?.contacts ?? [];
 
-  const shipContacts = useCallback((v: Pick<Vessel, 'id' | 'ref'>): ContactInfo[] => store.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], [store.ships]);
+  const shipContacts = useCallback((v: Pick<Vessel, 'id' | 'ref'>): ContactInfo[] => store.ships[v.id] ?? (v as RegisterVessel).contacts ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], [store.ships]);
 
   return {
     companies,
@@ -133,13 +133,13 @@ export function useLocalRegister(scheme: string, vessels: Pick<RegisterVessel, '
       return created;
     },
     addShipContact: (v: Pick<Vessel, 'id' | 'ref'>, input: ContactInput) => save((s) => {
-      return { ...s, ships: { ...s.ships, [v.id]: addContact(s.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], newId('vc'), input) } };
+      return { ...s, ships: { ...s.ships, [v.id]: addContact(s.ships[v.id] ?? (v as RegisterVessel).contacts ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], newId('vc'), input) } };
     }),
     updateShipContact: (v: Pick<Vessel, 'id' | 'ref'>, id: string, input: Partial<ContactInput>) => save((s) => {
-      return { ...s, ships: { ...s.ships, [v.id]: changeContact(s.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], id, input) } };
+      return { ...s, ships: { ...s.ships, [v.id]: changeContact(s.ships[v.id] ?? (v as RegisterVessel).contacts ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], id, input) } };
     }),
     removeShipContact: (v: Pick<Vessel, 'id' | 'ref'>, id: string) => save((s) => {
-      return { ...s, ships: { ...s.ships, [v.id]: removeContact(s.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], id) } };
+      return { ...s, ships: { ...s.ships, [v.id]: removeContact(s.ships[v.id] ?? (v as RegisterVessel).contacts ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], id) } };
     }),
   };
 }
