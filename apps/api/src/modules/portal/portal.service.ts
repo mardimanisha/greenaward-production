@@ -358,11 +358,13 @@ export class PortalService {
       const vessel = await this.resolveVessel(tx, w, dto);
       const open = await tx.application.findFirst({ where: { vesselId: vessel.id, status: { in: [...OPEN_APPLICATION] }, programme: sameTrack(dto.programme) }, select: { ref: true } });
       if (open) throw new ConflictException(`${vessel.name} already has ${isShipWaste(dto.programme) ? 'a Ship Waste module application' : 'an application'} in progress (${open.ref}).`);
-      const certified = await tx.certificate.findFirst({ where: { vesselId: vessel.id, withdrawnAt: null, expiresOn: { gt: todayUtc() } }, select: { number: true } });
+      const certified = await tx.certificate.findFirst({ where: { vesselId: vessel.id, withdrawnAt: null, expiresOn: { gt: todayUtc() } }, select: { number: true, expiresOn: true } });
       if (certified) {
         throw new ConflictException(isShipWaste(dto.programme)
           ? `${vessel.name} is Green Award certified (${certified.number}), so it does not need a Ship Waste module application or an extra verification. Contact Green Award for more information.`
-          : `${vessel.name} is already certified (${certified.number}). Green Award plans the renewal with you.`);
+          : scheme === 'inland'
+            ? `${vessel.name} is already certified (${certified.number}). Inland vessels apply again every 3 years: send the new application once this certificate has expired, on ${ymd(certified.expiresOn)}.`
+            : `${vessel.name} is already certified (${certified.number}). Green Award plans the renewal with you.`);
       }
 
       const officeNeeded = await this.officeNeeded(tx, w, dto.programme);

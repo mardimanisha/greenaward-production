@@ -114,8 +114,8 @@ export const sampleApplications = (scheme: SchemeKey): Application[] => (scheme 
   : [
     sample({ id: 'ap11', kind: 'ship', ref: 'APP-2026-0042', company: 'Van Dijk Binnenvaart', contact: 'Joost van Dijk', email: 'joost@example.org', received: '2026-11-22', source: 'Public website', ship: { name: 'Rijnvaart 12', type: 'dry', number: '02341188', flag: 'NL' } }),
     sample({ id: 'ap12', kind: 'ship', ref: 'APP-2026-0039', company: 'Rheinland Tankschiff GmbH', contact: 'Katrin Vogel', email: 'katrin@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Lorelei', type: 'tanker', number: '04812290', flag: 'DE' } }),
-    // Already on the register: one from its own company, one from another company.
-    sample({ id: 'ap13', kind: 'ship', ref: 'APP-2026-0045', company: 'Van Dijk Binnenvaart', contact: 'Joost van Dijk', email: 'joost@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Rijnvaart 7', type: 'dry', number: '0233 4567', flag: 'NL' } }),
+    // Already on the register: a renewal after 3 years, and one from another company than the register has.
+    sample({ id: 'ap15', kind: 'ship', ref: 'APP-2026-0047', company: 'Delta Container Barging', contact: 'Mark Hofman', email: 'mark@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Waalstroom', type: 'container', number: '02336789', flag: 'NL' } }),
     sample({ id: 'ap14', kind: 'ship', ref: 'APP-2026-0046', company: 'Mosel Reederei KG', contact: 'Paul Braun', email: 'paul@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Mosella', type: 'tanker', number: '04801234', flag: 'DE' } }),
     sample({ id: 'cr11', kind: 'company', ref: 'REG-2026-0013', company: 'Waal Cargo BV', contact: 'Mila Peeters', email: 'mila@example.org', received: '2026-11-20', source: 'Client Portal', organisation: { type: 'Inland vessel owner or operator', country: 'Netherlands' } }),
   ]);

@@ -236,6 +236,21 @@ describe('Client Portal routes', () => {
       await call('post', '/v1/portal/inland/applications', 'joost', { vessel: { name: 'Short', ref: '0233', type: 'tanker' }, programme: 'cargo', answers: {}, form: [] }).expect(400);
     });
 
+    it('takes a new inland application once the 3-year certificate has expired, for the same vessel', async () => {
+      const db = a.t.prisma;
+      const company = await db.company.findFirstOrThrow({ where: { scheme: 'inland', name: 'Van Dijk Binnenvaart' } });
+      const type = await db.shipType.findFirstOrThrow({ where: { scheme: 'inland', code: 'tanker' } });
+      const vessel = await db.vessel.create({ data: { scheme: 'inland', name: 'Renewal One', ref: '02339977', shipTypeId: type.id, companyId: company.id } });
+      const cert = await db.certificate.create({ data: { scheme: 'inland', scope: 'ship', number: 'GA-I-TEST-1', companyId: company.id, vesselId: vessel.id, level: 'Gold', issuedOn: new Date(`${plus(-1000)}T00:00:00Z`), expiresOn: new Date(`${plus(90)}T00:00:00Z`) } });
+      const again = { vessel: { name: 'Renewal One', ref: '02339977', type: 'tanker' }, programme: 'cargo', answers: {}, form: [] };
+      const early = await call('post', '/v1/portal/inland/applications', 'joost', again).expect(409);
+      expect(early.body.message).toContain('apply again every 3 years');
+      await db.certificate.update({ where: { id: cert.id }, data: { expiresOn: new Date(`${plus(-1)}T00:00:00Z`) } });
+      const res = await call('post', '/v1/portal/inland/applications', 'joost', again).expect(201);
+      expect((await db.application.findUniqueOrThrow({ where: { id: res.body.id } })).vesselId).toBe(vessel.id);
+      expect(await db.vessel.count({ where: { scheme: 'inland', ref: '02339977' } })).toBe(1);
+    });
+
     it('adds files to an open application of the company only', async () => {
       const app = await a.t.prisma.application.findFirstOrThrow({ where: { ref: 'APP-S-1043' } });
       await call('post', `/v1/portal/sea/applications/${app.id}/files`, 'sanne', { files: [{ name: 'crew-list.pdf' }] }).expect(201);

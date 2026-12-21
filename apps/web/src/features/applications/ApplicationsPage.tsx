@@ -1,11 +1,11 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import type { SchemeKey, WasteRecord } from '@gaf/checklist-schema';
 import { decideApplication, loadInvoices } from '@/lib/api-data';
-import { applicationFee, invoices, money } from '@/lib/operations';
+import { applicationFee, currentCerts, invoices, money } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
 import { useLocalRegister } from '@/lib/register-local';
 import { PageHead } from '@/components/PageHead';
@@ -57,12 +57,17 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
   /**
    * Compares an application with what is in the system. With the API on, the ship was put on the register with the application
    * (the API refuses a number that belongs to another company), so there only a second application is worth telling.
+   * Inland vessels apply again every 3 years: a vessel that is already there is a renewal, not a double application.
    */
+  const certs = useMemo(() => currentCerts(S, ops, sd), [S, ops, sd]);
   const check = (a: Application): RegisterCheck => {
-    const vessel = a.ship && !a.shipWaste && !remote ? S.vessels.find((v) => sameShip(v.ref, a.ship!.number)) : undefined;
+    const known = a.ship && !a.shipWaste ? S.vessels.find((v) => sameShip(v.ref, a.ship!.number)) : undefined;
+    const last = known && scheme === 'inland' ? certs.get(known.id) : undefined;
+    const vessel = !remote || (last && last.issued < a.received) ? known : undefined;
     const company = remote ? undefined : S.vessels.find((v) => sameCompany(v.company, a.company))?.company ?? local.companies.find((c) => sameCompany(c.name, a.company))?.name;
+    const otherCompany = !!vessel && !sameCompany(vessel.company, a.company);
     return {
-      vessel, company, otherCompany: !!vessel && !sameCompany(vessel.company, a.company),
+      vessel, company, otherCompany, renewal: scheme === 'inland' && !!vessel && !otherCompany, lastCertificate: last,
       others: a.ship ? sd.applications.filter((x) => x.id !== a.id && isOpen(x) && x.ship && !!x.shipWaste === !!a.shipWaste && sameShip(x.ship.number, a.ship!.number)) : [],
     };
   };
@@ -70,7 +75,7 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
   const flag = (a: Application) => {
     if (!isOpen(a)) return null;
     const c = check(a);
-    return c.otherCompany ? 'On the register under another company' : c.vessel ? 'Already on the register' : c.others.length ? `Also applied in ${c.others.map((x) => x.ref).join(', ')}` : null;
+    return c.otherCompany ? 'On the register under another company' : c.renewal ? 'Renewal' : c.vessel ? 'Already on the register' : c.others.length ? `Also applied in ${c.others.map((x) => x.ref).join(', ')}` : null;
   };
 
   const show = (id?: string) => router.replace(routes.applications(scheme, id), { scroll: false });
@@ -84,7 +89,7 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
         const saved = await decideApplication(selected.id, next, note);
         update((d) => ({ ...d, applications: d.applications.map((a) => (a.id === saved.id ? saved : a)) }));
         if (saved.feeInvoice && can(user, 'invoices.view')) await loadInvoices(scheme).then(setInvoices).catch(() => undefined);
-        toast(`${applicationTitle(selected)}: ${saved.status === 'Accepted' ? 'accepted, ready for its ' + (saved.shipWaste ? 'onboard verification' : 'first ' + S.audit.toLowerCase()) : applicationStatusLabel(saved.status).toLowerCase()}.${saved.feeInvoice ? ` Application fee invoice ${saved.feeInvoice.number} was created${saved.feeInvoice.financeNotified ? ' and Finance was emailed' : ''}.` : ''}`);
+        toast(`${applicationTitle(selected)}: ${saved.status === 'Accepted' ? 'accepted, ready for its ' + (saved.shipWaste ? 'onboard verification' : (check(selected).renewal ? 'next ' : 'first ') + S.audit.toLowerCase()) : applicationStatusLabel(saved.status).toLowerCase()}.${saved.feeInvoice ? ` Application fee invoice ${saved.feeInvoice.number} was created${saved.feeInvoice.financeNotified ? ' and Finance was emailed' : ''}.` : ''}`);
         return null;
       } catch (e) {
         return e instanceof ApiError ? e.message : 'The decision could not be saved. Try again.';
@@ -106,7 +111,7 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
       registered: vessel ? [...d.registered, vessel] : d.registered,
       waste: next === 'Accepted' && selected.shipWaste ? withWasteFrom(d.waste ?? SAMPLE_WASTE, selected) : d.waste,
     }));
-    toast(vessel ? `${vessel.name} is now on the ${S.unit.toLowerCase()} register.${billed}` : accepting ? `Accepted. ${found.vessel!.name} was already on the register, so no second record was made.${billed}` : next === 'Accepted' && selected.shipWaste ? `${applicationTitle(selected)}: accepted, ready for its onboard verification.` : `${applicationTitle(selected)}: ${applicationStatusLabel(next).toLowerCase()}.`);
+    toast(vessel ? `${vessel.name} is now on the ${S.unit.toLowerCase()} register.${billed}` : accepting && found.renewal ? `Renewal accepted. ${found.vessel!.name} is ready for its next ${S.audit.toLowerCase()}.` : accepting ? `Accepted. ${found.vessel!.name} was already on the register, so no second record was made.${billed}` : next === 'Accepted' && selected.shipWaste ? `${applicationTitle(selected)}: accepted, ready for its onboard verification.` : `${applicationTitle(selected)}: ${applicationStatusLabel(next).toLowerCase()}.`);
     return null;
   };
 
@@ -155,7 +160,7 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
                 </td>
                 {a.ship ? (
                   <>
-                    <td><div style={{ fontWeight: 600 }}>{a.ship.name}</div><div className="small muted">{typeName(S, a.ship.type)}{a.ship.flag ? ` · ${a.ship.flag}` : ''}</div>{flag(a) ? <span className="pill warn">{flag(a)}</span> : null}</td>
+                    <td><div style={{ fontWeight: 600 }}>{a.ship.name}</div><div className="small muted">{typeName(S, a.ship.type)}{a.ship.flag ? ` · ${a.ship.flag}` : ''}</div>{flag(a) ? <span className={`pill ${flag(a) === 'Renewal' ? 'brand' : 'warn'}`}>{flag(a)}</span> : null}</td>
                     <td className="mono small">{a.ship.number}</td>
                     <td>{a.company}</td>
                     {programmes ? <td>{a.shipWaste ? <span className="pill neutral">{programmeLabel(a)}</span> : programmeLabel(a)}</td> : null}
@@ -179,7 +184,7 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
       <p className="hint">{ship
         ? (remote
           ? `The ${S.unit.toLowerCase()} is on the ${S.units} register as soon as the client applies. Accepting completes the initial review, so its first ${S.audit.toLowerCase()} can be planned.`
-          : `Accepting an application adds the ${S.unit.toLowerCase()} to the ${S.units} register, ready for its first ${S.audit.toLowerCase()}. If the ${S.idLabel} number is already there, the application uses that record: nothing is added twice.`) + (programmes ? ' A Ship Waste module application leads to an onboard verification instead.' : '')
+          : `Accepting an application adds the ${S.unit.toLowerCase()} to the ${S.units} register, ready for its first ${S.audit.toLowerCase()}. ${scheme === 'inland' ? 'Vessels apply again every 3 years: such a renewal uses the vessel’s own record and leads to its next inspection.' : `If the ${S.idLabel} number is already there, the application uses that record: nothing is added twice.`}`) + (programmes ? ' A Ship Waste module application leads to an onboard verification instead.' : '')
         : 'Approving a company confirms that Green Award has checked the organisation. It does not register any ships.'}</p>
 
       {selected ? <ApplicationDrawer key={selected.id} S={S} app={selected} check={check(selected)} fee={!remote && scheme === 'sea' && selected.ship && !selected.shipWaste ? applicationFee(scheme, ops) : 0}
