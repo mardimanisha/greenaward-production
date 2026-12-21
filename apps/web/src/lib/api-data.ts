@@ -204,6 +204,14 @@ export const moveChecklistStart = (scheme: SchemeKey, id: string, startsOn: stri
 export const assignChecklist = (scheme: SchemeKey, body: { shipType: string; auditType: string; checklistId: string | null }) =>
   api<{ shipType: string; auditType: string; checklistId: string | null }>(`/${scheme}/matrix`, { method: 'PUT', body });
 
+/** One visit in the shared calendar: who goes to which ship, and when. No answers or scores. */
+export interface CalendarVisit {
+  id: string; kind: 'audit' | 'ship-waste'; ref: string | null; vessel: string; vesselRef: string;
+  /** Null for a ship waste verification. */
+  auditType: string | null; person: string; date: string; days: number; place: string | null; status: string;
+}
+export const loadCalendar = (scheme: SchemeKey, from: string, to: string) => api<CalendarVisit[]>(`/${scheme}/calendar?from=${from}&to=${to}`);
+
 export const planAudit =(scheme: SchemeKey, body: { vesselId: string; auditType: string; plannedDate: string; place?: string; auditorUserId?: string; notifyClient?: boolean }) =>
   api<ApiAudit>(`/${scheme}/audits`, { method: 'POST', body }).then(noteEmailed).then((a) => { const x = withFindings(a); remember(x); return x; });
 

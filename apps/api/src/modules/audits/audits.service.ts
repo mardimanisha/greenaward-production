@@ -13,7 +13,7 @@ import { auditAssigned, auditPlanned, auditResult, auditSubmitted, findingClosed
 import type { EmissionLevel, Prisma } from '../../generated/prisma/client';
 import { SHIP_WASTE } from '../applications/programmes';
 import type { AssignChecklistDto, CloseFindingDto, MoveChecklistStartDto, PlanAuditDto, PublishChecklistDto, RaiseFindingDto, RescheduleAuditDto, ReturnAuditDto, SaveAnswersDto, SaveDocumentsDto, SaveEnginesDto, SetFindingDto } from './audits.dto';
-import { AUDIT_INCLUDE, type AuditRow, CHECKLIST_INCLUDE, QUESTION_INCLUDE, auditShape, checklistShape, day, elementShape, findingShape, questionShape, sectionShape } from './shapes';
+import { AUDIT_INCLUDE, type AuditRow, CHECKLIST_INCLUDE, QUESTION_INCLUDE, STATUS_LABEL, auditShape, checklistShape, day, elementShape, findingShape, questionShape, sectionShape } from './shapes';
 
 const LEVEL: Record<string, EmissionLevel> = { Unknown: 'Unknown', 'CCR 1': 'CCR1', 'CCR 2': 'CCR2', 'EU Stage V': 'EUStageV', Zero: 'Zero' };
 const date = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`);
@@ -261,6 +261,38 @@ export class AuditsService {
     const names = await this.names(rows.map((r) => r.auditorUserId));
     const notes = await this.returnNotes(rows);
     return rows.map((r) => ({ ...auditShape(r, undefined, names.get(r.auditorUserId ?? ''), this.keys), returnNote: notes.get(r.id) ?? null }));
+  }
+
+  /**
+   * The shared calendar: every audit and ship waste visit in a period, also a colleague's. Only who, where and when;
+   * the audit itself stays closed to other surveyors (load).
+   */
+  async calendar(scheme: SchemeKey, from: string, to: string) {
+    const start = date(from), end = date(to);
+    if (end < start || end.getTime() - start.getTime() > 100 * 864e5) throw new BadRequestException('Choose a period of at most 100 days.');
+    const [audits, waste] = await Promise.all([
+      this.db.audit.findMany({
+        // An audit of several days can start before the period.
+        where: { scheme, plannedDate: { gte: new Date(start.getTime() - 60 * 864e5), lte: end } },
+        select: { id: true, ref: true, auditorUserId: true, plannedDate: true, days: true, place: true, status: true, vessel: { select: { name: true, ref: true } }, auditType: { select: { code: true } } },
+        orderBy: [{ plannedDate: 'asc' }, { ref: 'asc' }],
+      }),
+      scheme === 'sea' ? this.db.shipWasteVerification.findMany({
+        where: { visitOn: { gte: start, lte: end }, closedOn: null }, orderBy: { visitOn: 'asc' },
+        select: { id: true, imo: true, name: true, verifierId: true, visitOn: true, verifiedOn: true, port: true, vessel: { select: { name: true } } },
+      }) : [],
+    ]);
+    const names = await this.names([...audits.map((a) => a.auditorUserId), ...waste.map((w) => w.verifierId)]);
+    return [
+      ...audits.filter((a) => a.plannedDate.getTime() + (Math.max(1, a.days) - 1) * 864e5 >= start.getTime()).map((a) => ({
+        id: a.id, kind: 'audit' as const, ref: a.ref, vessel: a.vessel.name, vesselRef: a.vessel.ref, auditType: a.auditType.code,
+        person: names.get(a.auditorUserId ?? '') ?? '', date: day(a.plannedDate)!, days: a.days, place: a.place, status: STATUS_LABEL[a.status],
+      })),
+      ...waste.map((w) => ({
+        id: w.id, kind: 'ship-waste' as const, ref: null, vessel: w.vessel?.name ?? w.name ?? '', vesselRef: w.imo, auditType: null,
+        person: names.get(w.verifierId ?? '') ?? '', date: day(w.visitOn)!, days: 1, place: w.port, status: w.verifiedOn ? 'Visited' : 'Planned',
+      })),
+    ];
   }
 
   /** Why a reviewer sent an audit back, for audits that are being corrected now. Read from the activity log, where returnToAuditor keeps it. */

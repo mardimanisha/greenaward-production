@@ -18,6 +18,7 @@ import { useOps } from '@/lib/ops-store';
 import { isActive, planAudit } from '@/lib/api-data';
 import { portOf } from '@/lib/operations';
 import { findPort, formatPlace } from '@/lib/ports';
+import { SharedCalendar } from './SharedCalendar';
 import { PlaceField, type PlaceValue } from '@/components/PlaceField';
 
 /** The register can hold thousands of ships: the list shows this many, the search finds the rest. */
@@ -163,7 +164,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
         </div>
       ) : null}
 
-      {step === 3 && vessel && at && res ? (
+      {step === 3 && vessel && at && res ? (<>
         <div className="grid2">
           <div className="card" style={{ padding: 18, display: 'grid', gap: 14, alignContent: 'start' }}>
             <h2>Plan</h2>
@@ -219,7 +220,8 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             })()}
           </div>
         </div>
-      ) : null}
+        <SharedCalendar scheme={scheme} date={date || undefined} />
+      </>) : null}
     </>
   );
 }

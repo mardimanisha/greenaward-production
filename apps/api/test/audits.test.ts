@@ -62,6 +62,28 @@ describe('audits', { timeout: 90_000 }, () => {
     expect((await http().get('/v1/sea/audits').set('Authorization', await as(MANAGER)).expect(200)).body).toHaveLength(1);
   });
 
+  it('shows every surveyor who attends which ship in the shared calendar, and nothing more', async () => {
+    const cal = async (u: string, q = 'from=2027-01-01&to=2027-01-31', scheme = 'sea') => http().get(`/v1/${scheme}/calendar?${q}`).set('Authorization', await as(u));
+    await a.t.prisma.shipWasteVerification.create({ data: { imo: '9000001', name: 'Waste Visitor', met: [], startedOn: new Date('2027-01-02'), visitOn: new Date('2027-01-12'), port: 'Rotterdam', verifierId: SURVEYOR } });
+    const seen = await cal(OTHER);
+    expect(seen.status).toBe(200);
+    const { name, ref } = await a.t.prisma.vessel.findUniqueOrThrow({ where: { id: vesselId } });
+    const visit = seen.body.find((x: { id: string }) => x.id === auditId);
+    expect(visit).toEqual({ id: auditId, kind: 'audit', ref: expect.any(String), vessel: name, vesselRef: ref, auditType: auditType(), person: 'Rahul Menon', date: '2027-01-20', days: 1, place: null, status: 'Planned' });
+    expect(seen.body).toContainEqual(expect.objectContaining({ kind: 'ship-waste', vessel: 'Waste Visitor', person: 'Rahul Menon', date: '2027-01-12', place: 'Rotterdam' }));
+    // The audit itself stays closed to a colleague.
+    await http().get(`/v1/audits/${auditId}`).set('Authorization', await as(OTHER)).expect(404);
+    // An audit of three days is still there on its last day, and gone the day after.
+    await a.t.prisma.audit.update({ where: { id: auditId }, data: { days: 3 } });
+    const has = async (d: string) => (await cal(OTHER, `from=${d}&to=${d}`)).body.some((x: { id: string }) => x.id === auditId);
+    expect([await has('2027-01-19'), await has('2027-01-22'), await has('2027-01-23')]).toEqual([false, true, false]);
+    await a.t.prisma.audit.update({ where: { id: auditId }, data: { days: 1 } });
+    expect((await cal(INLAND)).status).toBe(403); // other workspace
+    expect((await cal(INLAND, undefined, 'inland')).body).toEqual([]);
+    expect((await cal(OTHER, 'from=2027-01-01')).status).toBe(400);
+    expect((await cal(OTHER, 'from=2020-01-01&to=2027-01-31')).status).toBe(400);
+  });
+
   it('keeps the documents and notes of an audit', async () => {
     const put = async (u: string, body: object) => http().put(`/v1/audits/${auditId}/documents`).set('Authorization', await as(u)).send(body);
     expect((await put(OTHER, { notes: 'x' })).status).toBe(404);

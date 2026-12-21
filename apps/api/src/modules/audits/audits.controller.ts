@@ -1,8 +1,8 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { RequirePermission } from '../../auth/access.decorators';
 import { CurrentActor, type Actor } from '../../auth/actor';
-import { AssignChecklistDto, CloseFindingDto, MoveChecklistStartDto, PlanAuditDto, PublishChecklistDto, RaiseFindingDto, RescheduleAuditDto, ReturnAuditDto, SaveAnswersDto, SaveDocumentsDto, SaveEnginesDto, SetFindingDto } from './audits.dto';
+import { AssignChecklistDto, CalendarQueryDto, CloseFindingDto, MoveChecklistStartDto, PlanAuditDto, PublishChecklistDto, RaiseFindingDto, RescheduleAuditDto, ReturnAuditDto, SaveAnswersDto, SaveDocumentsDto, SaveEnginesDto, SetFindingDto } from './audits.dto';
 import { AuditsService } from './audits.service';
 
 /** Question bank, checklists and assignment matrix (read). Changes to them come with the builder (next step). */
@@ -45,6 +45,10 @@ export class AuditsController {
 
   @Get(':scheme/audits') @RequirePermission(...SEE)
   list(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey) { return this.audits.list(a, scheme); }
+
+  /** Who attends which ship, for everyone who does or plans audits: no answers, scores or findings. */
+  @Get(':scheme/calendar') @RequirePermission(...SEE)
+  calendar(@Param('scheme') scheme: SchemeKey, @Query() q: CalendarQueryDto) { return this.audits.calendar(scheme, q.from, q.to); }
 
   @Post(':scheme/audits') @RequirePermission('audits.plan')
   plan(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey, @Body() dto: PlanAuditDto) { return this.audits.plan(a, scheme, dto); }

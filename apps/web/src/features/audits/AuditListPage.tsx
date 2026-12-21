@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { AuditStatus, SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
@@ -14,6 +14,7 @@ import { can, visibleAudits } from '@/lib/access';
 import { atName, typeName } from '@/lib/schemes';
 import { currentCerts } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
+import { SharedCalendar } from './SharedCalendar';
 
 const STATUSES: AuditStatus[] = ['Planned', 'In progress', 'Submitted', 'Approved'];
 
@@ -25,6 +26,7 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
   const router = useRouter();
   const { ops } = useOps();
   const certOf = useMemo(() => currentCerts(S, ops, sd), [S, ops, sd]);
+  const [calendar, setCalendar] = useState(useSearchParams().get('view') === 'calendar');
   const [status, setStatus] = useState('all');
   const [type, setType] = useState('all');
   const [q, setQ] = useState('');
@@ -38,6 +40,11 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
       <PageHead icon="clipboard" title={mine ? `My ${S.audits.toLowerCase()}` : S.audits} sub={mine ? `${S.audits} assigned to you. Every ${S.audit.toLowerCase()} keeps the checklist version it started with.` : `Every ${S.audit.toLowerCase()} keeps the checklist version it started with.`}>
         {can(user, 'audits.plan') ? <Link className="btn primary" href={routes.newAudit(scheme)}><Icon n="plus" s={16} />Plan {S.audit.toLowerCase()}</Link> : null}
       </PageHead>
+      <div className="seg" role="group" aria-label="View" style={{ justifySelf: 'start' }}>
+        <button type="button" className={calendar ? '' : 'on'} aria-pressed={!calendar} onClick={() => setCalendar(false)}>{mine ? `My ${S.audits.toLowerCase()}` : 'List'}</button>
+        <button type="button" className={calendar ? 'on' : ''} aria-pressed={calendar} onClick={() => setCalendar(true)}>Shared calendar</button>
+      </div>
+      {calendar ? <SharedCalendar scheme={scheme} /> : <>
       <div className="toolbar">
         <input className="input" id="aq" aria-label={`Search ${S.audits.toLowerCase()}`} placeholder={`Search ${S.unit.toLowerCase()}, reference, company`} value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input" id="ast" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -74,6 +81,7 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
           </tbody>
         </table>
       </div>
+      </>}
     </>
   );
 }

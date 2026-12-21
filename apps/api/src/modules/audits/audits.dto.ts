@@ -30,6 +30,12 @@ export class AssignChecklistDto {
   @IsOptional() @IsUUID() checklistId?: string | null;
 }
 
+/** The period the shared calendar shows. */
+export class CalendarQueryDto {
+  @IsDateString({ strict: true }) from!: string;
+  @IsDateString({ strict: true }) to!: string;
+}
+
 export class PlanAuditDto {
   @IsUUID() vesselId!: string;
   /** Audit type code, e.g. "ship" or "office". */
