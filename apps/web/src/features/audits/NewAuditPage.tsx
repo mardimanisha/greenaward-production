@@ -13,6 +13,7 @@ import { atName, personFor, typeName } from '@/lib/schemes';
 import { availabilityOn } from '@/lib/availability';
 import { fmtDate, TODAY } from '@/lib/format';
 import { engineScore } from '@gaf/scoring-engine';
+import { checklistOn, inMatrix, upcoming } from '@/lib/assignments';
 import { useOps } from '@/lib/ops-store';
 import { isActive, planAudit } from '@/lib/api-data';
 import { portOf } from '@/lib/operations';
@@ -55,12 +56,17 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const placeText = formatPlace(place.port, place.cc);
   const placeOk = !place.cc || /^[A-Z]{2}$/.test(place.cc.trim().toUpperCase());
 
+  /* The version in use on the chosen date. When the first one only starts later, that one with its start date. */
   const resolve = (atId: string) => {
     if (!vessel) return null;
-    const cl = sd.checklists.find((c) => c.id === sd.assignments[`${vessel.type}|${atId}`]);
+    const key = `${vessel.type}|${atId}`;
+    const on = date || TODAY;
+    const now = checklistOn(sd, key, on);
+    const next = upcoming(sd, key, on)[0];
+    const cl = sd.checklists.find((c) => c.id === (now ?? next?.checklistId));
     if (!cl) return null;
     const n = cl.items.filter((id) => { const x = ix.q.get(id); return !!x && applies(x, [vessel.type]); }).length;
-    return { cl, n };
+    return { cl, n, startsLater: now ? undefined : next?.from, next: now ? next : undefined };
   };
   const res = at ? resolve(at) : null;
   /* Only people free on the chosen date can be picked; a choice that is no longer free falls back to the first free person. */
@@ -74,7 +80,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const who = at ? personFor(S, at) : S.person;
   const planning = useRef(false);
   const create = async () => {
-    if (!vessel || !at || !res || !person || !placeOk || planning.current) return;
+    if (!vessel || !at || !res || !person || !placeOk || res.startsLater || planning.current) return;
     if (remote) {
       planning.current = true;
       // Saved in the Green Award API, which pins the checklist from the matrix and gives the reference.
@@ -115,7 +121,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
           {matches.length > MAX_SHOWN ? <p className="hint">Showing {MAX_SHOWN} of {matches.length} {S.units.toLowerCase()}. Search to find the one you need.</p> : null}
           <div className="pick">
             {vessels.map((v) => {
-              const has = S.auditTypes.some((t) => sd.assignments[`${v.type}|${t.id}`]);
+              const has = S.auditTypes.some((t) => inMatrix(sd, `${v.type}|${t.id}`));
               return (
                 <button key={v.id} className={`opt${vid === v.id ? ' on' : ''}`} onClick={() => { setVid(v.id); setAt(null); setPlaceEdit(null); setStep(2); }}>
                   <div className="row"><h3>{v.name}</h3><span className="tag">{typeName(S, v.type)}</span></div>
@@ -144,7 +150,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
                   <div className="row"><h3>{t.name}</h3></div>
                   <div className="small muted">{t.where}. {t.when}.</div>
                   <div className="resolve">
-                    {r ? <><span className="pill brand">Checklist</span><span>{r.cl.name} <span className="mono muted">v{r.cl.version}</span> · {r.n} requirements</span></>
+                    {r ? <><span className="pill brand">Checklist</span><span>{r.cl.name} <span className="mono muted">v{r.cl.version}</span> · {r.n} requirements{r.startsLater ? ` · from ${fmtDate(r.startsLater)}` : ''}</span></>
                       : <><span className="pill warn">No checklist</span><span className="muted">Nothing assigned for {typeName(S, vessel.type)} and {t.name.toLowerCase()}.</span></>}
                   </div>
                 </button>
@@ -163,7 +169,8 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             <h2>Plan</h2>
             {/* One field under the other, with the same space between each. */}
             <div style={{ display: 'grid', gap: 14 }}>
-            <div className="field"><label htmlFor="dt">Date</label><input className="input" type="date" id="dt" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+            <div className="field"><label htmlFor="dt">Date</label><input className="input" type="date" id="dt" value={date} onChange={(e) => setDate(e.target.value)} />
+              {res.startsLater ? <span className="hint" role="alert" style={{ color: 'var(--warn)' }}>This checklist starts on {fmtDate(res.startsLater)}. Choose that date or later.</span> : null}</div>
             <div className="field">
               <label htmlFor="per">{who}</label>
               <select className="input" id="per" value={person} disabled={!date || !free.length} onChange={(e) => setPicked(e.target.value)}>
@@ -178,7 +185,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
                 <span><b>Email the date to the client</b><br /><span className="small muted">To the main contacts of the {S.unit.toLowerCase()} and its company, asking them to confirm.</span></span>
               </label>
             ) : null}
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><button className="btn" onClick={() => setStep(2)}>Back</button><button className="btn primary" disabled={!person || !placeOk} onClick={create}>{remote && notify ? 'Plan and email client' : `Plan ${S.audit.toLowerCase()}`}</button></div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><button className="btn" onClick={() => setStep(2)}>Back</button><button className="btn primary" disabled={!person || !placeOk || !!res.startsLater} onClick={create}>{remote && notify ? 'Plan and email client' : `Plan ${S.audit.toLowerCase()}`}</button></div>
           </div>
           <div className="card" style={{ padding: 18, display: 'grid', gap: 10, alignContent: 'start' }}>
             <h2>Summary</h2>
@@ -190,6 +197,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             <div className="kv"><span className="muted">Date</span><span>{date ? fmtDate(date) : '–'}</span></div>
             <div className="kv"><span className="muted">Place</span><span>{placeText || '–'}</span></div>
             <div className="kv"><span className="muted">{who}</span><span>{person || '–'}</span></div>
+            {res.next ? <p className="hint">From {fmtDate(res.next.from)}, v{sd.checklists.find((c) => c.id === res.next!.checklistId)?.version} replaces it. The {S.audit.toLowerCase()} date decides which version is used.</p> : null}
             <p className="hint">If the checklist gets a new version later, this {S.audit.toLowerCase()} stays on v{res.cl.version}.</p>
             {(() => {
               /* Inland: the vessel's last engine table, so the inspector sees what was recorded before. */

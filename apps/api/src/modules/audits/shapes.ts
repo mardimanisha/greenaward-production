@@ -28,13 +28,14 @@ export const CHECKLIST_INCLUDE = {
   items: { orderBy: { position: 'asc' }, include: { question: { select: { key: true } } } },
   limits: { include: { element: true } },
   assignments: { include: { shipType: true, auditType: true } },
+  starts: { include: { shipType: true, auditType: true } },
 } satisfies Prisma.ChecklistInclude;
 export type ChecklistRow = Prisma.ChecklistGetPayload<{ include: typeof CHECKLIST_INCLUDE }>;
 
 export const checklistShape = (c: ChecklistRow): ChecklistShape & { key: string; status: string; scheme: string } => ({
   id: c.id, key: c.key, scheme: c.scheme, status: c.status, name: c.name, version: c.version,
-  auditTypes: [...new Set(c.assignments.map((a) => a.auditType.code))],
-  shipTypes: [...new Set(c.assignments.map((a) => a.shipType.code))],
+  auditTypes: [...new Set([...c.assignments, ...c.starts].map((a) => a.auditType.code))],
+  shipTypes: [...new Set([...c.assignments, ...c.starts].map((a) => a.shipType.code))],
   items: c.items.map((i) => i.question.key),
   limits: Object.fromEntries(c.limits.map((l) => [elKey({ scope: l.element.scope, type: l.element.type, element: l.element.code }), { max: l.maxPoints, min: l.minPoints }])),
   engine: c.engines || undefined, published: day(c.publishedAt) ?? '', source: c.source ?? undefined,

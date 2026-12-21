@@ -5,6 +5,7 @@ import type { Scope, SchemeKey } from '@gaf/checklist-schema';
 import { PageHead } from '@/components/PageHead';
 import { UnsavedNotice } from '@/components/UnsavedNotice';
 import { useWorkspace } from '@/lib/platform';
+import { inMatrix } from '@/lib/assignments';
 import { can } from '@/lib/access';
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'type';
@@ -38,7 +39,7 @@ export function TypesPage({ scheme }: { scheme: SchemeKey }) {
   const removeShipType = (id: string, name: string) => {
     const onRegister = S.vessels.filter((v) => v.type === id).length;
     if (onRegister) return toast(`${name} is used by ${onRegister} ${onRegister === 1 ? S.unit.toLowerCase() : S.units.toLowerCase()} on the register. Move them to another type first.`, 'error');
-    if (covered(id)) return toast(`${name} has checklists assigned in the assignment matrix. Remove those checklists there first.`, 'error');
+    if (S.auditTypes.some((a) => inMatrix(sd, `${id}|${a.id}`))) return toast(`${name} has checklists assigned in the assignment matrix. Remove those checklists there first.`, 'error');
     update((d) => ({ ...d, shipTypes: S.shipTypes.filter((t) => t.id !== id), assignments: Object.fromEntries(Object.entries(d.assignments).filter(([k]) => !k.startsWith(`${id}|`))) }));
     toast(`Removed ${name}${remote ? ', until you reload the page' : ''}.`);
   };
@@ -54,7 +55,7 @@ export function TypesPage({ scheme }: { scheme: SchemeKey }) {
   const removeAuditType = (id: string, name: string) => {
     const planned = sd.audits.filter((a) => a.auditType === id).length;
     if (planned) return toast(`${name} is used by ${planned} ${planned === 1 ? S.audit.toLowerCase() : S.audits.toLowerCase()}. It can only be removed when none use it.`, 'error');
-    if (S.shipTypes.some((t) => sd.assignments[`${t.id}|${id}`])) return toast(`${name} has checklists assigned in the assignment matrix. Remove those checklists there first.`, 'error');
+    if (S.shipTypes.some((t) => inMatrix(sd, `${t.id}|${id}`))) return toast(`${name} has checklists assigned in the assignment matrix. Remove those checklists there first.`, 'error');
     update((d) => ({ ...d, auditTypes: S.auditTypes.filter((t) => t.id !== id), assignments: Object.fromEntries(Object.entries(d.assignments).filter(([k]) => !k.endsWith(`|${id}`))) }));
     toast(`Removed ${name}${remote ? ', until you reload the page' : ''}.`);
   };

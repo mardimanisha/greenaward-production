@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { Question, Scope } from '@gaf/checklist-schema';
 import { Modal } from '@/components/Modal';
+import { inMatrix } from '@/lib/assignments';
 import type { WorkspaceProps } from '@/lib/platform';
 import { edited, replaceIn, rolesOf, tagsOf } from './bank';
 
@@ -97,7 +98,7 @@ export function BankLists({ ws, until, onClose }: { ws: WorkspaceProps; until: s
   const typeBlocked = (id: string) => {
     const reg = S.vessels.filter((v) => v.type === id).length;
     if (reg) return `${reg} ${(reg === 1 ? S.unit : S.units).toLowerCase()} on the register ${reg === 1 ? 'has' : 'have'} this type.`;
-    if (S.auditTypes.some((a) => sd.assignments[`${id}|${a.id}`])) return 'it has checklists in the assignment matrix.';
+    if (S.auditTypes.some((a) => inMatrix(sd, `${id}|${a.id}`))) return 'it has checklists in the assignment matrix.';
     const only = sd.questions.filter((q) => q.ship !== 'all' && q.ship.length === 1 && q.ship[0] === id).length;
     return only ? `${count(only)} appl${only === 1 ? 'ies' : 'y'} to this type only.` : undefined;
   };

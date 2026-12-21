@@ -147,4 +147,49 @@ describe('audits', { timeout: 90_000 }, () => {
     const res = await http().post('/v1/sea/audits').set('Authorization', await as(SURVEYOR)).send({ vesselId, auditType: auditType(), plannedDate: '2027-03-02' }).expect(201);
     expect(res.body).toMatchObject({ status: 'Planned', auditorUserId: SURVEYOR, person: 'Rahul Menon' });
   });
+
+  it('replaces a checklist with its new version on the start date, not when it is published', async () => {
+    const ADMIN = newUserId();
+    await a.addStaff({ userId: ADMIN, name: 'Ada Beheer', roles: ['admin'], schemes: ['sea', 'inland'] });
+    const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    const call = async (method: 'get' | 'post' | 'put', url: string, body?: object) => http()[method](url).set('Authorization', await as(ADMIN)).send(body);
+    const { shipType } = await a.t.prisma.vessel.findUniqueOrThrow({ where: { id: vesselId }, include: { shipType: true } });
+    const matrix = async () => (await call('get', '/v1/sea/matrix')).body as { cells: { shipType: string; auditType: string; checklistId: string }[]; scheduled: { checklistId: string; from: string }[] };
+    const inUse = async () => (await matrix()).cells.find((c) => c.shipType === shipType.code && c.auditType === auditType())!.checklistId;
+    const plan = async (plannedDate: string) => (await call('post', '/v1/sea/audits', { vesselId, auditType: auditType(), plannedDate, notifyClient: false })).body.checklistId;
+    const old = await inUse();
+    const items = (await call('get', '/v1/sea/bank')).body.questions.filter((q: { scope: string }) => q.scope === 'ship').slice(0, 5).map((q: { id: string }) => q.id);
+    const body = { name: 'Ship survey', from: old, items, auditTypes: [auditType()], shipTypes: [shipType.code] };
+
+    expect((await call('post', '/v1/sea/checklists', { ...body, startsOn: day(-1) })).status).toBe(400);
+    const made = await call('post', '/v1/sea/checklists', { ...body, startsOn: day(30) });
+    expect(made.status).toBe(201);
+    expect(made.body.auditTypes).toEqual([auditType()]);
+    const next = made.body.id;
+    // Until the date the old version stays; the planned date of an audit decides which one it gets.
+    expect(await inUse()).toBe(old);
+    expect((await matrix()).scheduled).toMatchObject([{ checklistId: next, from: day(30) }]);
+    expect(await plan(day(29))).toBe(old);
+    expect(await plan(day(30))).toBe(next);
+
+    // The date can be moved, or called off.
+    expect((await call('put', `/v1/sea/checklists/${next}/start`, { startsOn: day(-1) })).status).toBe(400);
+    expect((await call('put', `/v1/sea/checklists/${next}/start`, {})).status).toBe(400);
+    expect((await call('put', `/v1/sea/checklists/${next}/start`, { startsOn: day(60) })).status).toBe(200);
+    expect(await plan(day(31))).toBe(old);
+    expect((await call('put', `/v1/sea/checklists/${next}/start`, { startsOn: null })).status).toBe(200);
+    expect((await matrix()).scheduled).toEqual([]);
+    expect(await plan(day(61))).toBe(old);
+    expect((await call('put', `/v1/sea/checklists/${next}/start`, { startsOn: day(5) })).status).toBe(404);
+
+    // Once its date has come it is the version in use, until somebody assigns another by hand.
+    const later = (await call('post', '/v1/sea/checklists', { ...body, startsOn: day(10) })).body.id;
+    await a.t.prisma.assignmentChange.updateMany({ where: { checklistId: later }, data: { startsOn: new Date(`${day(-1)}T00:00:00Z`) } });
+    expect(await inUse()).toBe(later);
+    expect((await call('put', '/v1/sea/matrix', { shipType: shipType.code, auditType: auditType(), checklistId: old })).status).toBe(200);
+    expect(await inUse()).toBe(old);
+    // Without a date, or with today, it replaces the old version at once.
+    const now = (await call('post', '/v1/sea/checklists', { ...body, startsOn: day(0) })).body.id;
+    expect(await inUse()).toBe(now);
+  });
 });

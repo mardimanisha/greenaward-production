@@ -12,11 +12,13 @@ import { defaultTo, nameFor, staffWith, vesselRecipients } from '../../mail/reci
 import { auditAssigned, auditPlanned, auditResult, auditSubmitted, findingClosed } from '../../mail/templates';
 import type { EmissionLevel, Prisma } from '../../generated/prisma/client';
 import { SHIP_WASTE } from '../applications/programmes';
-import type { AssignChecklistDto, CloseFindingDto, PlanAuditDto, PublishChecklistDto, RaiseFindingDto, RescheduleAuditDto, ReturnAuditDto, SaveAnswersDto, SaveDocumentsDto, SaveEnginesDto, SetFindingDto } from './audits.dto';
-import { AUDIT_INCLUDE, type AuditRow, CHECKLIST_INCLUDE, QUESTION_INCLUDE, auditShape, checklistShape, elementShape, findingShape, questionShape, sectionShape } from './shapes';
+import type { AssignChecklistDto, CloseFindingDto, MoveChecklistStartDto, PlanAuditDto, PublishChecklistDto, RaiseFindingDto, RescheduleAuditDto, ReturnAuditDto, SaveAnswersDto, SaveDocumentsDto, SaveEnginesDto, SetFindingDto } from './audits.dto';
+import { AUDIT_INCLUDE, type AuditRow, CHECKLIST_INCLUDE, QUESTION_INCLUDE, auditShape, checklistShape, day, elementShape, findingShape, questionShape, sectionShape } from './shapes';
 
 const LEVEL: Record<string, EmissionLevel> = { Unknown: 'Unknown', 'CCR 1': 'CCR1', 'CCR 2': 'CCR2', 'EU Stage V': 'EUStageV', Zero: 'Zero' };
 const date = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`);
+
+const todayDate = () => date(new Date().toISOString());
 
 /** The scheme's own words, so Inland staff do not read "ship" and "audit" in a message. */
 const words = (scheme: SchemeKey) => (scheme === 'inland' ? { audit: 'inspection', unit: 'vessel', person: 'inspector' } : { audit: 'audit', unit: 'ship', person: 'auditor or surveyor' });
@@ -80,22 +82,33 @@ export class AuditsService {
   }
 
   async matrix(scheme: SchemeKey) {
-    const [shipTypes, auditTypes, cells] = await Promise.all([
+    const [shipTypes, auditTypes, cells, changes] = await Promise.all([
       this.db.shipType.findMany({ where: { scheme }, orderBy: { name: 'asc' } }),
       this.db.auditType.findMany({ where: { scheme }, orderBy: { name: 'asc' } }),
       this.db.assignment.findMany({ where: { scheme }, include: { shipType: true, auditType: true, checklist: true } }),
+      this.db.assignmentChange.findMany({ where: { scheme }, include: { shipType: true, auditType: true, checklist: true }, orderBy: { startsOn: 'asc' } }),
     ]);
+    const today = todayDate();
+    // Versions whose date has come, the last one per cell: they replaced the assignment.
+    const started = new Map(changes.filter((c) => c.startsOn <= today).map((c) => [`${c.shipTypeId}|${c.auditTypeId}`, c]));
     return {
       shipTypes: shipTypes.map((s) => ({ code: s.code, name: s.name, note: s.note })),
       auditTypes: auditTypes.map((a) => ({ code: a.code, name: a.name, scope: a.scope, location: a.location, timing: a.timing })),
-      cells: cells.map((c) => ({ shipType: c.shipType.code, auditType: c.auditType.code, checklistId: c.checklistId, checklist: c.checklist ? `${c.checklist.key} v${c.checklist.version}` : null })),
+      cells: cells.map((c) => {
+        const { checklistId, checklist } = started.get(`${c.shipTypeId}|${c.auditTypeId}`) ?? c;
+        return { shipType: c.shipType.code, auditType: c.auditType.code, checklistId, checklist: checklist ? `${checklist.key} v${checklist.version}` : null };
+      }),
+      scheduled: changes.filter((c) => c.startsOn > today).map((c) => ({ shipType: c.shipType.code, auditType: c.auditType.code, checklistId: c.checklistId, from: day(c.startsOn)! })),
     };
   }
 
   /* ---------- checklists and matrix (write) ---------- */
 
-  /** Publishes a checklist made in the builder and puts it into the matrix cells it covers; audits already planned keep their version. */
+  /** Publishes a checklist made in the builder. It takes over the matrix cells it covers at once, or on dto.startsOn; audits already planned keep their version. */
   async publishChecklist(actor: Actor, scheme: SchemeKey, dto: PublishChecklistDto) {
+    const startsOn = dto.startsOn ? date(dto.startsOn) : todayDate();
+    if (startsOn < todayDate()) throw new BadRequestException('The start date cannot be in the past.');
+    const later = startsOn > todayDate();
     const base = dto.from ? await this.db.checklist.findFirst({ where: { id: dto.from, scheme } }) : null;
     if (dto.from && !base) throw new NotFoundException('The checklist this is a new version of is not in this workspace.');
     const keys = [...new Set(dto.items)];
@@ -136,14 +149,37 @@ export class AuditsService {
       await tx.checklistLimit.createMany({ data: Object.entries(limits).map(([k, l]) => ({ checklistId: id, elementId: elementId.get(k)!, maxPoints: l.max, minPoints: l.min })) });
       await tx.checklist.update({ where: { id }, data: { status: 'Published', publishedAt: new Date() } });
       for (const s of shipTypes) for (const a of auditTypes) {
+        const cell = { shipTypeId: s.id, auditTypeId: a.id };
         await tx.assignment.upsert({
-          where: { shipTypeId_auditTypeId: { shipTypeId: s.id, auditTypeId: a.id } },
-          create: { scheme, shipTypeId: s.id, auditTypeId: a.id, checklistId: id }, update: { checklistId: id },
+          where: { shipTypeId_auditTypeId: cell },
+          create: { scheme, ...cell, checklistId: later ? null : id }, update: later ? {} : { checklistId: id },
         });
+        if (later) {
+          await tx.assignmentChange.upsert({
+            where: { shipTypeId_auditTypeId_startsOn: { ...cell, startsOn } },
+            create: { scheme, ...cell, startsOn, checklistId: id }, update: { checklistId: id },
+          });
+        } else await tx.assignmentChange.deleteMany({ where: { ...cell, startsOn: { lte: startsOn } } });
       }
-      await this.log.record(actor, { action: 'checklist.publish', entity: 'checklist', entityId: id, scheme, after: { key, version, name: dto.name.trim(), items: keys.length, cells: shipTypes.length * auditTypes.length } }, tx);
+      await this.log.record(actor, { action: 'checklist.publish', entity: 'checklist', entityId: id, scheme, after: { key, version, name: dto.name.trim(), items: keys.length, cells: shipTypes.length * auditTypes.length, startsOn: day(startsOn) } }, tx);
       return checklistShape(await tx.checklist.findUniqueOrThrow({ where: { id }, include: CHECKLIST_INCLUDE }));
     });
+  }
+
+  /** Moves the start date of a version that has not started yet, for all its cells, or calls it off (null). */
+  async moveChecklistStart(actor: Actor, scheme: SchemeKey, id: string, dto: MoveChecklistStartDto) {
+    const planned = await this.db.assignmentChange.findMany({ where: { scheme, checklistId: id, startsOn: { gt: todayDate() } } });
+    if (!planned.length) throw new NotFoundException('This checklist has no start date to change. It may have started already.');
+    const startsOn = dto.startsOn ? date(dto.startsOn) : null;
+    if (startsOn && startsOn < todayDate()) throw new BadRequestException('The start date cannot be in the past.');
+    const cells = planned.map((c) => ({ shipTypeId: c.shipTypeId, auditTypeId: c.auditTypeId }));
+    if (startsOn && await this.db.assignmentChange.findFirst({ where: { startsOn, checklistId: { not: id }, OR: cells } })) throw new ConflictException('Another version already starts on that date for the same types. Choose another date.');
+    await this.db.$transaction(async (tx) => {
+      await tx.assignmentChange.deleteMany({ where: { checklistId: id, startsOn: { gt: todayDate() } } });
+      if (startsOn) await tx.assignmentChange.createMany({ data: cells.map((c) => ({ scheme, ...c, startsOn, checklistId: id })) });
+      await this.log.record(actor, { action: 'checklist.start', entity: 'checklist', entityId: id, scheme, before: { startsOn: day(planned[0].startsOn) }, after: { startsOn: day(startsOn) } }, tx);
+    });
+    return { checklistId: id, startsOn: day(startsOn) };
   }
 
   /** Sets (or empties) one matrix cell. Only a published checklist can be assigned. */
@@ -159,7 +195,12 @@ export class AuditsService {
       if (c.status !== 'Published') throw new ConflictException('Only a published checklist can be assigned.');
     }
     const checklistId = dto.checklistId ?? null;
-    await this.db.assignment.upsert({ where: { shipTypeId_auditTypeId: { shipTypeId: s.id, auditTypeId: a.id } }, create: { scheme, shipTypeId: s.id, auditTypeId: a.id, checklistId }, update: { checklistId } });
+    const cell = { shipTypeId: s.id, auditTypeId: a.id };
+    await this.db.$transaction([
+      this.db.assignment.upsert({ where: { shipTypeId_auditTypeId: cell }, create: { scheme, ...cell, checklistId }, update: { checklistId } }),
+      // This choice replaces a version that started before; one that starts later still does.
+      this.db.assignmentChange.deleteMany({ where: { ...cell, startsOn: { lte: todayDate() } } }),
+    ]);
     await this.log.record(actor, { action: 'matrix.assign', entity: 'assignment', entityId: `${s.code}|${a.code}`, scheme, after: { checklistId } });
     return { shipType: s.code, auditType: a.code, checklistId };
   }
@@ -240,7 +281,10 @@ export class AuditsService {
     if (!vessel) throw new NotFoundException(`That ${words(scheme).unit} is not in this scheme.`);
     const auditType = await this.db.auditType.findUnique({ where: { scheme_code: { scheme, code: dto.auditType } } });
     if (!auditType) throw new BadRequestException(`Unknown audit type "${dto.auditType}".`);
-    const cell = await this.db.assignment.findUnique({ where: { shipTypeId_auditTypeId: { shipTypeId: vessel.shipTypeId, auditTypeId: auditType.id } }, include: { checklist: true } });
+    // The version in use on the planned date: the last one that started by then, otherwise the assigned one.
+    const pair = { shipTypeId: vessel.shipTypeId, auditTypeId: auditType.id };
+    const started = await this.db.assignmentChange.findFirst({ where: { ...pair, startsOn: { lte: date(dto.plannedDate) } }, orderBy: { startsOn: 'desc' }, include: { checklist: true } });
+    const cell = started ?? await this.db.assignment.findUnique({ where: { shipTypeId_auditTypeId: pair }, include: { checklist: true } });
     if (!cell?.checklist || cell.checklist.status !== 'Published') throw new ConflictException(`No checklist is assigned to this ${words(scheme).unit} type and ${words(scheme).audit} type. Ask an administrator to assign one.`);
     // Surveyors, inspectors and office auditors plan for themselves only; the certification team plans for anyone.
     if (!this.canSeeAll(actor)) {

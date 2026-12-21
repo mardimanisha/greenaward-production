@@ -241,6 +241,7 @@ model ShipType {
   note        String?
   vessels     Vessel[]
   assignments Assignment[]
+  starts      AssignmentChange[]
 
   @@unique([scheme, code])
   @@map("ship_types")
@@ -256,6 +257,7 @@ model AuditType {
   location    String?
   timing      String?
   assignments Assignment[]
+  starts      AssignmentChange[]
   audits      Audit[]
 
   @@unique([scheme, code])
@@ -395,6 +397,7 @@ model Checklist {
   items       ChecklistItem[]
   limits      ChecklistLimit[]
   assignments Assignment[]
+  starts      AssignmentChange[]
   audits      Audit[]
 
   @@unique([scheme, key, version])
@@ -454,6 +457,24 @@ model Assignment {
 
   @@id([shipTypeId, auditTypeId])
   @@map("assignments")
+  @@schema("gaf")
+}
+
+/// A published checklist that takes over a matrix cell on a date. Until then the cell keeps its assignment.
+model AssignmentChange {
+  scheme      Scheme
+  shipTypeId  String    @map("ship_type_id") @db.Uuid
+  auditTypeId String    @map("audit_type_id") @db.Uuid
+  startsOn    DateTime  @map("starts_on") @db.Date
+  checklistId String    @map("checklist_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  shipType    ShipType  @relation(fields: [shipTypeId], references: [id])
+  auditType   AuditType @relation(fields: [auditTypeId], references: [id])
+  checklist   Checklist @relation(fields: [checklistId], references: [id])
+
+  @@id([shipTypeId, auditTypeId, startsOn])
+  @@index([checklistId])
+  @@map("assignment_changes")
   @@schema("gaf")
 }
 

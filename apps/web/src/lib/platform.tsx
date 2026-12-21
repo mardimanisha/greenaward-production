@@ -7,6 +7,7 @@
 import { setEngineConfig } from '@gaf/scoring-engine';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { matrixToday } from '@/lib/assignments';
 import { authService, readSession, supabaseConfigured, ApiError } from '@gaf/auth';
 import { makeIndex, type BankIndex, type ChecklistData, type SchemeKey } from '@gaf/checklist-schema';
 import { migrateSaved, seed, type PlatformData, type SchemeData } from './seed';
@@ -222,9 +223,12 @@ export function useWorkspace(scheme: SchemeKey): WorkspaceProps {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [scheme, registered, api, typeEdits.shipTypes, typeEdits.auditTypes],
   );
+  // Checklist versions whose start date has come count as assigned.
+  const own = data[scheme];
+  const sd = useMemo(() => matrixToday(own), [own]);
   return {
     S,
-    sd: data[scheme],
+    sd,
     ix: indexes[scheme],
     user,
     update: (fn) => update(scheme, fn),

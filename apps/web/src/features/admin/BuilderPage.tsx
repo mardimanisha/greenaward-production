@@ -9,7 +9,8 @@ import { Icon } from '@/components/Icon';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PageHead } from '@/components/PageHead';
 import { useWorkspace } from '@/lib/platform';
-import { TODAY } from '@/lib/format';
+import { fmtDate, TODAY } from '@/lib/format';
+import { assignFrom, checklistOn } from '@/lib/assignments';
 import { routes } from '@/lib/routes';
 import { atName, atScope, typeName } from '@/lib/schemes';
 
@@ -42,6 +43,11 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
   const [openEl, setOpenEl] = useState<string | null>(null);
   const [part, setPart] = useState<RequirementType>(sea ? 'basic' : 'ranking');
   const [error, setError] = useState('');
+  /* First day the new version is used. Never filled in for the user: replacing the old version is their decision. */
+  const [from, setFrom] = useState('');
+  const later = from > TODAY;
+  /* The live API may be older than the start dates; it would replace the old version at once. */
+  const canSchedule = !remote || !!sd.scheduled;
 
   const scopes = [...new Set(ats.map((a) => atScope(S, a)))];
   const scope = scopes.length === 1 ? scopes[0] : sea ? null : 'ship';
@@ -52,8 +58,9 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
   const limits = useMemo(() => limitsFor(ix, [...sel]), [ix, sel]);
   const totals = Object.values(limits).reduce((a, l) => ({ max: a.max + l.max, min: a.min + l.min }), { max: 0, min: 0 });
   const selected = sd.questions.filter((q) => sel.has(q.id));
-  const cells = ats.flatMap((a) => sts.map((t) => ({ a, t, current: sd.checklists.find((c) => c.id === sd.assignments[`${t}|${a}`]) })));
-  const nextVersion = base?.version.startsWith('2026.') ? `2026.${Number(base.version.split('.')[1]) + 1}` : '2026.1';
+  const cells = ats.flatMap((a) => sts.map((t) => ({ a, t, current: sd.checklists.find((c) => c.id === checklistOn(sd, `${t}|${a}`, later ? from : TODAY)) })));
+  /* One higher than the last version of this checklist, also one that has not started yet. */
+  const nextVersion = `2026.${1 + Math.max(0, ...sd.checklists.filter((c) => c.id === base?.id || (base && c.name === base.name)).map((c) => Number(/^2026\.(\d+)$/.exec(c.version)?.[1] ?? 0)))}`;
 
   const preselect = () => {
     if (!ats.length || !sts.length) return setError(`Pick at least one ${S.audit.toLowerCase()} type and one ${S.unit.toLowerCase()} type first.`);
@@ -66,13 +73,16 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
 
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  /** Checks the form, then asks before publishing: a published version cannot be changed and is used straight away. */
+  /** Checks the form, then asks before publishing: a published version cannot be changed. */
   const check = () => {
     if (!name.trim()) return setError('Give the checklist a name.');
     if (!ats.length) return setError(`Pick at least one ${S.audit.toLowerCase()} type.`);
     if (sea && scopes.length > 1) return setError('An office audit and a ship survey need separate checklists.');
     if (!sts.length) return setError(`Pick at least one ${S.unit.toLowerCase()} type.`);
     if (!sel.size) return setError('Select at least one requirement.');
+    if (!from) return setError('Choose the date this version starts.');
+    if (from < TODAY) return setError('The start date cannot be in the past. Choose today or a later date.');
+    if (later && !canSchedule) return setError('A later start date is not available for signed-in staff yet: it needs the next update of the Green Award service. Until then a version can only start today.');
     setError('');
     setConfirming(true);
   };
@@ -89,7 +99,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
       if (saving) return;
       setSaving(true);
       try {
-        const saved = await publishChecklist(scheme, { name: name.trim(), from: base?.id, items, auditTypes: ats, shipTypes: sts });
+        const saved = await publishChecklist(scheme, { name: name.trim(), from: base?.id, items, auditTypes: ats, shipTypes: sts, ...(later ? { startsOn: from } : {}) });
         created = { ...saved, auditTypes: ats, shipTypes: sts };
       } catch (e) {
         setSaving(false);
@@ -97,12 +107,8 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
         return setError(e instanceof Error ? e.message : 'The checklist could not be published.');
       }
     }
-    update((d) => {
-      const assignments = { ...d.assignments };
-      for (const c of cells) assignments[`${c.t}|${c.a}`] = created.id;
-      return { ...d, assignments, checklists: [...d.checklists, created] };
-    });
-    toast(`Published ${name.trim()} v${created.version} and assigned it to ${cells.length} ${S.unit.toLowerCase()} and ${S.audit.toLowerCase()} type pair${cells.length > 1 ? 's' : ''}. ${S.audits} already started keep their version.`);
+    update((d) => ({ ...assignFrom(d, cells.map((c) => `${c.t}|${c.a}`), created.id, from), checklists: [...d.checklists, created] }));
+    toast(`Published ${name.trim()} v${created.version}. ${later ? `It starts on ${fmtDate(from)}` : 'It is used from today'} for ${cells.length} ${S.unit.toLowerCase()} and ${S.audit.toLowerCase()} type pair${cells.length > 1 ? 's' : ''}. ${S.audits} already planned keep their version.`);
     router.push(routes.matrix(scheme));
   };
 
@@ -123,7 +129,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="layers" title={base ? `New version of ${base.name}` : 'Checklist builder'} sub="Choose where the checklist is used, then pick sections, elements or single requirements from the question bank. Publishing creates a fixed version and assigns it to the types you choose." />
+      <PageHead icon="layers" title={base ? `New version of ${base.name}` : 'Checklist builder'} sub="Choose where the checklist is used, then pick sections, elements or single requirements from the question bank. Publishing creates a fixed version, which replaces the old one on the date you choose." />
       <div className="card" style={{ padding: 18, display: 'grid', gap: 14 }}>
         <div className="field" style={{ maxWidth: 460 }}><label htmlFor="bn">Checklist name</label><input className="input" id="bn" placeholder={sea ? 'e.g. Chemical tanker · Ship survey' : 'e.g. Inland navigation · Push boats'} value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div className="field"><span className="flabel" id="b-ats">{S.audit} types</span><div className="chips" role="group" aria-labelledby="b-ats">{S.auditTypes.map((t) => <button key={t.id} aria-pressed={ats.includes(t.id)} className={`chip${ats.includes(t.id) ? ' on' : ''}`} onClick={() => toggle(setAts, t.id)}>{t.name}</button>)}</div></div>
@@ -214,10 +220,13 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
             <span className="hint">{sea ? 'Element maximums and minimums come from GAF’s score review sheet. If you leave requirements out, the maximum drops to what the selected ones can reach.' : 'Section maximums come from GAF’s score overview.'}</span>
           </div>
           <div style={{ padding: '14px 20px', display: 'grid', gap: 8 }}>
+            <div className="field"><label htmlFor="b-from">New version starts on</label><input className="input" type="date" id="b-from" min={TODAY} value={from} onChange={(e) => setFrom(e.target.value)} />
+              <span className="hint">{!from ? 'The old version stays in use until this date.' : later ? `The old version is used for ${S.audits.toLowerCase()} up to and including the day before.` : 'Today: the old version is replaced as soon as you publish.'}</span>
+            </div>
             <h3>Will be assigned to</h3>
             {cells.length ? cells.map((c) => (
               <div key={`${c.t}${c.a}`} className="small"><b>{typeName(S, c.t)}</b> × {atName(S, c.a)}
-                {c.current ? <div className="muted">replaces {c.current.name} v{c.current.version}</div> : <div style={{ color: 'var(--good)' }}>had no checklist yet</div>}
+                {c.current ? <div className="muted">replaces {c.current.name} v{c.current.version}{from ? ` on ${fmtDate(from)}` : ''}</div> : <div style={{ color: 'var(--good)' }}>had no checklist yet</div>}
               </div>
             )) : <span className="hint">Pick {S.audit.toLowerCase()} and {S.unit.toLowerCase()} types to see where it will be used.</span>}
             <button className="btn primary" style={{ justifyContent: 'center', marginTop: 6 }} disabled={saving} onClick={check}>Publish v{nextVersion}</button>
@@ -228,7 +237,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
       </div>
       {confirming ? (
         <ConfirmDialog title={`Publish ${name.trim()} v${nextVersion}?`} confirm="Publish" onClose={() => setConfirming(false)} onConfirm={() => void publish()}>
-          {S.audits} planned from now on use this version for: {cells.map((c) => `${typeName(S, c.t)} × ${atName(S, c.a)}`).join(', ')}. {S.audits} already planned keep their version. A published version cannot be changed.
+          {later ? `${S.audits} dated ${fmtDate(from)} or later use this version. Until then the current version stays in use.` : `New ${S.audits.toLowerCase()} use this version from today, in place of the current one.`} It is for: {cells.map((c) => `${typeName(S, c.t)} × ${atName(S, c.a)}`).join(', ')}. {S.audits} already planned keep their version. A published version cannot be changed.
         </ConfirmDialog>
       ) : null}
     </>

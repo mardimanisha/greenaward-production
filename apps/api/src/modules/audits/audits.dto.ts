@@ -14,6 +14,13 @@ export class PublishChecklistDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3000) @IsString({ each: true }) items!: string[];
   @IsArray() @ArrayMinSize(1) @IsString({ each: true }) auditTypes!: string[];
   @IsArray() @ArrayMinSize(1) @IsString({ each: true }) shipTypes!: string[];
+  /** First day the version is used (today or later). Left out: it replaces the old version at once. */
+  @IsOptional() @IsDateString({ strict: true }) startsOn?: string;
+}
+
+/** Moves the start date of a version that has not started yet; null calls it off. */
+export class MoveChecklistStartDto {
+  @ValidateIf((o: MoveChecklistStartDto) => o.startsOn !== null) @IsDateString({ strict: true }) startsOn!: string | null;
 }
 
 /** One matrix cell: which checklist a ship type gets for an audit type (null empties it). */

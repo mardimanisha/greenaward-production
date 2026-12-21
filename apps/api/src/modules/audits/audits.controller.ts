@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { RequirePermission } from '../../auth/access.decorators';
 import { CurrentActor, type Actor } from '../../auth/actor';
-import { AssignChecklistDto, CloseFindingDto, PlanAuditDto, PublishChecklistDto, RaiseFindingDto, RescheduleAuditDto, ReturnAuditDto, SaveAnswersDto, SaveDocumentsDto, SaveEnginesDto, SetFindingDto } from './audits.dto';
+import { AssignChecklistDto, CloseFindingDto, MoveChecklistStartDto, PlanAuditDto, PublishChecklistDto, RaiseFindingDto, RescheduleAuditDto, ReturnAuditDto, SaveAnswersDto, SaveDocumentsDto, SaveEnginesDto, SetFindingDto } from './audits.dto';
 import { AuditsService } from './audits.service';
 
 /** Question bank, checklists and assignment matrix (read). Changes to them come with the builder (next step). */
@@ -26,6 +26,10 @@ export class BankController {
   /** The builder: publishes a checklist and puts it into the matrix cells it covers. */
   @Post('checklists') @RequirePermission('checklists.manage')
   publish(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey, @Body() dto: PublishChecklistDto) { return this.audits.publishChecklist(a, scheme, dto); }
+
+  /** Moves the date a version starts, or calls it off. */
+  @Put('checklists/:id/start') @RequirePermission('checklists.manage')
+  moveStart(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey, @Param('id', ParseUUIDPipe) id: string, @Body() dto: MoveChecklistStartDto) { return this.audits.moveChecklistStart(a, scheme, id, dto); }
 
   /** The matrix: sets or empties one cell. */
   @Put('matrix') @RequirePermission('checklists.manage')

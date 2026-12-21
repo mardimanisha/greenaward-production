@@ -75,7 +75,11 @@ export interface ApiCertificate {
   events: { kind: string; date: string; from: string | null; to: string | null; note: string | null; id: string; decidedOn: string | null;
     billing?: { status: 'To check' | 'Invoiced' | 'No charge'; on: string | null; note: string | null; invoice: string | null } }[];
 }
-interface ApiMatrix { cells: { shipType: string; auditType: string; checklistId: string | null }[] }
+interface ApiMatrix {
+  cells: { shipType: string; auditType: string; checklistId: string | null }[];
+  /** Versions that start later. Missing in an API from before the start dates. */
+  scheduled?: { shipType: string; auditType: string; checklistId: string; from: string }[];
+}
 
 export const toVessel = (v: ApiVessel): RegisterVessel => ({ id: v.id, name: v.name, type: v.shipType.code, ref: v.ref, company: v.company.name, flag: v.flag ?? '', companyId: v.companyId, built: v.built, homePort: v.homePort, owner: v.owner ?? undefined, active: v.active, contacts: v.contacts });
 
@@ -167,6 +171,8 @@ export async function loadApiScheme(scheme: SchemeKey): Promise<ApiScheme> {
   if (c) patch.checklists = c;
   const m = ok(matrix);
   if (m) patch.assignments = Object.fromEntries(m.cells.map((x) => [`${x.shipType}|${x.auditType}`, x.checklistId]));
+  // Never the sample ones. An API from before the start dates sends no list: then a version can only start today.
+  patch.scheduled = m ? m.scheduled?.map((x) => ({ key: `${x.shipType}|${x.auditType}`, checklistId: x.checklistId, from: x.from })) : [];
   // Every audit's ship must be in the register list, even for a role that may not read the register, so no screen
   // meets an audit whose ship it cannot find.
   const register = (ok(vessels) ?? []).map(toVessel);
@@ -187,8 +193,12 @@ export function takeEmailedNote(): string {
 }
 
 /** Publishes a builder checklist in the API (which also fills the matrix cells it covers); returns it as the API keeps it. */
-export const publishChecklist = (scheme: SchemeKey, body: { name: string; from?: string; items: string[]; auditTypes: string[]; shipTypes: string[] }) =>
+export const publishChecklist = (scheme: SchemeKey, body: { name: string; from?: string; items: string[]; auditTypes: string[]; shipTypes: string[]; startsOn?: string }) =>
   api<Checklist>(`/${scheme}/checklists`, { method: 'POST', body });
+
+/** Moves the date a published version starts, or calls it off (null). */
+export const moveChecklistStart = (scheme: SchemeKey, id: string, startsOn: string | null) =>
+  api<{ checklistId: string; startsOn: string | null }>(`/${scheme}/checklists/${id}/start`, { method: 'PUT', body: { startsOn } });
 
 /** Sets or empties one assignment-matrix cell in the API. */
 export const assignChecklist = (scheme: SchemeKey, body: { shipType: string; auditType: string; checklistId: string | null }) =>

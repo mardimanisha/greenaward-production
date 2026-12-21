@@ -5,6 +5,7 @@
 import { applies, makeIndex, type Answer, type Audit, type AuditStatus, type BankIndex, type Checklist, type ChecklistData, type Element, type Engine, type Question, type SchemeKey, type Scope, type Section, type Vessel, type WasteRecord } from '@gaf/checklist-schema';
 import { limitsFor, type EngineConfig } from '@gaf/scoring-engine';
 import { sampleApplications, type Application } from './applications';
+import type { ScheduledChecklist } from './assignments';
 import { SCHEMES, type AuditType, type ShipType } from './schemes';
 
 export interface SchemeData {
@@ -14,6 +15,8 @@ export interface SchemeData {
   checklists: Checklist[];
   /** `${shipType}|${auditType}` → checklist id */
   assignments: Record<string, string | null>;
+  /** New versions that replace the assigned checklist from a date (undefined in API mode = the API cannot keep dates yet). */
+  scheduled?: ScheduledChecklist[];
   audits: Audit[];
   applications: Application[];
   /** Sea: the Ship Waste module records of the role preview, once a step was taken (undefined = the samples). */

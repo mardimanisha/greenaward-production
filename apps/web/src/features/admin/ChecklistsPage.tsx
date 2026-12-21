@@ -6,7 +6,7 @@ import type { SchemeKey } from '@gaf/checklist-schema';
 import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
 import { useWorkspace } from '@/lib/platform';
-import { fmtDate } from '@/lib/format';
+import { fmtDate, TODAY } from '@/lib/format';
 import { routes } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
 import { usePrintJob } from '@/features/audits/ChecklistPrint';
@@ -32,6 +32,7 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
               for (const id of c.items) { const q = ix.q.get(id); if (q) byType[q.type] = (byType[q.type] ?? 0) + 1; }
               const lim = Object.values(c.limits ?? {}).reduce((a, l) => ({ max: a.max + l.max, min: a.min + l.min }), { max: 0, min: 0 });
               const used = usage(c.id);
+              const later = (sd.scheduled ?? []).filter((x) => x.checklistId === c.id && x.from > TODAY);
               return (
                 <Fragment key={c.id}>
                   <tr>
@@ -40,7 +41,8 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
                     <td className="small">{c.auditTypes.map((a) => atName(S, a)).join(', ')}</td>
                     <td className="small" style={{ maxWidth: 240 }}>{c.shipTypes.map((t) => typeName(S, t)).join(', ')}</td>
                     <td className="small num">{sea ? S.parts.filter((p) => byType[p.id]).map((p) => `${byType[p.id]} ${p.name.toLowerCase()}`).join(' · ') : `${c.engine ? 'A. Engine performance + ' : ''}${byType.ranking ?? 0} additional`}</td>
-                    <td className="num">{used ? `${used} type pair${used === 1 ? '' : 's'}` : <span className="muted">Not in use</span>}</td>
+                    <td className="num">{used ? `${used} type pair${used === 1 ? '' : 's'}` : later.length ? null : <span className="muted">Not in use</span>}
+                      {later.length ? <span className="pill brand">{later.length} type pair{later.length === 1 ? '' : 's'} from {fmtDate(later[0].from)}</span> : null}</td>
                     <td className="small mono muted" style={{ maxWidth: 220 }}>{c.source ?? `Checklist builder, ${fmtDate(c.published)}`}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <Link className="btn sm" aria-label={`New version of ${c.name}`} href={routes.builder(scheme, c.id)}>New version</Link>{' '}
