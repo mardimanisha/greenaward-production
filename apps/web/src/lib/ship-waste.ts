@@ -28,7 +28,7 @@ export const canDecideWaste = (u: Who) => can(u, 'applications.decide');
 /** A surveyor records only the ships assigned to them. */
 export const canVerify = (u: Who, r: WasteRecord) => canDecideWaste(u) || can(u, 'audits.fillAny') || (can(u, 'audits.fillOwn') && r.verifier === u.name);
 export const canTake = (u: Who, r: WasteRecord, step: WasteStep) =>
-  step === 'verify' ? canVerify(u, r) : step === 'approve' ? can(u, 'audits.review') : step === 'issue' ? can(u, 'certificates.issue') : canDecideWaste(u);
+  step === 'verify' ? canVerify(u, r) : step === 'approve' || step === 'issue' ? can(u, 'audits.review') : canDecideWaste(u);
 
 /** One step on a sample record, as the API does it. */
 export function applyWaste(r: WasteRecord, a: WasteAction, by: string, today: string): WasteRecord {

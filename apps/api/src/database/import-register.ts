@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import { splitLevel, type SchemeKey } from '@gaf/checklist-schema';
 import type { PrismaClient, Prisma } from '../generated/prisma/client';
 
 /** The files exported from Green Award's databases: sea.json, inland.json and ship-waste.json. */
@@ -181,7 +181,7 @@ async function certificates(tx: Tx, scheme: SchemeKey, ships: (SourceShip & { db
     taken.add(s.certNo);
     const id = randomUUID();
     // Issued long ago: already checked and sent, so it does not wait in the console for a review.
-    certs.push({ id, scheme, number: s.certNo, scope: 'ship', companyId: companyId.get(s.companyId)!, vesselId: s.dbId, level: scheme === 'sea' ? 'Green Award' : s.level ?? null, issuedOn, expiresOn, reviewedOn: issuedOn, sentOn: issuedOn });
+    certs.push({ id, scheme, number: s.certNo, scope: 'ship', companyId: companyId.get(s.companyId)!, vesselId: s.dbId, ...(scheme === 'sea' ? { level: 'Green Award' } : { level: splitLevel(s.level).level || null, platinum: splitLevel(s.level).platinum }), issuedOn, expiresOn, reviewedOn: issuedOn, sentOn: issuedOn });
     events.push({ certificateId: id, kind: 'Issued', happenedOn: issuedOn, note });
   }
   add('certificates', (await tx.certificate.createMany({ data: certs })).count);

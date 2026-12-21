@@ -1,6 +1,6 @@
-import { IsBoolean, IsDateString, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { ArrayUnique, IsArray, IsBoolean, IsDateString, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { GHG_LABELS, INLAND_LEVELS, PLATINUM_LABELS, type PlatinumLabel } from '@gaf/checklist-schema';
 
-export const INLAND_LEVELS = ['Silver', 'Gold', 'Platinum', 'Platinum – Zero Emission'] as const;
 
 export class IssueCertificateDto {
   @IsIn(['ship', 'office']) scope!: 'ship' | 'office';
@@ -9,12 +9,22 @@ export class IssueCertificateDto {
   @IsOptional() @IsUUID() auditId?: string;
   /** Office certificates: the DOC holder. */
   @IsOptional() @IsUUID() companyId?: string;
-  /** Inland: Silver, Gold, Platinum or Platinum – Zero Emission. Sea: always "Green Award". */
+  /** Inland: Bronze, Silver or Gold. Sea: always "Green Award". */
   @IsOptional() @IsString() @MaxLength(60) level?: string;
-  @IsOptional() @IsString() @MaxLength(4) ghgLabel?: string;
+  /** Inland: the Platinum labels of the ship; none when left out. */
+  @IsOptional() @IsArray() @ArrayUnique() @IsIn(PLATINUM_LABELS, { each: true }) platinum?: PlatinumLabel[];
+  @IsOptional() @IsIn(GHG_LABELS) ghgLabel?: string;
   @IsOptional() @IsBoolean() intermediate?: boolean;
   /** Defaults to today. */
   @IsOptional() @IsDateString({ strict: true }) issuedOn?: string;
+}
+
+/** What is left out stays as it is. */
+export class LabelsDto {
+  @IsOptional() @IsIn(INLAND_LEVELS) level?: string;
+  @IsOptional() @IsArray() @ArrayUnique() @IsIn(PLATINUM_LABELS, { each: true }) platinum?: PlatinumLabel[];
+  /** Null: the ship has no GHG label. */
+  @IsOptional() @IsIn(GHG_LABELS) ghgLabel?: string | null;
 }
 
 export class ExtendDto {

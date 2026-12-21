@@ -3,7 +3,7 @@ import type { SchemeKey } from '@gaf/checklist-schema';
 import { can } from '@gaf/access';
 import { RequirePermission } from '../../auth/access.decorators';
 import { CurrentActor, type Actor } from '../../auth/actor';
-import { ExtendDto, IssueCertificateDto, RevokeDto } from './certificates.dto';
+import { ExtendDto, IssueCertificateDto, LabelsDto, RevokeDto } from './certificates.dto';
 import { CertificatesService } from './certificates.service';
 
 /** The one part of the Express response used here. */
@@ -29,6 +29,10 @@ export class CertificatesController {
 
   @Post(':scheme/certificates') @RequirePermission('certificates.issue')
   issue(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey, @Body() dto: IssueCertificateDto) { return this.certs.issue(a, scheme, dto); }
+
+  /** Inland: another level or Platinum label, which makes a new version. Seagoing: the GHG label. */
+  @Post('certificates/:id/labels') @RequirePermission('certificates.issue')
+  labels(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LabelsDto) { return this.certs.labels(a, id, dto); }
 
   /** A later expiry date: a new version, and Finance is told so it can be invoiced. */
   @Post('certificates/:id/extend') @RequirePermission('certificates.issue')

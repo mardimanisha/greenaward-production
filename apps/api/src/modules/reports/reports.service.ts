@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import { levelText, type SchemeKey } from '@gaf/checklist-schema';
 import { AuditLogService } from '../../audit-log/audit-log.service';
 import type { Actor } from '../../auth/actor';
 import { assertInScheme } from '../../auth/scheme-access';
@@ -123,7 +123,7 @@ export class ReportsService {
       vessel: { id: v.id, name: v.name, ref: v.ref, type: v.shipType.name, company: v.company.name, scheme: v.scheme, flag: v.flag, built: v.built },
       audits: rows,
       certificates: certificates.map((c) => ({
-        number: c.number, scope: c.scope, level: c.level, issued: ymd(c.issuedOn), expires: ymd(c.expiresOn), extendedTo: ymd(c.extendedTo),
+        number: c.number, scope: c.scope, level: levelText(c.level, c.platinum) || null, issued: ymd(c.issuedOn), expires: ymd(c.expiresOn), extendedTo: ymd(c.extendedTo),
         revoked: ymd(c.withdrawnAt), version: c.version,
         events: c.events.map((e) => ({ kind: e.kind, date: ymd(e.happenedOn), note: e.note })),
       })),
@@ -167,7 +167,7 @@ export class ReportsService {
       const issued = ymd(c.issuedOn)!;
       const status = c.withdrawnAt ? 'Withdrawn' : validUntil < today ? 'Expired' : issued > today ? 'Not yet valid' : validUntil <= soon ? 'Expiring' : 'Valid';
       return {
-        id: c.id, number: c.number, scope: c.scope, level: c.level, ghgLabel: c.ghgLabel, intermediate: c.intermediate,
+        id: c.id, number: c.number, scope: c.scope, level: levelText(c.level, c.platinum) || null, ghgLabel: c.ghgLabel, intermediate: c.intermediate,
         issued, expires: ymd(c.expiresOn)!, extendedTo: ymd(c.extendedTo), validUntil, nextSurvey: ymd(c.nextSurveyOn),
         withdrawn: ymd(c.withdrawnAt), withdrawnNote: c.withdrawnNote, version: c.version, audit: c.audit?.ref ?? null, status,
         events: c.events.map((e) => ({ kind: e.kind, date: ymd(e.happenedOn)!, from: ymd(e.fromOn), to: ymd(e.toOn), note: e.note })),

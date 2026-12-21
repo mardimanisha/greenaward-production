@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMemo, useState, type ReactNode } from 'react';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import { platinumText, type SchemeKey } from '@gaf/checklist-schema';
 import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
 import { can, canFill, seesAudit } from '@/lib/access';
@@ -77,7 +77,8 @@ function Brief({ scheme, id }: { scheme: SchemeKey; id: string }) {
             {cert ? (
               <>
                 {row('Number', <span className="mono">{cert.no}</span>)}
-                {row('Level', cert.level)}
+                {scheme === 'inland' ? row('Level', cert.level || 'Not chosen yet') : null}
+                {scheme === 'inland' ? row('Platinum label', platinumText(cert.platinum) || 'None') : null}
                 {row('Issue date', fmtDate(cert.issued))}
                 {row('Expiry date', <>{fmtDate(cert.extendedTo ?? cert.expires)}{cert.extendedTo ? <span className="small muted"> (extended)</span> : null}</>)}
                 {cert.ghg ? row('GHG label', cert.ghg) : null}

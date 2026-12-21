@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo } from 'react';
-import type { SchemeKey, Severity } from '@gaf/checklist-schema';
+import { INLAND_LEVELS, PLATINUM_LABELS, type SchemeKey, type Severity } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { Kpi } from '@/components/charts';
 import { PageHead } from '@/components/PageHead';
@@ -49,7 +49,11 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
 
   const byType = S.shipTypes.map((t) => [t.name, S.vessels.filter((v) => isActive(v) && v.type === t.id).length] as [string, number]).filter((r) => r[1]);
   const byStatus = ['Valid', 'Expiring', 'Extended', 'Expired', 'Revoked'].map((s) => [certStatusLabel(s), certs.filter((c) => certStatus(c) === s).length] as [string, number]);
-  const byLevel = [...new Set(certs.map((c) => c.level))].map((l) => [l, certs.filter((c) => c.level === l).length] as [string, number]);
+  /* Inland: the three levels, and the Platinum labels that come on top. Seagoing has no levels: ships and offices. */
+  const count = (label: string, f: (c: (typeof certs)[number]) => boolean) => [label, certs.filter(f).length] as [string, number];
+  const byLevel = scheme === 'inland'
+    ? [...INLAND_LEVELS.map((l) => count(l, (c) => c.level === l)), ...PLATINUM_LABELS.map((p) => count(`Platinum ${p}`, (c) => !!c.platinum?.includes(p)))]
+    : [count('Ship', (c) => c.kind === 'Ship'), count('Office', (c) => c.kind === 'Office')];
   const bySev = SEV.map((s) => [s, findings.filter((f) => f.severity === s).length] as [string, number]);
 
   /* Company level: each company's certified ships, their latest scores and how the company compares with the fleet. */
@@ -127,7 +131,7 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
         <div className="card"><div className="card-h"><h2>{S.units} by type</h2></div><Bars rows={byType} /></div>
         <div className="card"><div className="card-h"><h2>Open findings by severity</h2></div><Bars rows={bySev} /></div>
         <div className="card"><div className="card-h"><h2>Certificates by status</h2></div><Bars rows={byStatus} /></div>
-        <div className="card"><div className="card-h"><h2>Certificates by level</h2></div><Bars rows={byLevel} /></div>
+        <div className="card"><div className="card-h"><h2>{scheme === 'inland' ? 'Certificates by level and Platinum label' : 'Certificates for ships and offices'}</h2></div><Bars rows={byLevel} /></div>
       </div>
     </>
   );

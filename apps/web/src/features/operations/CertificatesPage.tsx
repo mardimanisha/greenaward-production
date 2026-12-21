@@ -3,13 +3,13 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { apiDownload, ApiError } from '@gaf/auth';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import { GHG_LABELS, INLAND_LEVELS, levelText, platinumText, type PlatinumLabel, type SchemeKey } from '@gaf/checklist-schema';
 import { Drawer } from '@/components/Drawer';
 import { Pager } from '@/features/register/Pager';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
 import {
-  issueCertificate, markAmendmentsSent, reviewCertificate, revokeCertificate, sendCertificate,
+  issueCertificate, labelCertificate, markAmendmentsSent, reviewCertificate, revokeCertificate, sendCertificate,
 } from '@/lib/api-data';
 import { fmtDate, relDays, TODAY } from '@/lib/format';
 import { amendments, awaitingLevel, certificates, certStatus, certStatusLabel, certTone, invoices, portOf, type Certificate } from '@/lib/operations';
@@ -26,7 +26,25 @@ type Mode = 'revoke';
 const MODE_TEXT: Record<Mode, { title: string; label: string; button: string }> = {
   revoke: { title: 'Withdraw certificate', label: 'Withdrawn on', button: 'Withdraw and email client' },
 };
-const INLAND_LEVELS = ['Silver', 'Gold', 'Platinum', 'Platinum – Zero Emission'];
+/** The level and the Platinum label are separate: a vessel can have a level only, or a level with one or both labels. */
+interface LevelPick { level: string; platinum: PlatinumLabel[] }
+const NO_PICK: LevelPick = { level: '', platinum: [] };
+const PLATINUM_CHOICES: PlatinumLabel[][] = [[], ['Propulsion'], ['Operations'], ['Propulsion', 'Operations']];
+
+function LevelFields({ id, name, value, disabled, onChange }: { id: string; name: string; value: LevelPick; disabled?: boolean; onChange: (v: LevelPick) => void }) {
+  return (
+    <>
+      <div className="field"><label htmlFor={`${id}-level`}>Level</label>
+        <select id={`${id}-level`} className="input" aria-label={`Level for ${name}`} value={value.level} disabled={disabled} onChange={(e) => onChange({ ...value, level: e.target.value })}>
+          <option value="">Choose the level…</option>{INLAND_LEVELS.map((l) => <option key={l}>{l}</option>)}
+        </select></div>
+      <div className="field"><label htmlFor={`${id}-platinum`}>Platinum label</label>
+        <select id={`${id}-platinum`} className="input" aria-label={`Platinum label for ${name}`} value={value.platinum.join()} disabled={disabled} onChange={(e) => onChange({ ...value, platinum: PLATINUM_CHOICES.find((x) => x.join() === e.target.value) ?? [] })}>
+          {PLATINUM_CHOICES.map((x) => <option key={x.join()} value={x.join()}>{platinumText(x) || 'No Platinum label'}</option>)}
+        </select></div>
+    </>
+  );
+}
 
 /**
  * Certificates with their validity and versions, and the monthly amendment list Business Support sends to incentive providers.
@@ -45,7 +63,9 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const [extending, setExtending] = useState<Certificate | null>(null);
   const exts = useMemo(() => extensions(S, sd, ops), [S, sd, ops]);
   /** Inland: the level picked for each waiting vessel. Nothing is created until the button is pressed. */
-  const [levels, setLevels] = useState<Record<string, string>>({});
+  const [levels, setLevels] = useState<Record<string, LevelPick>>({});
+  /** Inland: the certificate whose level or Platinum label is being changed. */
+  const [relabel, setRelabel] = useState<{ c: Certificate; pick: LevelPick } | null>(null);
   const month = TODAY.slice(0, 7);
   const am = amendments(S, month, ops);
   const certPrint = useCertPrint();
@@ -83,9 +103,13 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
       toast(done(saved));
       after?.();
     } catch (e) {
-      const text = e instanceof ApiError ? e.message : 'The certificate was not changed. Check the connection and try again.';
+      /* The service can be older than this console: it then does not know the labels yet, or the rights of a certification officer. */
+      const old = e instanceof ApiError && (/^Cannot POST/i.test(e.message) || /property platinum/i.test(e.message));
+      const text = old ? 'This was not saved: it needs the next update of the Green Award service.'
+        : e instanceof ApiError && e.status === 403 ? 'This was not saved: the Green Award service does not allow it for your role yet.'
+          : e instanceof ApiError ? e.message : 'The certificate was not changed. Check the connection and try again.';
       setError(text);
-      if (!act && !review) toast(text, 'error');
+      if (!act && !review && !relabel) toast(text, 'error');
     } finally { setBusy(false); }
   };
   const submitAct = () => {
@@ -115,6 +139,21 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
     save((o) => ({ ...o, certDispatch: { ...o.certDispatch, [c.id]: { ...o.certDispatch[c.id], sent: TODAY } } }));
     toast(`Certificate ${c.no} marked as sent to the client.`);
   };
+  const saveLevel = () => {
+    if (!relabel?.pick.level) return;
+    const { c, pick } = relabel;
+    const done = (x: Certificate) => `${x.no}: ${levelText(pick.level, pick.platinum)}. Review version ${x.version}, then send it to the client.`;
+    if (remote) { void apply(() => labelCertificate(c.id, pick), done, () => setRelabel(null)); return; }
+    save((o) => ({ ...o, certEvents: { ...o.certEvents, [c.id]: [...(o.certEvents[c.id] ?? []), { date: TODAY, on: TODAY, kind: 'Level change', note: `${levelText(c.level, c.platinum) || 'No level'} → ${levelText(pick.level, pick.platinum)}`, ...pick }] } }));
+    toast(done({ ...c, version: c.version + 1 }));
+    setRelabel(null);
+  };
+  const saveGhg = (c: Certificate, ghg: string) => {
+    const done = `GHG label of ${vesselName(c)}: ${ghg || 'none'}.`;
+    if (remote) { void apply(() => labelCertificate(c.id, { ghgLabel: ghg || null }), () => done); return; }
+    save((o) => ({ ...o, ghg: { ...o.ghg, [c.id]: ghg } }));
+    toast(done);
+  };
   /** The PDF of the current version, as the client receives it (GA-S-2026-0001-v1.pdf). Only with the API. */
   const download = (c: Certificate) => {
     apiDownload(`/certificates/${c.id}/pdf`, `${c.no}-v${c.version}.pdf`).catch((e: Error) => toast(e.message, 'error'));
@@ -141,10 +180,10 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const waiting = useMemo(() => awaitingLevel(S, sd, certs, paid, (v) => !remote && !!ops.levels[v.id]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [S, sd, certs, invs, ops.levels, remote]);
-  const chooseLevel = (v: { id: string; name: string }, auditId: string, level: string) => {
+  const chooseLevel = (v: { id: string; name: string }, auditId: string, { level, platinum }: LevelPick) => {
     if (!level) return;
-    if (remote) { void apply(() => issueCertificate(scheme, { scope: 'ship', vesselId: v.id, auditId, level }), (x) => `${x.no} created for ${v.name}. Review it, then send it to the client.`); return; }
-    save((o) => ({ ...o, levels: { ...o.levels, [v.id]: level } }));
+    if (remote) { void apply(() => issueCertificate(scheme, { scope: 'ship', vesselId: v.id, auditId, level, ...(platinum.length ? { platinum } : {}) }), (x) => `${x.no} created for ${v.name}. Review it, then send it to the client.`); return; }
+    save((o) => ({ ...o, levels: { ...o.levels, [v.id]: level }, platinum: { ...o.platinum, [v.id]: platinum } }));
     toast(`Level recorded for ${v.name}. The certificate is created now.`);
   };
 
@@ -154,16 +193,14 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
       {issue && waiting.length ? (
         <section className="card" style={{ padding: 16, marginBottom: 14 }} aria-label="Waiting for information">
           <h2>Waiting for information</h2>
-          <p className="small muted">These {S.units.toLowerCase()} are approved and paid for. Choose the level, then create the certificate.</p>
+          <p className="small muted">These {S.units.toLowerCase()} are approved and paid for. Choose the level, and the Platinum label if the {S.unit.toLowerCase()} has one. Then create the certificate.</p>
           <div className="list">
             {waiting.map(({ vessel, audit }) => (
               <div key={vessel.id} className="sched">
                 <div><b>{vessel.name}</b><div className="small muted">{audit.ref} · {vessel.company}</div></div>
-                <div className="chips">
-                  <select className="input" style={{ width: 'auto', minWidth: 200 }} aria-label={`Certificate level for ${vessel.name}`} value={levels[vessel.id] ?? ''} disabled={busy} onChange={(e) => setLevels((l) => ({ ...l, [vessel.id]: e.target.value }))}>
-                    <option value="">Choose the level…</option>{INLAND_LEVELS.map((l) => <option key={l}>{l}</option>)}
-                  </select>
-                  <button className="btn primary" disabled={busy || !levels[vessel.id]} aria-label={`Create certificate for ${vessel.name}`} onClick={() => chooseLevel(vessel, audit.id, levels[vessel.id] ?? '')}>Create certificate</button>
+                <div className="chips" style={{ alignItems: 'flex-end' }}>
+                  <LevelFields id={`w-${vessel.id}`} name={vessel.name} value={levels[vessel.id] ?? NO_PICK} disabled={busy} onChange={(v) => setLevels((l) => ({ ...l, [vessel.id]: v }))} />
+                  <button className="btn primary" disabled={busy || !levels[vessel.id]?.level} aria-label={`Create certificate for ${vessel.name}`} onClick={() => chooseLevel(vessel, audit.id, levels[vessel.id] ?? NO_PICK)}>Create certificate</button>
                 </div>
               </div>
             ))}
@@ -179,7 +216,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
       {tab === 'extensions' ? <ExtensionsTable scheme={scheme} list={exts} billing={can(user, 'invoices.view')} /> : tab !== 'amendments' ? (
         <div className="tablewrap">
           <table>
-            <thead><tr><th>Certificate</th><th>{S.unit} / company</th><th>Ship owner</th><th>Level</th><th>Issue date</th><th>Expiry date</th>{sea ? <th>GHG label</th> : null}{sea ? <th title="An intermediate survey can replace annual surveys 1 and 2.">Intermediate survey</th> : null}<th>Status</th>{issue || remote ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
+            <thead><tr><th>Certificate</th><th>{S.unit} / company</th><th>Ship owner</th>{sea ? <th>Certificate for</th> : <><th>Level</th><th>Platinum label</th></>}<th>Issue date</th><th>Expiry date</th>{sea ? <th>GHG label</th> : null}{sea ? <th title="An intermediate survey can replace annual surveys 1 and 2.">Intermediate survey</th> : null}<th>Status</th>{issue || remote ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
             <tbody>
               {shown.map((c) => {
                 const st = certStatus(c);
@@ -187,19 +224,28 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                 const d = dispatch(c);
                 return (
                   <tr key={c.id}>
-                    <td><div className="mono" style={{ fontWeight: 600 }}>{c.no}</div><div className="small muted">{c.kind} · version {c.version}</div></td>
+                    <td><div className="mono" style={{ fontWeight: 600 }}>{c.no}</div><div className="small muted">Version {c.version}</div></td>
                     <td><div>{c.vesselId ? <Link href={routes.vesselReport(scheme, c.vesselId, 'certification')} title="Certification record">{vesselName(c)}</Link> : vesselName(c)}</div>{c.vesselId ? <div className="small muted">{c.company}</div> : null}</td>
                     <td className="small">{ownerOf(c) ?? <span className="muted">–</span>}</td>
-                    <td>{c.interim ? <span className="pill neutral">Interim</span> : c.level.startsWith('Platinum') ? <span className="pill good">{c.level}</span> : c.level}</td>
+                    {sea ? <td>{c.kind}</td> : <>
+                      <td>{c.interim ? <span className="pill neutral">Interim</span> : c.level ? <span className={`level ${c.level.toLowerCase()}`}>{c.level}</span> : <span className="pill warn">Not chosen</span>}</td>
+                      <td>{c.platinum?.length ? <span className="tag">{platinumText(c.platinum)}</span> : <span className="muted">–</span>}</td>
+                    </>}
                     <td className="num small">{fmtDate(c.issued)}</td>
                     <td className="num small">{fmtDate(end)}{c.extendedTo ? <div className="small muted">extended from {fmtDate(c.expires)}</div> : <div className="small muted">{relDays(end)}</div>}{c.dateChange ? <div className="small muted">date changed: {c.dateChange.reason}</div> : null}</td>
-                    {sea ? <td>{c.ghg ? <span className="tag">{c.ghg}</span> : '–'}</td> : null}
+                    {sea ? <td>{c.kind === 'Office' ? '–' : issue && !c.revoked ? (
+                      <select className="input" style={{ width: 'auto', minWidth: 165, padding: '4px 8px' }} aria-label={`GHG label of ${vesselName(c)}`} value={c.ghg ?? ''} disabled={busy} onChange={(e) => saveGhg(c, e.target.value)}>
+                        <option value="">No GHG label</option>{GHG_LABELS.map((g) => <option key={g}>{g}</option>)}
+                        {c.ghg && !(GHG_LABELS as readonly string[]).includes(c.ghg) ? <option>{c.ghg}</option> : null}
+                      </select>
+                    ) : c.ghg ? <span className="tag">{c.ghg}</span> : '–'}</td> : null}
                     {sea ? <td className="small">{c.kind === 'Office' ? '–' : c.intermediate ? 'Eligible' : 'Not eligible'}</td> : null}
                     <td><span className={`pill status ${certTone(st)}`}>{certStatusLabel(st)}</span></td>
                     {issue || remote ? <td style={{ whiteSpace: 'nowrap' }}>{remote ? <><button className="btn sm" title={`Download ${c.no} version ${c.version} as a PDF`} onClick={() => download(c)}>Download</button>{' '}</> : null}{issue && st !== 'Revoked' ? <>
                       <button className="btn sm" onClick={() => setReview(c)}>{d ? 'Reviewed' : 'Review'}</button>{' '}
                       {d?.sent ? <span className="pill status good">Sent {fmtDate(d.sent)}</span>
                         : <button className="btn sm primary" disabled={!d} title={d ? undefined : 'Review the certificate first'} onClick={() => send(c)}>Send certificate to client</button>}{' '}
+                      {sea || c.interim || c.kind === 'Office' ? null : <><button className="btn sm" aria-label={`Change level of ${c.no}`} onClick={() => { setError(''); setRelabel({ c, pick: { level: c.level, platinum: c.platinum ?? [] } }); }}>Change level</button>{' '}</>}
                       {c.interim ? null : <><button className="btn sm" aria-label={`Extend ${c.no}`} onClick={() => setExtending(c)}>Extend</button>{' '}</>}
                       <button className="btn sm ghost" style={{ color: 'var(--bad)' }} onClick={() => { setError(''); setAct({ c, mode: 'revoke', date: TODAY, note: '' }); }}>Withdraw</button>
                     </> : null}</td> : null}
@@ -243,7 +289,10 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                   ['Company', review.company],
                   ...(ownerOf(review) ? [['Ship owner', ownerOf(review)!]] : []),
                   ['Type', `${review.kind}${review.interim ? ' (interim)' : ''} · version ${review.version}`],
-                  ['Level', review.interim ? `Interim, expected ${review.expectedLevel ?? 'Silver'}` : review.level],
+                  ...(sea ? [] : [
+                    ['Level', review.interim ? `Interim, expected ${review.expectedLevel ?? 'Silver'}` : review.level || 'Not chosen yet'],
+                    ...(review.interim ? [] : [['Platinum label', platinumText(review.platinum) || 'None']]),
+                  ]),
                   ['Issue date', fmtDate(review.issued)],
                   ['Expiry date', fmtDate(review.extendedTo ?? review.expires)],
                   ...(sea && review.ghg ? [['GHG label', review.ghg]] : []),
@@ -266,6 +315,17 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
       ) : null}
       {certPrint.node()}
       {extending ? <ExtendDrawer scheme={scheme} cert={extending} holder={vesselName(extending)} onClose={() => setExtending(null)} /> : null}
+
+      {relabel ? (
+        <Drawer label="Change level or Platinum label" onClose={() => setRelabel(null)}>
+            <h2>Change level or Platinum label</h2>
+            <p className="small muted">{relabel.c.no} · {vesselName(relabel.c)}</p>
+            <LevelFields id="rl" name={vesselName(relabel.c)} value={relabel.pick} disabled={busy} onChange={(pick) => setRelabel({ ...relabel, pick })} />
+            <p className="small muted">Both are shown on the certificate, so saving makes version {relabel.c.version + 1}. Review it and send it to the client again.</p>
+            {error ? <div className="notice small" role="alert">{error}</div> : null}
+            <div className="chips"><button className="btn primary" disabled={busy || !relabel.pick.level || levelText(relabel.pick.level, relabel.pick.platinum) === levelText(relabel.c.level, relabel.c.platinum)} onClick={saveLevel}>Save</button><button className="btn ghost" onClick={() => setRelabel(null)}>Cancel</button></div>
+        </Drawer>
+      ) : null}
 
       {act ? (
         <Drawer label={MODE_TEXT[act.mode].title} onClose={() => setAct(null)}>

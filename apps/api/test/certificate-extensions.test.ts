@@ -38,7 +38,7 @@ describe('certificate extensions', { timeout: 90_000 }, () => {
 
   it('needs the right to issue, a later date, a past decision and a reason', async () => {
     const path = `certificates/${certId}/extend`;
-    expect((await post(OFFICER, path, extension(plus(80)))).status).toBe(403);
+    expect((await post(RESEARCH, path, extension(plus(80)))).status).toBe(403);
     expect((await post(FINANCE, path, extension(plus(80)))).status).toBe(403);
     expect((await post(MANAGER, path, extension(plus(-10)))).status).toBe(400); // not later
     expect((await post(MANAGER, path, extension(plus(-2)))).status).toBe(400); // later, but past

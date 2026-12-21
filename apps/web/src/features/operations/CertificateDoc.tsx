@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import { INLAND_LEVELS, type SchemeKey } from '@gaf/checklist-schema';
 import type { Certificate } from '@/lib/operations';
 
 /** The facts a certificate shows, gathered by the page from the certificate, the register and the completed surveys. */
@@ -40,6 +40,12 @@ export function CertificateDoc({ sheet, preview }: { sheet: CertSheet; preview?:
   const office = c.kind === 'Office';
   const interim = !!c.interim;
   const end = c.extendedTo ?? c.expires;
+
+  /* Inland: the medal of the level in its own colour, and a seal for each Platinum label (Green Award's certificate design). */
+  const seals: [string, string][] = sea || office || interim ? [] : [
+    ...((INLAND_LEVELS as readonly string[]).includes(c.level) ? [[c.level.toLowerCase(), `${c.level} level`] as [string, string]] : []),
+    ...(c.platinum ?? []).map((p) => [`platinum-${p.toLowerCase()}`, `Platinum label ${p}`] as [string, string]),
+  ];
 
   const lines: [string, string][] = office ? [] : [
     ['Owned by', sheet.owner], ['Managed by', sheet.manager], [sheet.refLabel, sheet.ref], ['Certificate number', c.no], ...(sea ? [] : [['Level', c.level] as [string, string]]),
@@ -116,7 +122,9 @@ export function CertificateDoc({ sheet, preview }: { sheet: CertSheet; preview?:
         ) : null}
         {interim ? <p className="cert-foot plain">Na de eindcontrole aan boord door een Green Award inspecteur wordt het definitieve Green Award certificaat afgegeven.</p> : null}
       </div>
-      <img className="cert-seal" src="/brand/certificate-seal.png" alt="" aria-hidden="true" />
+      {seals.length
+        ? <div className="cert-seals">{seals.map(([file, alt]) => <img key={file} src={`/brand/seal-${file}.svg`} alt={alt} />)}</div>
+        : <img className="cert-seal" src="/brand/certificate-seal.png" alt="" aria-hidden="true" />}
     </div>
   );
 }

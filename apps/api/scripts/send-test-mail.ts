@@ -65,7 +65,7 @@ if (all) {
   (async () => {
     const certificatePdf = await renderCertificatePdf({
       scheme: 'sea', scope: 'ship', number: 'GA-S-2027-0001', holder: 'Nordic Example', shipRef: '9234563', company: 'North Sea Example Shipping AS',
-      ghgLabel: 'B', issued: '2027-04-05', validUntil: '2030-04-04', version: 1,
+      issued: '2027-04-05', validUntil: '2030-04-04', version: 1,
     });
     for (const m of samples(me, certificatePdf)) {
       const replyTo = replyFor(m);

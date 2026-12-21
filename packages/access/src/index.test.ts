@@ -18,6 +18,10 @@ describe('permissionsFor', () => {
   it('lets only finance and the administrator change the tariffs', () => {
     expect(ROLE_IDS.filter((r) => permissionsFor([r]).includes('tariffs.manage'))).toEqual(['admin', 'finance']);
   });
+  it('lets the certification team, and nobody else, review, send, extend and withdraw certificates', () => {
+    expect(ROLE_IDS.filter((r) => permissionsFor([r]).includes('certificates.issue'))).toEqual(['admin', 'cert-manager', 'cert-officer']);
+    expect(permissionsFor(['cert-officer'])).not.toContain('audits.review'); // approving audits stays with the manager
+  });
   it('gives finance every invoice right and no audit or certificate-issuing rights', () => {
     const p = permissionsFor(['finance']);
     expect(p).toEqual(expect.arrayContaining(['invoices.view', 'invoices.manage']));

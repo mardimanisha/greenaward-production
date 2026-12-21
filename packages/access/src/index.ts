@@ -47,7 +47,7 @@ export const ROLE_PERMISSIONS: Record<RoleId, Permission[]> = {
   admin: PERMISSIONS,
   'cert-manager': ['applications.view', 'applications.decide', 'audits.plan', 'audits.viewAll', 'audits.review', 'findings.view', 'register.view', 'register.manage', 'results.view',
     'library.view', 'certificates.view', 'certificates.issue', 'invoices.view', 'invoices.manage'],
-  'cert-officer': ['applications.view', 'applications.decide', 'audits.plan', 'audits.viewAll', 'findings.view', 'register.view', 'register.manage', 'library.view', 'certificates.view', 'invoices.view'],
+  'cert-officer': ['applications.view', 'applications.decide', 'audits.plan', 'audits.viewAll', 'findings.view', 'register.view', 'register.manage', 'library.view', 'certificates.view', 'certificates.issue', 'invoices.view'],
   surveyor: FIELD,
   'office-auditor': FIELD,
   research: ['audits.viewAll', 'findings.view', 'register.view', 'results.view', 'library.view', 'certificates.view'],

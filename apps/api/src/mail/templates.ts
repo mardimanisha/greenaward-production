@@ -209,7 +209,7 @@ export const certificateSent = (p: { to: string[]; name?: string; scheme?: Schem
   build('certificate.sent', p.to, `Green Award certificate ${p.number} for ${p.holder}`, [
     dear(p.name),
     `Green Award has issued the certificate below for ${p.holder}${p.version > 1 ? ` (version ${p.version}, which replaces the earlier version)` : ''}.`,
-    { table: [['', ''], ['Certificate', p.number], ['For', p.holder], ['Certificate type', p.scope], ['Level', p.level], ['Issue date', p.issued], ['Expiry date', p.validUntil], ...(p.extendedFrom ? [['Extended from', p.extendedFrom]] : []), ['Version', p.version]] },
+    { table: [['', ''], ['Certificate', p.number], ['For', p.holder], ['Certificate type', p.scope], ...(p.level ? [['Level', p.level]] : []), ['Issue date', p.issued], ['Expiry date', p.validUntil], ...(p.extendedFrom ? [['Extended from', p.extendedFrom]] : []), ['Version', p.version]] },
     ...(p.attachment ? [`The certificate is attached as a PDF (${p.attachment.filename}). Please keep it with your records${p.scope !== 'Company office' ? ' and on board' : ''}.`] : []),
     'Incentive providers are informed through the monthly amendment list.',
     REPLY,

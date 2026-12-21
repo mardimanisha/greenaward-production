@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMemo } from 'react';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import { levelText, type SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { PageHead } from '@/components/PageHead';
 import { UnsavedNotice } from '@/components/UnsavedNotice';
@@ -43,6 +43,8 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
   const cl = sd.checklists.find((c) => c.id === audit.checklistId);
   const r = cl ? scoreAudit(scheme, ix, cl, audit, vessel) : null;
   const cert = certFor(S, vessel.id, ops);
+  /* Only Inland certificates have a level. */
+  const certLevel = cert && scheme === 'inland' && levelText(cert.level, cert.platinum) ? ` (${levelText(cert.level, cert.platinum)})` : '';
   const office = audit.auditType === 'office';
   const done = stateOf(audit)[DOC_STATE_KEY[kind]];
   const mayFinish = kind === 'letter' ? can(user, 'certificates.issue') : canFill(user, audit) || can(user, 'audits.fillAny');
@@ -110,7 +112,7 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
             ) : <p>No findings were raised.</p>}
             {kind === 'note'
               ? <p>This note lists the findings raised during the {S.audit.toLowerCase()}. Corrective actions for Major findings are due within 3 months. The final result follows in the report after review by the certification team.</p>
-              : <p>Corrective actions for the findings above are to be sent to Green Award within 3 months of this report. {cert ? `Current certificate ${cert.no} (${cert.level}).` : ''}</p>}
+              : <p>Corrective actions for the findings above are to be sent to Green Award within 3 months of this report. {cert ? `Current certificate ${cert.no}${certLevel}.` : ''}</p>}
           </>
         ) : null}
 
@@ -118,7 +120,7 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
           <>
             <p>Dear {vessel.company},</p>
             <p>We are pleased to inform you that {office ? 'your office' : `${vessel.name}`} has been certified under the Green Award {scheme === 'sea' ? 'seagoing' : 'inland'} scheme following the {atName(S, audit.auditType).toLowerCase()} of {fmtDate(audit.date)}.</p>
-            {cert ? <p>Certificate {cert.no} ({cert.level}) is valid until {fmtDate(cert.extendedTo ?? cert.expires)}.{cert.intermediate ? ' The ship is eligible for one intermediate survey instead of two annual surveys; the survey window will be sent in advance.' : ''}</p> : <p>The certificate is enclosed.</p>}
+            {cert ? <p>Certificate {cert.no}{certLevel} is valid until {fmtDate(cert.extendedTo ?? cert.expires)}.{cert.intermediate ? ' The ship is eligible for one intermediate survey instead of two annual surveys; the survey window will be sent in advance.' : ''}</p> : <p>The certificate is enclosed.</p>}
             <p>Kind regards,<br />{S.team}</p>
           </>
         ) : null}

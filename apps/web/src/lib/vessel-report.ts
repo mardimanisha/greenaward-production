@@ -1,5 +1,5 @@
 import { api } from '@gaf/auth';
-import type { BankIndex, SchemeKey } from '@gaf/checklist-schema';
+import { levelText, type BankIndex, type SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { allFindings } from './findings';
 import type { Certificate } from './operations';
@@ -104,7 +104,7 @@ export function localHistory(c: Ctx, certs: Certificate[], vesselId: string): Hi
       };
     }),
     certificates: certs.filter((x) => x.vesselId === vesselId).map((x) => ({
-      number: x.no, scope: x.kind === 'Office' ? 'office' : 'ship', level: x.level || null, issued: x.issued, expires: x.expires,
+      number: x.no, scope: x.kind === 'Office' ? 'office' : 'ship', level: levelText(x.level, x.platinum) || null, issued: x.issued, expires: x.expires,
       extendedTo: x.extendedTo ?? null, revoked: x.revoked ?? null, version: x.version,
     })),
     generated: today(),
@@ -121,7 +121,7 @@ export function localRecord(c: Ctx, certs: Certificate[], vesselId: string): Cer
     const validUntil = x.extendedTo && x.extendedTo > x.expires ? x.extendedTo : x.expires;
     const status = x.revoked ? 'Withdrawn' : validUntil < now ? 'Expired' : x.issued > now ? 'Not yet valid' : validUntil <= soon ? 'Expiring' : 'Valid';
     return {
-      id: x.id, number: x.no, scope: x.kind === 'Office' ? 'office' : 'ship', level: x.level || null, ghgLabel: x.ghg ?? null, intermediate: !!x.intermediate,
+      id: x.id, number: x.no, scope: x.kind === 'Office' ? 'office' : 'ship', level: levelText(x.level, x.platinum) || null, ghgLabel: x.ghg ?? null, intermediate: !!x.intermediate,
       issued: x.issued, expires: x.expires, extendedTo: x.extendedTo ?? null, validUntil, nextSurvey: null, withdrawn: x.revoked ?? null,
       withdrawnNote: x.revokedNote ?? null, version: x.version, audit: null, status,
       events: (x.events ?? []).map((e) => ({ kind: e.kind, date: e.date, from: e.from ?? null, to: e.to ?? null, note: e.note ?? null })),

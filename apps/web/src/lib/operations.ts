@@ -4,7 +4,7 @@
  * "2024 Planning from surveyors", invoice templates, CO₂ calculation sheets) until the API provides them.
  */
 import { acceptedOn, sameShip } from './applications';
-import type { Audit, SchemeKey, Vessel } from '@gaf/checklist-schema';
+import { splitLevel, type Audit, type PlatinumLabel, type SchemeKey, type Vessel } from '@gaf/checklist-schema';
 import { TODAY } from './format';
 import { isActive } from './api-data';
 import { extensionItem, extensions } from './extensions';
@@ -33,13 +33,16 @@ export interface Certificate {
   /** Office certificates belong to the ship manager, not a ship. */
   company: string;
   kind: 'Ship' | 'Office';
+  /** Inland: Bronze, Silver or Gold; empty while it still has to be chosen. */
   level: string;
+  /** Inland: the Platinum labels next to the level; often none. */
+  platinum?: PlatinumLabel[];
   issued: string;
   expires: string;
   version: number;
   /** Seagoing: ship may do one intermediate survey instead of two annual ones (SEA Intermediate database). */
   intermediate?: boolean;
-  /** Seagoing: GHG label decided at the end of the survey process (GHG Label database). */
+  /** Seagoing: the GHG label, named as in Green Award's GHG Label database. Not printed on the certificate. */
   ghg?: string;
   extendedTo?: string;
   dateChange?: { from: string; to: string; reason: string };
@@ -60,25 +63,25 @@ export interface Certificate {
 
 const SEED_CERTS: Record<SchemeKey, Certificate[]> = {
   sea: [
-    { id: 'c11', no: 'GA-S-2024-0311', vesselId: 'v11', company: 'Kyma Tanker Management', kind: 'Ship', level: 'Green Award', issued: '2024-12-02', expires: '2027-12-01', version: 2, intermediate: true, ghg: 'B' },
-    { id: 'c2', no: 'GA-S-2023-0274', vesselId: 'v2', company: 'Adriatica Chemical Shipping', kind: 'Ship', level: 'Green Award', issued: '2023-12-20', expires: '2026-12-19', version: 3, intermediate: false, ghg: 'C' },
-    { id: 'c3', no: 'GA-S-2023-0230', vesselId: 'v3', company: 'Bluewater Bulk Management', kind: 'Ship', level: 'Green Award', issued: '2023-10-05', expires: '2026-10-04', version: 2, intermediate: false, ghg: 'D', extendedTo: '2027-01-15' },
-    { id: 'c4', no: 'GA-S-2025-0058', vesselId: 'v4', company: 'Meridian Gas Carriers', kind: 'Ship', level: 'Green Award', issued: '2025-03-11', expires: '2028-03-10', version: 1, intermediate: true, ghg: 'A' },
-    { id: 'c5', no: 'GA-S-2024-0145', vesselId: 'v5', company: 'Westerly Container Lines', kind: 'Ship', level: 'Green Award', issued: '2024-06-18', expires: '2027-06-17', version: 2, intermediate: false, ghg: 'B', dateChange: { from: '2024-05-30', to: '2024-06-18', reason: 'Survey moved to next port call' } },
-    { id: 'c6', no: 'GA-S-2025-0201', vesselId: 'v6', company: 'Bluewater Bulk Management', kind: 'Ship', level: 'Green Award', issued: '2025-06-02', expires: '2028-06-01', version: 1, intermediate: false, ghg: 'C', annualDone: 0 },
-    { id: 'c7', no: 'GA-S-2024-0040', vesselId: 'v7', company: 'Northbank Offshore', kind: 'Ship', level: 'Green Award', issued: '2024-02-14', expires: '2027-02-13', version: 2, intermediate: true, ghg: 'B' },
-    { id: 'c8', no: 'GA-S-2026-0012', vesselId: 'v8', company: 'Hanse Ro-Ro Lines', kind: 'Ship', level: 'Green Award', issued: '2026-01-22', expires: '2029-01-21', version: 1, intermediate: false, ghg: 'C' },
-    { id: 'c9', no: 'GA-S-2023-0190', vesselId: 'v9', company: 'Meridian Gas Carriers', kind: 'Ship', level: 'Green Award', issued: '2023-08-09', expires: '2026-08-08', version: 2, ghg: 'D', revoked: '2026-08-01' },
+    { id: 'c11', no: 'GA-S-2024-0311', vesselId: 'v11', company: 'Kyma Tanker Management', kind: 'Ship', level: 'Green Award', issued: '2024-12-02', expires: '2027-12-01', version: 2, intermediate: true, ghg: 'CO2 Level 1' },
+    { id: 'c2', no: 'GA-S-2023-0274', vesselId: 'v2', company: 'Adriatica Chemical Shipping', kind: 'Ship', level: 'Green Award', issued: '2023-12-20', expires: '2026-12-19', version: 3, intermediate: false },
+    { id: 'c3', no: 'GA-S-2023-0230', vesselId: 'v3', company: 'Bluewater Bulk Management', kind: 'Ship', level: 'Green Award', issued: '2023-10-05', expires: '2026-10-04', version: 2, intermediate: false, extendedTo: '2027-01-15' },
+    { id: 'c4', no: 'GA-S-2025-0058', vesselId: 'v4', company: 'Meridian Gas Carriers', kind: 'Ship', level: 'Green Award', issued: '2025-03-11', expires: '2028-03-10', version: 1, intermediate: true, ghg: 'CO2 Level 2; CH4' },
+    { id: 'c5', no: 'GA-S-2024-0145', vesselId: 'v5', company: 'Westerly Container Lines', kind: 'Ship', level: 'Green Award', issued: '2024-06-18', expires: '2027-06-17', version: 2, intermediate: false, ghg: 'CO2 Level 1; CH4', dateChange: { from: '2024-05-30', to: '2024-06-18', reason: 'Survey moved to next port call' } },
+    { id: 'c6', no: 'GA-S-2025-0201', vesselId: 'v6', company: 'Bluewater Bulk Management', kind: 'Ship', level: 'Green Award', issued: '2025-06-02', expires: '2028-06-01', version: 1, intermediate: false, annualDone: 0 },
+    { id: 'c7', no: 'GA-S-2024-0040', vesselId: 'v7', company: 'Northbank Offshore', kind: 'Ship', level: 'Green Award', issued: '2024-02-14', expires: '2027-02-13', version: 2, intermediate: true, ghg: 'CO2 Level 2' },
+    { id: 'c8', no: 'GA-S-2026-0012', vesselId: 'v8', company: 'Hanse Ro-Ro Lines', kind: 'Ship', level: 'Green Award', issued: '2026-01-22', expires: '2029-01-21', version: 1, intermediate: false },
+    { id: 'c9', no: 'GA-S-2023-0190', vesselId: 'v9', company: 'Meridian Gas Carriers', kind: 'Ship', level: 'Green Award', issued: '2023-08-09', expires: '2026-08-08', version: 2, revoked: '2026-08-01' },
     { id: 'o1', no: 'GA-O-2026-0031', company: 'Kyma Tanker Management', kind: 'Office', level: 'Office certificate', issued: '2026-11-05', expires: '2029-11-04', version: 1 },
     { id: 'o2', no: 'GA-O-2024-0012', company: 'Meridian Gas Carriers', kind: 'Office', level: 'Office certificate', issued: '2024-01-30', expires: '2027-01-29', version: 1 },
     { id: 'o3', no: 'GA-O-2023-0044', company: 'Bluewater Bulk Management', kind: 'Office', level: 'Office certificate', issued: '2023-12-28', expires: '2026-12-27', version: 2 },
   ],
   inland: [
     { id: 'n3', no: 'GA-I-2023-0118', vesselId: 'i3', company: 'Delta Container Barging', kind: 'Ship', level: 'Gold', issued: '2023-12-12', expires: '2026-12-11', version: 1 },
-    { id: 'n5', no: 'GA-I-2025-0042', vesselId: 'i5', company: 'Riverline Cruises', kind: 'Ship', level: 'Platinum – Zero Emission', issued: '2025-04-02', expires: '2028-04-01', version: 1 },
+    { id: 'n5', no: 'GA-I-2025-0042', vesselId: 'i5', company: 'Riverline Cruises', kind: 'Ship', level: 'Gold', platinum: ['Propulsion'], issued: '2025-04-02', expires: '2028-04-01', version: 1 },
     { id: 'n6', no: 'GA-I-2024-0077', vesselId: 'i6', company: 'Maas Zand en Grind', kind: 'Ship', level: 'Silver', issued: '2024-05-20', expires: '2027-05-19', version: 2, dateChange: { from: '2024-05-06', to: '2024-05-20', reason: 'Vessel in dry dock on planned date' } },
     { id: 'n4', no: 'GA-I-2026-0301', vesselId: 'i4', company: 'Donau Schub GmbH', kind: 'Ship', level: 'Interim', interim: true, expectedLevel: 'Silver', incentive: 'RABO-Rotterdam', issued: '2026-10-12', expires: '2027-10-11', version: 1 },
-    { id: 'n7', no: 'GA-I-2025-0090', vesselId: 'i7', company: 'Rheinhafen Terminal Köln', kind: 'Ship', level: 'Gold', issued: '2025-06-30', expires: '2028-06-29', version: 1 },
+    { id: 'n7', no: 'GA-I-2025-0090', vesselId: 'i7', company: 'Rheinhafen Terminal Köln', kind: 'Ship', level: 'Bronze', issued: '2025-06-30', expires: '2028-06-29', version: 1 },
   ],
 };
 
@@ -100,10 +103,12 @@ export function certificates(S: SchemeConfig, ops?: OpsState, sd?: SchemeData): 
   return base.map((c) => {
     const ev = ops?.certEvents[c.id] ?? [];
     let out = { ...c };
+    if (ops && c.id in ops.ghg) out = { ...out, ghg: ops.ghg[c.id] || undefined };
     for (const e of ev) {
       if (e.kind === 'Extension') out = { ...out, extendedTo: e.date, version: out.version + 1 };
       if (e.kind === 'Date change') out = { ...out, dateChange: { from: out.expires, to: e.date, reason: e.note }, expires: e.date, version: out.version + 1 };
       if (e.kind === 'Revoked') out = { ...out, revoked: e.date };
+      if (e.kind === 'Level change') out = { ...out, level: e.level ?? out.level, platinum: e.platinum ?? out.platinum, version: out.version + 1 };
     }
     return out;
   });
@@ -123,7 +128,7 @@ export function generatedCertificates(S: SchemeConfig, sd: SchemeData, ops: OpsS
     if (!level) continue; // inland: waiting for the level
     out.push({
       id: `gen-${a.id}`, no: `GA-${S.key === 'sea' ? 'S' : 'I'}-${TODAY.slice(0, 4)}-${String(800 + out.length).padStart(4, '0')}`, vesselId: v.id, company: v.company,
-      kind: 'Ship', level, issued: TODAY, expires: addDays(addYears(TODAY, 3), -1), version: 1, ...(S.key === 'sea' ? { intermediate: false } : {}),
+      kind: 'Ship', ...splitLevel(level), ...(ops.platinum[v.id] ? { platinum: ops.platinum[v.id] } : {}), issued: TODAY, expires: addDays(addYears(TODAY, 3), -1), version: 1, ...(S.key === 'sea' ? { intermediate: false } : {}),
     });
   }
   return out;
@@ -157,7 +162,7 @@ export function amendments(S: SchemeConfig, month: string, ops?: OpsState) {
   const all = certificates(S, ops);
   /* The client's list tells a first certificate from a renewed one: a renewed one has an earlier certificate for the same ship or office. */
   const issued = (c: Certificate) => (all.some((x) => x.id !== c.id && x.kind === c.kind && !x.interim && x.issued < c.issued && (c.vesselId ? x.vesselId === c.vesselId : !x.vesselId && x.company === c.company)) ? 'Renewed' : 'Newly certified');
-  const word = (c: Certificate, kind: string) => (kind === 'Issued' ? issued(c) : kind === 'Extension' ? 'Extended' : certStatusLabel(kind));
+  const word = (c: Certificate, kind: string) => (kind === 'Issued' ? issued(c) : kind === 'Extension' ? 'Extended' : kind === 'Level change' ? 'Level changed' : certStatusLabel(kind));
   for (const c of all) {
     if (c.events) {
       // From the API: every event in the month, and an expiry that was not extended.
@@ -285,8 +290,8 @@ export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoi
   for (const c0 of certificates(S, ops)) {
     const v = vessel(c0.vesselId);
     if (c0.revoked || c0.interim) continue;
-    // An extension makes a new version of the certificate, but not a renewal.
-    const c = { ...c0, version: c0.version - (ops?.certEvents[c0.id] ?? []).filter((e) => e.kind === 'Extension').length };
+    // An extension or another level makes a new version of the certificate, but not a renewal.
+    const c = { ...c0, version: c0.version - (ops?.certEvents[c0.id] ?? []).filter((e) => e.kind === 'Extension' || e.kind === 'Level change').length };
     const id = `inv-${c.id}`, status = c.issued >= '2026-01-01' ? 'Raised' as const : 'Paid' as const;
     const net = fee(S.key === 'inland' ? inlandTariff(v?.type ?? '') : c.kind === 'Office' ? 'office' : c.version > 1 ? 'renewal' : 'annual', id, status);
     const what = S.key === 'inland' ? `Inspection fee · ${c.level}` : c.kind === 'Office' ? 'Office audit fee' : c.version > 1 ? 'Renewal fee' : 'Annual fee';

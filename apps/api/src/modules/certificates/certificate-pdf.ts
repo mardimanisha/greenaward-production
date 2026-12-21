@@ -15,7 +15,8 @@ export interface CertificatePdf {
   /** Office certificates: the company's address, one line per line. */
   address?: string | null;
   level?: string | null;
-  ghgLabel?: string | null;
+  /** Inland: the Platinum labels, each shown as its own seal. */
+  platinum?: string[];
   /** Seagoing ships: one intermediate survey instead of two annual ones. */
   intermediate?: boolean;
   /** Seagoing ships: the completed annual surveys since issue, oldest first, for the endorsement block. */
@@ -89,7 +90,6 @@ function rows(c: CertificatePdf): [string, string][] {
   }
   out.push(['Certificate number', c.number]);
   if (c.scheme === 'inland' && c.level) out.push(['Level', c.level]);
-  if (c.scheme === 'sea' && c.scope === 'ship' && c.ghgLabel) out.push(['GHG label', c.ghgLabel]);
   return out;
 }
 
@@ -163,9 +163,8 @@ function drawDivider(doc: PDFKit.PDFDocument, y: number) {
 }
 
 /** Text running round a circle, centred on the given angle (degrees, 0 = top, clockwise). `inward` sets the letters' feet towards the centre. */
-function circleText(doc: PDFKit.PDFDocument, text: string, cx: number, cy: number, r: number, centre: number, size: number, bottom = false) {
-  doc.font(BOLD).fontSize(size).fillColor('#FFFFFF');
-  const spacing = 0.8;
+function circleText(doc: PDFKit.PDFDocument, text: string, cx: number, cy: number, r: number, centre: number, size: number, bottom = false, color = '#FFFFFF', spacing = 0.8) {
+  doc.font(BOLD).fontSize(size).fillColor(color);
   const widths = [...text].map((ch) => doc.widthOfString(ch) + spacing);
   const total = widths.reduce((a, b) => a + b, 0);
   let pos = -total / 2;
@@ -197,6 +196,64 @@ function drawSeal(doc: PDFKit.PDFDocument, cx: number, cy: number, r: number) {
   doc.lineWidth(1.6).lineCap('round').lineJoin('round').strokeColor('#FFFFFF')
     .moveTo(cx - r * 0.14, cy + r * 0.01).lineTo(cx - r * 0.03, cy + r * 0.12).lineTo(cx + r * 0.16, cy - r * 0.1).stroke();
   doc.restore();
+}
+
+/** The mark of the logo: the white parts above the words. One shape holds parts of both, so the parts in the words are left out. */
+const MARK = {
+  parts: LOGO_SHAPES.filter((s) => s.fill === '#FEFEFE')
+    .map((s) => s.d.split(/(?=M)/).filter((d) => Number(/,(-?[\d.]+)/.exec(d)![1]) < 80).join('')).filter(Boolean),
+  x: 124.3, y: 45.6, width: 66.2,
+};
+function drawMark(doc: PDFKit.PDFDocument, cx: number, cy: number, width: number, color: string, opacity = 1) {
+  const s = width / MARK.width;
+  doc.save().translate(cx - MARK.x * s, cy - MARK.y * s).scale(s).fillOpacity(opacity);
+  for (const d of MARK.parts) doc.path(d).fill(color, 'nonzero');
+  doc.restore();
+}
+
+/** A gradient across a circle, as light over metal. */
+function metal(doc: PDFKit.PDFDocument, cx: number, cy: number, r: number, stops: readonly string[]) {
+  const g = doc.linearGradient(cx - r, cy - r, cx + r, cy + r);
+  [0, 0.3, 0.5, 0.72, 1].forEach((at, i) => g.stop(at, stops[i]!));
+  return g;
+}
+const LEVEL_METAL: Record<string, { stops: readonly string[]; ink: string }> = {
+  Bronze: { stops: ['#8F5F48', '#E6BFA8', '#A9745A', '#F0D3C1', '#83543F'], ink: '#6B4231' },
+  Silver: { stops: ['#7B8288', '#E4E8EB', '#9BA2A8', '#F3F5F6', '#70777D'], ink: '#5B6268' },
+  Gold: { stops: ['#9C7418', '#F3DC86', '#C49A2B', '#FBEEB0', '#8A6512'], ink: '#74540C' },
+};
+
+/** The medal of an Inland level, in its own colour. The same drawing as apps/web/public/brand/seal-*.svg. */
+function drawLevelSeal(doc: PDFKit.PDFDocument, level: string, cx: number, cy: number, r: number) {
+  const m = LEVEL_METAL[level];
+  if (!m) return;
+  const u = r / 17.5;
+  doc.save();
+  doc.circle(cx, cy, 17.2 * u).fill('#FFFFFF');
+  doc.lineWidth(0.3 * u).circle(cx, cy, 17.2 * u).stroke(metal(doc, cx, cy, r, m.stops));
+  doc.circle(cx, cy, 15 * u).fill(metal(doc, cx, cy, 15 * u, m.stops));
+  doc.lineWidth(0.22 * u).strokeOpacity(0.55).circle(cx, cy, 12.6 * u).stroke(m.ink);
+  doc.restore();
+  drawMark(doc, cx + 0.16 * u, cy - 2.14 * u, 14 * u, '#FFFFFF', 0.7);
+  drawMark(doc, cx, cy - 2.3 * u, 14 * u, m.ink, 0.8);
+  doc.font(BOLD).fontSize(1.9 * u).fillColor(m.ink).text('GREEN AWARD', cx - r, cy + 6.5 * u, { width: 2 * r, align: 'center', characterSpacing: 0.12 * u, lineBreak: false });
+}
+
+/** The seal of a Platinum label: its name along the bottom, in blue (Propulsion) or navy (Operations). */
+function drawPlatinumSeal(doc: PDFKit.PDFDocument, label: string, cx: number, cy: number, r: number) {
+  const u = r / 17.5, grey = '#80868C', color = label === 'Operations' ? '#003767' : '#0081C5';
+  doc.save();
+  doc.circle(cx, cy, 17.4 * u).fill('#FFFFFF');
+  doc.lineWidth(1.9 * u).circle(cx, cy, 14.2 * u).stroke(metal(doc, cx, cy, r, ['#9AA0A6', '#DFE3EA', '#B4B8BD', '#EEF1F6', '#A3A8AE']));
+  for (const [x, c] of [[cx - 11.2 * u, color], [cx + 11.2 * u, grey]] as const) {
+    doc.lineWidth(0.28 * u);
+    for (const a of [0, 45, 90, 135].map((d) => (d * Math.PI) / 180)) doc.moveTo(x - u * Math.cos(a), cy - u * Math.sin(a)).lineTo(x + u * Math.cos(a), cy + u * Math.sin(a)).stroke(c);
+  }
+  doc.restore();
+  drawMark(doc, cx, cy - 1.3 * u, 9.4 * u, '#8D9298');
+  doc.font(BOLD).fontSize(1.3 * u).fillColor('#8D9298').text('GREEN AWARD', cx - r, cy + 4.6 * u, { width: 2 * r, align: 'center', lineBreak: false });
+  circleText(doc, 'PLATINUM', cx, cy, 10.5 * u, 0, 2.1 * u, false, grey, 2.1 * u);
+  circleText(doc, label.toUpperCase(), cx, cy, 12 * u, 180, 2.1 * u, true, color, 1.4 * u);
 }
 
 /** Writes text with its capital letters' top at y (Helvetica's ascender equals its cap height) and answers its height. */
@@ -288,7 +345,14 @@ export function renderCertificatePdf(c: CertificatePdf): Promise<Buffer> {
 
   // Dates on the left; on the right the 65 mm signature line, with room above it, and the foundation under it.
   const sign = y + mm(14);
-  drawSeal(doc, LEFT + mm(53), sign - mm(1), mm(10));
+  const inland = c.scheme === 'inland' && c.scope === 'ship';
+  const labels = inland ? c.platinum ?? [] : [];
+  if (inland && ((c.level && LEVEL_METAL[c.level]) || labels.length)) {
+    // Inland: the level's medal at the bottom left and the Platinum labels next to it, above the footer.
+    const r = mm(16), cy = mm(258);
+    const seals = [...(c.level && LEVEL_METAL[c.level] ? [(x: number) => drawLevelSeal(doc, c.level!, x, cy, r)] : []), ...labels.map((l) => (x: number) => drawPlatinumSeal(doc, l, x, cy, r))];
+    seals.forEach((draw, i) => draw(LEFT + r + i * mm(37)));
+  } else drawSeal(doc, LEFT + mm(53), sign - mm(1), mm(10));
   doc.save().lineWidth(0.5).strokeColor(INK).moveTo(LEFT + mm(70), sign).lineTo(LEFT + mm(135), sign).stroke().restore();
   const under = sign + 14 - 9 * 0.718;
   put(doc, FOUNDATION, LEFT + mm(70), under, { font: BOLD, size: 9 });

@@ -6,6 +6,7 @@
 
 export * from './ship-waste';
 export * from './bank-rules';
+export * from './certificate-labels';
 
 export type SchemeKey = 'sea' | 'inland';
 

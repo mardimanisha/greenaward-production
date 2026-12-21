@@ -43,7 +43,7 @@ export class ShipWasteController {
   approve(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.waste.approve(a, id); }
 
   /** Issues the report and emails it to the client. */
-  @Post('ship-waste/:id/issue') @RequirePermission('certificates.issue')
+  @Post('ship-waste/:id/issue') @RequirePermission('audits.review')
   issue(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.waste.issue(a, id); }
 
   @Post('ship-waste/:id/client') @RequirePermission('applications.decide')

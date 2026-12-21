@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import { levelText, type SchemeKey } from '@gaf/checklist-schema';
 import { AuditLogService } from '../../audit-log/audit-log.service';
 import type { ClientActor, ClientWorkspace } from '../../auth/actor';
 import type { TokenClaims } from '../../auth/token-verifier';
@@ -319,7 +319,7 @@ export class PortalService {
         id: c.id, number: c.number, scope: c.scope, vesselId: c.vesselId, issued: ymd(c.issuedOn), expires: ymd(c.expiresOn),
         nextSurvey: ymd(c.nextSurveyOn), withdrawn: !!c.withdrawnAt,
         // The certification record: level and how long it is valid (an extension moves the end date).
-        level: c.level, ghgLabel: c.ghgLabel, intermediate: c.intermediate, version: c.version, extendedTo: ymd(c.extendedTo),
+        level: levelText(c.level, c.platinum) || null, ghgLabel: c.ghgLabel, intermediate: c.intermediate, version: c.version, extendedTo: ymd(c.extendedTo),
         validUntil: ymd(c.extendedTo && c.extendedTo > c.expiresOn ? c.extendedTo : c.expiresOn),
       })),
       invoices: invoices.map((i) => ({

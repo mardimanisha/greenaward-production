@@ -734,8 +734,10 @@ model Certificate {
   nextSurveyOn  DateTime?    @map("next_survey_on") @db.Date
   withdrawnAt   DateTime?    @map("withdrawn_at") @db.Timestamptz
   withdrawnNote String?      @map("withdrawn_note")
-  /// Inland: Silver, Gold or Platinum. Sea and office: "Green Award" / "Office certificate".
+  /// Inland: Bronze, Silver or Gold (empty: still to be chosen). Sea and office: "Green Award" / "Office certificate".
   level         String?
+  /// Inland: the Platinum labels next to the level, "Propulsion" and "Operations". Often none.
+  platinum      String[]     @default([])
   /// Sea: GHG label decided at the end of the survey process.
   ghgLabel      String?      @map("ghg_label")
   /// Sea: the ship may do one intermediate survey instead of two annual ones.

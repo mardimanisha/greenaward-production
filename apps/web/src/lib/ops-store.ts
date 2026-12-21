@@ -5,7 +5,7 @@
  * audits kept offline and invoice progress. Kept in this browser until the API exists.
  */
 import { useCallback, useEffect, useState } from 'react';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import type { PlatinumLabel, SchemeKey } from '@gaf/checklist-schema';
 import type { Tariff } from './operations';
 import { readJson, writeStorage } from './storage';
 
@@ -34,15 +34,21 @@ export interface OpsState {
   certDispatch: Record<string, { version: number; reviewed: string; sent?: string }>;
   /** Inland: vessel id → the certificate level recorded for it (the information a certificate still needs). */
   levels: Record<string, string>;
+  /** Inland: vessel id → the Platinum labels recorded with that level. */
+  platinum: Record<string, PlatinumLabel[]>;
+  /** Seagoing: certificate id → its GHG label, empty for none. */
+  ghg: Record<string, string>;
   /** Certificate id → extra events added in the console. */
-  certEvents: Record<string, { date: string; kind: 'Extension' | 'Date change' | 'Revoked' | 'Issued'; note: string;
+  certEvents: Record<string, { date: string; kind: 'Extension' | 'Date change' | 'Revoked' | 'Issued' | 'Level change'; note: string;
+    /** Level change: the new level and Platinum labels. */
+    level?: string; platinum?: PlatinumLabel[];
     /** Extensions (`date` is the new expiry date): when it was recorded, the expiry date before it, and when management decided. */
     on?: string; from?: string; decidedOn?: string }[]>;
   /** Sample data: extension id → what Finance did with it. */
   extensionBilling: Record<string, { status: 'Invoiced' | 'No charge'; on: string; note?: string; net?: number; invoice?: string }>;
 }
 
-const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {} };
+const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {}, platinum: {}, ghg: {} };
 const KEY = 'gaf-ops-v1';
 const CHANGED = 'gaf-ops-changed';
 

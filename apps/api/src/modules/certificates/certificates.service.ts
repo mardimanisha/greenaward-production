@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import { INLAND_LEVELS, levelText, PLATINUM_LABELS, type SchemeKey } from '@gaf/checklist-schema';
 import { AuditLogService } from '../../audit-log/audit-log.service';
 import type { Actor } from '../../auth/actor';
 import { assertInScheme } from '../../auth/scheme-access';
@@ -9,7 +9,7 @@ import { companyRecipients, defaultTo, financeStaff, nameFor, vesselRecipients }
 import { certificateExtended, certificateSent, certificateWithdrawn } from '../../mail/templates';
 import type { Prisma } from '../../generated/prisma/client';
 import { certificatePdfName, renderCertificatePdf } from './certificate-pdf';
-import { INLAND_LEVELS, type ExtendDto, type IssueCertificateDto, type RevokeDto } from './certificates.dto';
+import type { ExtendDto, IssueCertificateDto, LabelsDto, RevokeDto } from './certificates.dto';
 
 const INCLUDE = {
   company: { select: { id: true, name: true } },
@@ -38,7 +38,7 @@ export class CertificatesService {
   private view(c: Row, billing = true) {
     return {
       id: c.id, scheme: c.scheme, number: c.number, scope: c.scope, company: c.company, vessel: c.vessel, auditId: c.auditId,
-      level: c.level, ghgLabel: c.ghgLabel, intermediate: c.intermediate, version: c.version,
+      level: c.level, platinum: c.platinum, ghgLabel: c.ghgLabel, intermediate: c.intermediate, version: c.version,
       issued: ymd(c.issuedOn), expires: ymd(c.expiresOn), extendedTo: ymd(c.extendedTo), nextSurvey: ymd(c.nextSurveyOn),
       revoked: ymd(c.withdrawnAt), revokedNote: c.withdrawnNote, reviewedOn: ymd(c.reviewedOn), sentOn: ymd(c.sentOn),
       events: c.events.map((e) => ({
@@ -101,6 +101,7 @@ export class CertificatesService {
         data: {
           scheme, number, scope: office ? 'office' : 'ship', companyId, vesselId, auditId, applicationId, level,
           issuedOn, expiresOn: threeYears(issuedOn), nextSurveyOn: !office && scheme === 'sea' ? addYears(issuedOn, 1) : null,
+          platinum: scheme === 'inland' && !office ? PLATINUM_LABELS.filter((p) => dto.platinum?.includes(p)) : [],
           ghgLabel: scheme === 'sea' && !office ? dto.ghgLabel : undefined, intermediate: scheme === 'sea' && !office ? !!dto.intermediate : false,
           events: { create: { kind: 'Issued', happenedOn: issuedOn, userId: actor.userId } },
         },
@@ -139,15 +140,15 @@ export class CertificatesService {
   }
 
   /** Runs a change on a certificate, with its event and audit log entry in one transaction. */
-  private async change(actor: Actor, id: string, action: string, apply: (c: Row) => { data: Prisma.CertificateUpdateInput; event?: Prisma.CertificateEventCreateWithoutCertificateInput }) {
+  private async change(actor: Actor, id: string, action: string, apply: (c: Row) => { data: Prisma.CertificateUpdateInput; event?: Prisma.CertificateEventCreateWithoutCertificateInput; log?: Record<string, string> }) {
     const before = await this.load(actor, id);
-    const { data, event } = apply(before);
+    const { data, event, log } = apply(before);
     return this.db.$transaction(async (tx) => {
       // Only the version that was checked: two people changing it at once cannot both go through.
       const { count } = await tx.certificate.updateMany({ where: { id, version: before.version }, data: { updatedAt: new Date() } });
       if (!count) throw new ConflictException(`${before.number} was just changed by someone else. Reload and try again.`);
       const c = await tx.certificate.update({ where: { id }, data: { ...data, ...(event ? { events: { create: { ...event, userId: actor.userId } } } : {}) }, include: INCLUDE });
-      await this.log.record(actor, { action, entity: 'certificate', entityId: id, scheme: before.scheme, before: { version: before.version, expires: ymd(before.expiresOn), extendedTo: ymd(before.extendedTo) }, after: { version: c.version, expires: ymd(c.expiresOn), extendedTo: ymd(c.extendedTo), ...(event?.note ? { note: event.note } : {}) } }, tx);
+      await this.log.record(actor, { action, entity: 'certificate', entityId: id, scheme: before.scheme, before: { version: before.version, expires: ymd(before.expiresOn), extendedTo: ymd(before.extendedTo) }, after: { version: c.version, expires: ymd(c.expiresOn), extendedTo: ymd(c.extendedTo), ...(event?.note ? { note: event.note } : {}), ...log } }, tx);
       return this.view(c);
     });
   }
@@ -155,6 +156,28 @@ export class CertificatesService {
   private open(c: Row) {
     if (c.withdrawnAt) throw new ConflictException(`${c.number} has been withdrawn.`);
     return c;
+  }
+
+  /**
+   * Changes the level or Platinum label of an Inland ship, or the GHG label of a Seagoing ship. Level and Platinum label are
+   * printed on the certificate, so changing them makes a new version that has to be reviewed and sent again. The GHG label is not.
+   */
+  labels(actor: Actor, id: string, dto: LabelsDto) {
+    return this.change(actor, id, 'certificate.labels', (c) => {
+      this.open(c);
+      const inland = c.scheme === 'inland' && c.scope === 'ship', sea = c.scheme === 'sea' && c.scope === 'ship';
+      if (!inland && (dto.level !== undefined || dto.platinum !== undefined)) throw new BadRequestException('Only an Inland ship certificate has a level and a Platinum label.');
+      if (!sea && dto.ghgLabel !== undefined) throw new BadRequestException('Only a Seagoing ship certificate has a GHG label.');
+      const level = dto.level ?? c.level, platinum = dto.platinum ? PLATINUM_LABELS.filter((p) => dto.platinum!.includes(p)) : c.platinum;
+      const ghgLabel = dto.ghgLabel === undefined ? c.ghgLabel : dto.ghgLabel;
+      const from = levelText(c.level, c.platinum), to = levelText(level, platinum);
+      if (from === to && ghgLabel === c.ghgLabel) throw new BadRequestException('Nothing was changed.');
+      if (from === to) return { data: { ghgLabel }, log: { ghgLabel: `${c.ghgLabel ?? 'none'} → ${ghgLabel ?? 'none'}` } };
+      return {
+        data: { level, platinum, version: { increment: 1 }, reviewedOn: null, sentOn: null },
+        event: { kind: 'Level change', happenedOn: todayUtc(), note: `${from || 'No level'} → ${to || 'No level'}` },
+      };
+    });
   }
 
   /**
@@ -227,7 +250,7 @@ export class CertificatesService {
     const content = await renderCertificatePdf({
       scheme: c.scheme, scope: c.scope, number: c.number, holder: c.vessel?.name ?? c.company.name, shipRef: c.vessel?.ref, company: c.company.name,
       address: office ? [office.address, office.country].filter(Boolean).join('\n') : null,
-      level: c.level, ghgLabel: c.ghgLabel, intermediate: c.intermediate, surveys, version: c.version,
+      level: c.level, platinum: c.platinum, intermediate: c.intermediate, surveys, version: c.version,
       issued: ymd(c.issuedOn)!, validUntil: ymd(endOf(c))!, withdrawn: ymd(c.withdrawnAt),
     });
     return { filename: certificatePdfName(c.number, c.version), content, version: c.version };
@@ -252,7 +275,7 @@ export class CertificatesService {
     const list = v.vessel ? await vesselRecipients(this.db, v.vessel.id) : await companyRecipients(this.db, v.company.id);
     const emailedTo = await this.mail.send(certificateSent({
       to: defaultTo(list), name: nameFor(list, defaultTo(list)), scheme: v.scheme, number: v.number, holder: v.vessel ? v.vessel.name : v.company.name, scope: v.scope === 'office' ? 'Company office' : v.scheme === 'inland' ? 'Vessel' : 'Ship',
-      level: v.level, issued: v.issued!, validUntil: (v.extendedTo && v.extendedTo > v.expires! ? v.extendedTo : v.expires)!, version: v.version,
+      level: v.scheme === 'inland' ? levelText(v.level, v.platinum) : null, issued: v.issued!, validUntil: (v.extendedTo && v.extendedTo > v.expires! ? v.extendedTo : v.expires)!, version: v.version,
       extendedFrom: v.extendedTo && v.extendedTo > v.expires! ? v.expires : null,
       attachment: { filename: doc.filename, content: doc.content, contentType: 'application/pdf' },
     }));

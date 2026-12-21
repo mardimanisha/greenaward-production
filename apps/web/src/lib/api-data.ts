@@ -4,7 +4,7 @@
  */
 import { api, ApiError } from '@gaf/auth';
 import { createOutbox, localStorageStore, type Outbox, type OutboxOp, type SendResult } from '@gaf/offline-sync';
-import type { Answer, Audit, Checklist, Element, Engine, Question, SchemeKey, Section, Severity, Vessel, WasteCriterion, WasteRecord } from '@gaf/checklist-schema';
+import { splitLevel, type Answer, type Audit, type Checklist, type Element, type Engine, type PlatinumLabel, type Question, type SchemeKey, type Section, type Severity, type Vessel, type WasteCriterion, type WasteRecord } from '@gaf/checklist-schema';
 import type { Application, ApplicationStatus, FormSection } from './applications';
 import type { Certificate, Invoice, Tariff } from './operations';
 import type { ShipType } from './schemes';
@@ -70,7 +70,7 @@ interface ApiApplication {
 }
 export interface ApiCertificate {
   id: string; number: string; scope: 'ship' | 'office'; company: { id: string; name: string }; vessel: { id: string; name: string; ref: string } | null;
-  level: string | null; ghgLabel: string | null; intermediate: boolean; version: number; issued: string; expires: string; extendedTo: string | null;
+  level: string | null; /** Missing in an API from before the Platinum label had its own field. */ platinum?: PlatinumLabel[]; ghgLabel: string | null; intermediate: boolean; version: number; issued: string; expires: string; extendedTo: string | null;
   revoked: string | null; revokedNote: string | null; reviewedOn: string | null; sentOn: string | null; auditId: string | null;
   events: { kind: string; date: string; from: string | null; to: string | null; note: string | null; id: string; decidedOn: string | null;
     billing?: { status: 'To check' | 'Invoiced' | 'No charge'; on: string | null; note: string | null; invoice: string | null } }[];
@@ -109,8 +109,9 @@ export function toApplication(a: ApiApplication): Application {
 /** A certificate as the console's certificate screens use it. */
 export function toCertificate(c: ApiCertificate): Certificate {
   const change = [...c.events].reverse().find((e) => e.kind === 'Date change');
+  const old = splitLevel(c.level);
   return {
-    id: c.id, no: c.number, vesselId: c.vessel?.id, company: c.company.name, kind: c.scope === 'office' ? 'Office' : 'Ship', level: c.level ?? '',
+    id: c.id, no: c.number, vesselId: c.vessel?.id, company: c.company.name, kind: c.scope === 'office' ? 'Office' : 'Ship', level: old.level, platinum: c.platinum ?? old.platinum,
     issued: c.issued, expires: c.expires, version: c.version, intermediate: c.intermediate, ghg: c.ghgLabel ?? undefined,
     // An end date set later by a date change wins over an older extension.
     extendedTo: c.extendedTo && c.extendedTo > c.expires ? c.extendedTo : undefined,
@@ -361,7 +362,9 @@ export const extendCertificate = (id: string, body: { until: string; decidedOn: 
   api<ApiCertificate>(`/certificates/${id}/extend`, { method: 'POST', body }).then(noteEmailed).then(toCertificate);
 export const reviewCertificate = (id: string) => cert(id, 'review');
 export const sendCertificate = (id: string) => api<ApiCertificate>(`/certificates/${id}/send`, { method: 'POST', body: {} }).then(noteEmailed).then(toCertificate);
-export interface IssueInput { scope: 'ship' | 'office'; vesselId?: string; auditId?: string; companyId?: string; level?: string; ghgLabel?: string; intermediate?: boolean; issuedOn?: string }
+/** Inland: another level or Platinum label (a new version). Seagoing: the GHG label, null for none. */
+export const labelCertificate = (id: string, body: { level?: string; platinum?: PlatinumLabel[]; ghgLabel?: string | null }) => cert(id, 'labels', body);
+export interface IssueInput { scope: 'ship' | 'office'; vesselId?: string; auditId?: string; companyId?: string; level?: string; platinum?: PlatinumLabel[]; ghgLabel?: string; intermediate?: boolean; issuedOn?: string }
 export const issueCertificate = (scheme: SchemeKey, body: IssueInput) =>
   api<ApiCertificate>(`/${scheme}/certificates`, { method: 'POST', body }).then(toCertificate);
 export const markAmendmentsSent = (scheme: SchemeKey, month: string) =>

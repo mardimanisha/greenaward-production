@@ -32,7 +32,7 @@ export type Department = (typeof DEPARTMENTS)[number];
 export const ROLES: { id: RoleId; name: string; department: Department; description: string }[] = [
   { id: 'admin', name: 'Management (Administrator)', department: 'Management', description: 'Everything, including users, roles and checklists' },
   { id: 'cert-manager', name: 'Management (Certification Manager)', department: 'Management', description: 'Plans, reviews and approves audits; issues certificates' },
-  { id: 'cert-officer', name: 'Certification and Research (Certification Officer)', department: 'Certification and Research', description: 'Registers ships and companies, handles applications, plans audits' },
+  { id: 'cert-officer', name: 'Certification and Research (Certification Officer)', department: 'Certification and Research', description: 'Registers ships and companies, handles applications, plans audits; reviews, sends, extends and withdraws certificates' },
   { id: 'surveyor', name: 'Surveys and Office Audits (Surveyor / Inspector Inland Shipping)', department: 'Surveys and Office Audits', description: 'Ship surveys on board (inland: vessel inspections); plans and assigns own surveys; own planning, agendas, notes and reports' },
   { id: 'office-auditor', name: 'Surveys and Office Audits (Office Auditor)', department: 'Surveys and Office Audits', description: 'Office audits of the ship manager (inland: office review); plans and assigns own audits; same tools as surveyors' },
   { id: 'research', name: 'Certification and Research (Research Officer)', department: 'Certification and Research', description: 'Statistics, benchmarking and CO₂ data; reads certificates' },
