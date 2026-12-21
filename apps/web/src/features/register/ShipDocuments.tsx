@@ -1,0 +1,141 @@
+'use client';
+
+import Link from 'next/link';
+import { useMemo } from 'react';
+import { apiDownload } from '@gaf/auth';
+import type { SchemeKey, Vessel } from '@gaf/checklist-schema';
+import { Drawer } from '@/components/Drawer';
+import { can, canOpen, seesAudit } from '@/lib/access';
+import { useAuditDocuments } from '@/lib/audit-documents';
+import { fmtDate, statusLabel, statusTone } from '@/lib/format';
+import { certificates, certStatus, certStatusLabel, certTone, invoices, money } from '@/lib/operations';
+import { useOps } from '@/lib/ops-store';
+import { useWorkspace } from '@/lib/platform';
+import { routes } from '@/lib/routes';
+import { atName } from '@/lib/schemes';
+import { DOC_KINDS, DOC_STATE_KEY, docDone, docName, docReady } from '@/features/operations/reportKinds';
+
+/** A sent / not sent line: the date it went to the client, or why it has not gone yet. */
+const Sent = ({ on, label = 'Sent', not = 'Not sent yet' }: { on?: string | null; label?: string; not?: string }) =>
+  on ? <span className="pill status good" title={`${label} on ${fmtDate(on)}`}>{label} {fmtDate(on)}</span> : <span className="pill status neutral">{not}</span>;
+
+/**
+ * Everything issued for one ship, in one place: its applications, the checklists of its audits with their documents
+ * (agenda, note, report, certification letter), its certificates and its invoices, each with whether and when it was
+ * sent to the client. Opened by clicking the ship's name on the Ships page. Each section shows only what the
+ * person's roles include.
+ */
+export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; vessel: Vessel; onClose: () => void }) {
+  const { S, sd, user, remote, toast } = useWorkspace(scheme);
+  const { ops } = useOps();
+  const { stateOf } = useAuditDocuments(scheme);
+  const audits = sd.audits.filter((a) => a.vesselId === vessel.id && seesAudit(user, a)).sort((a, b) => b.date.localeCompare(a.date));
+  const certs = useMemo(() => (can(user, 'certificates.view') ? certificates(S, ops, sd).filter((c) => c.vesselId === vessel.id) : []), [S, ops, sd, user, vessel.id]);
+  const invs = useMemo(() => (can(user, 'invoices.view') ? invoices(S, sd, ops).filter((i) => i.vesselId === vessel.id) : []), [S, sd, ops, user, vessel.id]);
+  const apps = can(user, 'applications.view') ? sd.applications.filter((a) => a.ship?.number === vessel.ref) : [];
+  const sentOf = (c: (typeof certs)[number]) => (remote ? c.sentOn : ops.certDispatch[c.id]?.version === c.version ? ops.certDispatch[c.id]?.sent : undefined);
+  const pdf = (c: (typeof certs)[number]) => apiDownload(`/certificates/${c.id}/pdf`, `${c.no}-v${c.version}.pdf`).catch((e: Error) => toast(e.message, 'error'));
+  const docCount = audits.reduce((n, a) => n + DOC_KINDS.filter((k) => stateOf(a)[DOC_STATE_KEY[k]]).length, 0);
+
+  return (
+    <Drawer label={`Documents of ${vessel.name}`} style={{ width: 'min(860px, 100vw)', maxWidth: '100vw' }} onClose={onClose}>
+      <h2>{vessel.name}</h2>
+      <p className="small muted">{S.idLabel} {vessel.ref} · {vessel.company} · {audits.length} {(audits.length === 1 ? S.audit : S.audits).toLowerCase()}, {docCount} document{docCount === 1 ? '' : 's'} done{certs.length ? `, ${certs.length} certificate${certs.length === 1 ? '' : 's'}` : ''}{invs.length ? `, ${invs.length} invoice${invs.length === 1 ? '' : 's'}` : ''}</p>
+      <p className="small muted">Emails to the client go out from the system itself (from the Green Award address, not through the client portal). The dates below show when each was sent.</p>
+      <div className="chips" style={{ margin: '8px 0 16px' }}>
+        {canOpen(user, 'vessel') ? <Link className="btn sm" href={routes.vesselReport(scheme, vessel.id, 'history')}>Benchmark and history</Link> : null}
+        {canOpen(user, 'vessel') && can(user, 'certificates.view') ? <Link className="btn sm" href={routes.vesselReport(scheme, vessel.id, 'certification')}>Certification record</Link> : null}
+      </div>
+
+      {apps.length ? (
+        <section style={{ marginBottom: 18 }}>
+          <h3>Applications</h3>
+          <div className="tablewrap"><table>
+            <thead><tr><th>Application</th><th>Received</th><th>Status</th><th><span className="sr-only">Open</span></th></tr></thead>
+            <tbody>{apps.map((a) => (
+              <tr key={a.id}><td>{a.ref}<div className="small muted">{a.shipWaste ? 'Ship Waste module' : 'Certification'}</div></td><td className="num small">{fmtDate(a.received)}</td><td><span className="pill neutral">{a.status}</span></td>
+                <td>{canOpen(user, 'applications') ? <Link className="btn sm ghost" href={routes.applications(scheme, a.id)}>Open</Link> : null}</td></tr>
+            ))}</tbody>
+          </table></div>
+        </section>
+      ) : null}
+
+      <section style={{ marginBottom: 18 }}>
+        <h3>{S.audits}: checklists and documents</h3>
+        <div className="tablewrap"><table>
+          <thead><tr><th>{S.audit}</th><th>Checklist</th><th>Status</th><th>Documents</th></tr></thead>
+          <tbody>
+            {audits.map((a) => {
+              const cl = sd.checklists.find((c) => c.id === a.checklistId);
+              const st = stateOf(a);
+              return (
+                <tr key={a.id}>
+                  <td><Link href={routes.auditSheet(scheme, a.id)}>{a.ref}</Link><div className="small muted">{atName(S, a.auditType)} · {fmtDate(a.date)}{a.person ? ` · ${a.person}` : ''}</div></td>
+                  <td className="small">{cl ? <>{cl.name}<div className="muted">version {cl.version}</div></> : '–'}</td>
+                  <td><span className={`pill status ${statusTone(a.status)}`}>{statusLabel(a.status)}</span></td>
+                  <td className="small" style={{ display: 'grid', gap: 4 }}>
+                    {DOC_KINDS.map((k) => {
+                      const ready = docReady(a, k);
+                      const done = st[DOC_STATE_KEY[k]] as string | undefined;
+                      return (
+                        <div key={k} style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between' }}>
+                          {ready.ok && canOpen(user, 'reports') ? <Link href={routes.reportDoc(scheme, a.id, k)}>{docName(S, a, k)}</Link> : <span className="muted">{docName(S, a, k)}</span>}
+                          {done ? <Sent on={done} label={k === 'note' ? 'Handed over' : 'Sent'} /> : <span className="pill status neutral" title={docDone(S, a, k)}>{ready.ok ? 'Not sent yet' : ready.why}</span>}
+                        </div>
+                      );
+                    })}
+                  </td>
+                </tr>
+              );
+            })}
+            {!audits.length ? <tr><td colSpan={4} className="empty">No {S.audits.toLowerCase()} yet.</td></tr> : null}
+          </tbody>
+        </table></div>
+      </section>
+
+      {can(user, 'certificates.view') ? (
+        <section style={{ marginBottom: 18 }}>
+          <h3>Certificates</h3>
+          <div className="tablewrap"><table>
+            <thead><tr><th>Certificate</th><th>Valid</th><th>Status</th><th>Sent to the client</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {certs.map((c) => (
+                <tr key={c.id}>
+                  <td>{c.no}<div className="small muted">version {c.version}{c.level && scheme === 'inland' ? ` · ${c.level}` : ''}{c.interim ? ' · interim' : ''}</div></td>
+                  <td className="num small">{fmtDate(c.issued)} – {fmtDate(c.extendedTo ?? c.expires)}</td>
+                  <td><span className={`pill status ${certTone(certStatus(c))}`}>{certStatusLabel(certStatus(c))}</span></td>
+                  <td><Sent on={sentOf(c)} />{!sentOf(c) && (remote ? c.reviewedOn : ops.certDispatch[c.id]?.version === c.version) ? <div className="small muted">reviewed, ready to send</div> : null}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{remote ? <button className="btn sm" onClick={() => pdf(c)}>PDF</button> : null} {canOpen(user, 'certificates') ? <Link className="btn sm ghost" href={routes.certificates(scheme)}>Open</Link> : null}</td>
+                </tr>
+              ))}
+              {!certs.length ? <tr><td colSpan={5} className="empty">No certificates yet.</td></tr> : null}
+            </tbody>
+          </table></div>
+        </section>
+      ) : null}
+
+      {can(user, 'invoices.view') ? (
+        <section style={{ marginBottom: 18 }}>
+          <h3>Invoices</h3>
+          <div className="tablewrap"><table>
+            <thead><tr><th>Invoice</th><th>Date</th><th>Amount</th><th>Status</th><th><span className="sr-only">Open</span></th></tr></thead>
+            <tbody>
+              {invs.map((i) => (
+                <tr key={i.id}>
+                  <td>{i.status === 'To raise' ? <span className="muted">Not raised yet</span> : i.no}<div className="small muted">{i.what}</div></td>
+                  <td className="num small">{fmtDate(i.date)}</td>
+                  <td className="num">{money(i.net + i.vat)}</td>
+                  <td><span className={`pill status ${i.status === 'Paid' ? 'good' : i.status === 'To raise' ? 'warn' : 'neutral'}`}>{i.status}</span>{i.remindedOn ? <div className="small muted">reminder sent {fmtDate(i.remindedOn)}</div> : null}</td>
+                  <td>{canOpen(user, 'invoices') ? <Link className="btn sm ghost" href={routes.invoices(scheme)}>Open</Link> : null}</td>
+                </tr>
+              ))}
+              {!invs.length ? <tr><td colSpan={5} className="empty">No invoices yet.</td></tr> : null}
+            </tbody>
+          </table></div>
+        </section>
+      ) : null}
+
+      <div className="chips"><button className="btn ghost" onClick={onClose}>Close</button></div>
+    </Drawer>
+  );
+}

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { ShipDocuments } from './ShipDocuments';
 import { useMemo, useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
@@ -64,6 +65,8 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
   /** Seagoing: a ship type. Inland: 'vessels', or 'terminal' for the river cruise terminals. */
   const [type, setType] = useState('all');
   const [tried, setTried] = useState(false);
+  /** The ship whose documents overview is open. */
+  const [docsOf, setDocsOf] = useState<RegisterVessel | null>(null);
 
   const blank = (): ShipDraft => ({ name: '', ref: '', type: S.shipTypes[0]?.id ?? '', companyId: companyList[0]?.id ?? '', newCompany: '', flag: '', built: '', homePort: '', owner: '', active: true, invoiceEmails: [''] });
   const edit = (v: RegisterVessel) => { setTried(false); setShip({ id: v.id, name: v.name, ref: v.ref, type: v.type, companyId: companyIdOf(v) ?? '', newCompany: '', flag: v.flag, built: v.built ? String(v.built) : '', homePort: v.homePort ?? '', owner: v.owner ?? '', active: isActive(v), invoiceEmails: v.invoiceEmails?.length ? v.invoiceEmails : [''] }); };
@@ -165,7 +168,8 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
   const f = (k: Exclude<keyof ShipDraft, 'active' | 'invoiceEmails'>, v: string) => setShip((s) => (s ? { ...s, [k]: v } : s));
   const inState = S.vessels.filter((v) => filter === 'all' || isActive(v) === (filter === 'active'));
   const terminals = inState.filter((v) => v.type === 'terminal').length;
-  const ofType = (v: RegisterVessel) => type === 'all' || (type === 'vessels' ? v.type !== 'terminal' : v.type === type);
+  const ofType = (v: RegisterVessel) => type === 'all' || (type === 'vessels' ? v.type !== 'terminal' : type === 'inland' ? v.type !== 'terminal' && v.type !== 'cruise' : v.type === type);
+  const cruise = inState.filter((v) => v.type === 'cruise').length;
   const matches = inState.filter((v) => ofType(v) && (held === 'all' || !seesCerts || cert.ship(v).yes === (held === 'yes')) && (!q || `${v.name} ${v.ref} ${v.company} ${companyOf(v)?.name ?? ''} ${v.owner ?? ''}`.toLowerCase().includes(q.toLowerCase())));
   const at = Math.min(page, Math.max(0, Math.ceil(matches.length / size) - 1));
   const shown = matches.slice(at * size, at * size + size);
@@ -217,7 +221,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
       <div className="toolbar"><div className="seg" role="group" aria-label="Status">{FILTERS.map(([id, label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? 'on' : ''} onClick={() => { setFilter(id); setPage(0); }}>{label}</button>)}</div>
         <select className="input co-type" id="shtype" aria-label={scheme === 'sea' ? 'Ship type' : 'Vessels or terminals'} value={type} onChange={(e) => { setType(e.target.value); setPage(0); }}>
           {scheme === 'sea' ? <><option value="all">All ship types</option>{S.shipTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</>
-            : <><option value="all">Vessels and terminals</option><option value="vessels">Vessels only</option><option value="terminal">River cruise terminals ({terminals})</option></>}
+            : <><option value="all">Vessels and terminals</option><option value="vessels">All vessels (no terminals)</option><option value="inland">Inland vessels ({inState.length - cruise - terminals})</option><option value="cruise">River cruise vessels ({cruise})</option><option value="terminal">River cruise terminals ({terminals})</option></>}
         </select>
         {seesCerts ? <select className="input co-type" id="shcert" aria-label="Certified" value={held} onChange={(e) => { setHeld(e.target.value as typeof held); setPage(0); }}>
           <option value="all">Certified or not</option><option value="yes">Certified</option><option value="no">Not certified</option>
@@ -235,7 +239,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
               const rv = v as RegisterVessel;
               return (
                 <tr key={v.id}>
-                  <td style={{ fontWeight: 600 }}>{v.name}{isActive(v) ? null : <> <StatusBadge state="inactive" /></>}</td>
+                  <td style={{ fontWeight: 600 }}><button type="button" className="linkish" style={{ background: 'none', border: 0, padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--brand)', cursor: 'pointer', textAlign: 'left' }} title={`All checklists, documents${seesCerts ? ', certificates' : ''} and invoices of ${v.name}`} onClick={() => setDocsOf(v)}>{v.name}</button>{isActive(v) ? null : <> <StatusBadge state="inactive" /></>}</td>
                   {seesCerts ? <td><CertifiedBadge is={cert.ship(v)} />{cert.ship(v).issued ? <div className="small muted">issued {fmtDate(cert.ship(v).issued!)}</div> : null}</td> : null}
                   <td>{typeName(S, v.type)}</td>
                   <td className="mono small">{v.ref}</td>
@@ -255,6 +259,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
           </tbody>
         </table>
       </div>
+      {docsOf ? <ShipDocuments scheme={scheme} vessel={docsOf} onClose={() => setDocsOf(null)} /> : null}
       <Pager total={matches.length} size={size} page={at} onSize={(n) => { setSize(n); setPage(0); }} onPage={setPage} label={`${S.units} per page`} />
     </>
   );
