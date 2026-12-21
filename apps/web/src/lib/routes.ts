@@ -32,8 +32,10 @@ export const routes = {
   reportDoc: (s: SchemeKey, id: string, kind: string) => `/${s}/reports/doc/?id=${id}&kind=${kind}`,
   sync: (s: SchemeKey) => `/${s}/sync/`,
   library: (s: SchemeKey) => `/${s}/library/`,
-  certificates: (s: SchemeKey) => `/${s}/certificates/`,
-  invoices: (s: SchemeKey, tab?: 'Raised' | 'Draft') => `/${s}/invoices/${tab ? `?tab=${tab}` : ''}`,
+  /** `open`: a certificate to show straight away (from a ship's documents). */
+  certificates: (s: SchemeKey, open?: string) => `/${s}/certificates/${open ? `?open=${encodeURIComponent(open)}` : ''}`,
+  /** `open`: an invoice whose details open straight away (from a ship's documents). */
+  invoices: (s: SchemeKey, tab?: 'Raised' | 'Draft', open?: string) => `/${s}/invoices/${tab ? `?tab=${tab}` : open ? `?open=${encodeURIComponent(open)}` : ''}`,
   statistics: (s: SchemeKey) => `/${s}/statistics/`,
   vesselReport: (s: SchemeKey, vesselId: string, tab: 'benchmark' | 'history' | 'certification' = 'benchmark') => `/${s}/statistics/vessel/?id=${encodeURIComponent(vesselId)}${tab === 'benchmark' ? '' : `&tab=${tab}`}`,
   co2: (s: SchemeKey) => `/${s}/co2/`,

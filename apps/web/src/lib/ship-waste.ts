@@ -78,3 +78,20 @@ export const stakeholderRows = (records: WasteRecord[], criteria: WasteCriterion
   ['Ship Name', 'IMO', 'Issued', 'Valid until', ...criteria.map((c) => `Criteria ${c.n}`)],
   ...wasteListed(records, today).map((r) => [r.name ?? '', r.imo, r.issued, r.validUntil, ...criteria.map((c) => (r.met.includes(c.n) ? 'Y' : 'N'))]),
 ];
+
+/**
+ * Ships that only take part in the Ship Waste module: a Ship Waste module application or verification, but no
+ * certification application, audit or Green Award certificate. A client who is new to Green Award is put on the
+ * register when they apply, so the Ships and Companies pages tag these.
+ */
+export function wasteOnlyShips(
+  vessels: { id: string; ref: string }[],
+  sd: { applications: { ship?: { number: string }; shipWaste?: boolean; kind: string }[]; audits: { vesselId: string }[]; waste?: { vesselId: string | null; imo: string }[] },
+  certified: (v: { id: string }) => boolean,
+): Set<string> {
+  const waste = new Set<string>(), cert = new Set<string>();
+  for (const a of sd.applications) if (a.ship) (a.shipWaste ? waste : cert).add(a.ship.number);
+  for (const w of sd.waste ?? []) waste.add(w.imo);
+  const audited = new Set(sd.audits.map((a) => a.vesselId));
+  return new Set(vessels.filter((v) => waste.has(v.ref) && !cert.has(v.ref) && !audited.has(v.id) && !certified(v)).map((v) => v.id));
+}

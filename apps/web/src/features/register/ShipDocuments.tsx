@@ -12,7 +12,9 @@ import { certificates, certStatus, certStatusLabel, certTone, dueList, invoices,
 import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
-import { atName } from '@/lib/schemes';
+import { atName, typeName } from '@/lib/schemes';
+import { SHIP_FIELDS } from '@/lib/ship-details';
+import type { RegisterVessel } from '@/lib/api-data';
 import { DOC_KINDS, DOC_STATE_KEY, docDone, docName, docReady } from '@/features/operations/reportKinds';
 
 /** A sent / not sent line: the date it went to the client, or why it has not gone yet. */
@@ -57,6 +59,25 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
         </dl>
         <p className="small muted" style={{ margin: '8px 0 0' }}>Certificate and invoice numbers are given by the system in order (one series per year). The cycle code is the next survey: {scheme === 'sea' ? 'I initial, A1 and A2 annual, IM intermediate, R renewal' : 'I initial inspection, RI re-inspection'}. Search for any of these numbers in the search bar at the top.</p>
       </section>
+      {(() => {
+        const rv = vessel as RegisterVessel;
+        const more = ops.shipDetails?.[vessel.id] ?? {};
+        const rows: [string, string][] = [
+          ['Type', typeName(S, vessel.type)], ['Company', vessel.company], ...(rv.owner ? [['Owner', rv.owner] as [string, string]] : []),
+          ...(vessel.flag ? [['Flag', vessel.flag] as [string, string]] : []), ...(rv.built ? [['Year built', String(rv.built)] as [string, string]] : []),
+          ...(rv.homePort ? [['Home port', rv.homePort] as [string, string]] : []),
+          ...SHIP_FIELDS[scheme].filter((fd) => more[fd.key]).map((fd) => [fd.label, more[fd.key]] as [string, string]),
+        ];
+        return (
+          <section className="card" aria-label={`${S.unit} data`} style={{ padding: 12, margin: '0 0 12px' }}>
+            <h3 style={{ marginTop: 0 }}>{S.unit} data</h3>
+            <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px 16px', margin: 0 }}>
+              {rows.map(([k, v]) => <div key={k}><dt className="small muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></div>)}
+            </dl>
+            {more.updatedOn ? <p className="small muted" style={{ margin: '8px 0 0' }}>Last changed by {more.updatedBy}, {fmtDate(more.updatedOn)}.</p> : <p className="small muted" style={{ margin: '8px 0 0' }}>Gross tonnage and the other data from the Access database are added with Edit on the {S.units} page.</p>}
+          </section>
+        );
+      })()}
       <div className="chips" style={{ margin: '8px 0 16px' }}>
         {canOpen(user, 'vessel') ? <Link className="btn sm" href={routes.vesselReport(scheme, vessel.id, 'history')}>Benchmark and history</Link> : null}
         {canOpen(user, 'vessel') && can(user, 'certificates.view') ? <Link className="btn sm" href={routes.vesselReport(scheme, vessel.id, 'certification')}>Certification record</Link> : null}
@@ -120,7 +141,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
                   <td className="num small">{fmtDate(c.issued)} – {fmtDate(c.extendedTo ?? c.expires)}</td>
                   <td><span className={`pill status ${certTone(certStatus(c))}`}>{certStatusLabel(certStatus(c))}</span></td>
                   <td><Sent on={sentOf(c)} />{!sentOf(c) && (remote ? c.reviewedOn : ops.certDispatch[c.id]?.version === c.version) ? <div className="small muted">reviewed, ready to send</div> : null}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{remote ? <button className="btn sm" onClick={() => pdf(c)}>PDF</button> : null} {canOpen(user, 'certificates') ? <Link className="btn sm ghost" href={routes.certificates(scheme)}>Open</Link> : null}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{remote ? <button className="btn sm" onClick={() => pdf(c)}>PDF</button> : null} {canOpen(user, 'certificates') ? <Link className="btn sm ghost" href={routes.certificates(scheme, c.id)}>Open</Link> : null}</td>
                 </tr>
               ))}
               {!certs.length ? <tr><td colSpan={5} className="empty">No certificates yet.</td></tr> : null}
@@ -141,7 +162,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
                   <td className="num small">{fmtDate(i.date)}</td>
                   <td className="num">{money(i.net + i.vat)}</td>
                   <td><span className={`pill status ${i.status === 'Paid' ? 'good' : i.status === 'To raise' ? 'warn' : 'neutral'}`}>{i.status}</span>{i.remindedOn ? <div className="small muted">reminder sent {fmtDate(i.remindedOn)}</div> : null}</td>
-                  <td>{canOpen(user, 'invoices') ? <Link className="btn sm ghost" href={routes.invoices(scheme)}>Open</Link> : null}</td>
+                  <td>{canOpen(user, 'invoices') ? <Link className="btn sm ghost" href={routes.invoices(scheme, undefined, i.id)}>Open</Link> : null}</td>
                 </tr>
               ))}
               {!invs.length ? <tr><td colSpan={5} className="empty">No invoices yet.</td></tr> : null}

@@ -111,6 +111,10 @@ export interface OpsState {
   auditPlan: Record<string, { team?: string[] }>;
   /** Per ship: report addresses that replace the usual main contacts (e.g. ships whose reports go to another office). */
   reportMail: Record<string, { emails: string[]; note?: string; by: string; on: string }>;
+  /** Per ship: more data from the Access database (gross tonnage, dimensions, call sign …), by field key. */
+  shipDetails: Record<string, Record<string, string>>;
+  /** Ship Waste module: when the monthly lists were sent to the ports and other stakeholders. */
+  wasteListsSent: { on: string; by: string; to: string }[];
   /** Certificate id → extra events added in the console. */
   certEvents: Record<string, { date: string; kind: 'Extension' | 'Date change' | 'Revoked' | 'Issued' | 'Level change'; note: string;
     /** Level change: the new level and Platinum labels. */
@@ -121,7 +125,7 @@ export interface OpsState {
   extensionBilling: Record<string, { status: 'Invoiced' | 'No charge'; on: string; note?: string; net?: number; invoice?: string }>;
 }
 
-const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {}, platinum: {}, ghg: {}, ghgFollow: {}, findingNotes: {}, incentiveProviders: [], shipBilling: {}, invoiceExtras: {}, creditNotes: [], travelCosts: {}, tariffRules: {}, places: { ports: [], countries: {} }, auditPlan: {}, reportMail: {} };
+const EMPTY: OpsState = { leave: [], proposals: [], reports: {}, offline: {}, invoices: {}, invoiceNets: {}, tariffs: {}, amendments: {}, certEvents: {}, extensionBilling: {}, certDispatch: {}, invoiceReminders: {}, levels: {}, platinum: {}, ghg: {}, ghgFollow: {}, findingNotes: {}, incentiveProviders: [], shipBilling: {}, invoiceExtras: {}, creditNotes: [], travelCosts: {}, tariffRules: {}, places: { ports: [], countries: {} }, auditPlan: {}, reportMail: {}, shipDetails: {}, wasteListsSent: [] };
 const KEY = 'gaf-ops-v1';
 const CHANGED = 'gaf-ops-changed';
 

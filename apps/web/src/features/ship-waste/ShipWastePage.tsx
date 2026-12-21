@@ -19,6 +19,7 @@ import { routes } from '@/lib/routes';
 import { applyWaste, canDecideWaste, canTake, inProgress, isOpenWaste, newWaste, rotterdamRows, stakeholderRows, STEP_INFO, wasteRegister, type WasteAction } from '@/lib/ship-waste';
 import { SAMPLE_WASTE } from '@/lib/ship-waste-sample';
 import { downloadCsv } from '@/lib/vessel-report';
+import { useOps } from '@/lib/ops-store';
 import { Dots, shipName, StartDialog, stateOf, SOON_DAYS, ValidityBadge, VALIDITY, WasteDrawer, type Validity } from './WasteDrawer';
 
 interface WasteData { criteria: WasteCriterion[]; ships: WasteRecord[] }
@@ -32,6 +33,11 @@ type Tab = 'progress' | 'register' | 'criteria';
  */
 export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user, update, toast, remote, auditors } = useWorkspace(scheme);
+  /* The lists go to the ports every month: when they were last sent, and whether this month's are still to go. */
+  const { ops, save } = useOps();
+  const lastSent = [...(ops.wasteListsSent ?? [])].sort((a, b) => b.on.localeCompare(a.on))[0];
+  const sentThisMonth = !!lastSent && lastSent.on.slice(0, 7) === TODAY.slice(0, 7);
+  const [sentTo, setSentTo] = useState('Port of Rotterdam and all stakeholders');
   const [loaded, setLoaded] = useState<WasteData | null | undefined>(undefined);
   // The real register needs a sign-in; the role preview works on sample ships kept in this browser.
   const data: WasteData | null | undefined = remote ? loaded : { criteria: WASTE_CRITERIA, ships: sd.waste ?? SAMPLE_WASTE };
@@ -215,12 +221,17 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
           <Pager total={shown.length} size={size} page={at} onSize={setSize} onPage={setPage} label="Ships per page" />
           <section className="card ww-lists">
             <div>
-              <h3>Lists for ports and other stakeholders</h3>
-              <p className="hint">{listed.length} {listed.length === 1 ? 'ship' : 'ships'}: every valid report, except where the client has not agreed yet or has refused.</p>
+              <h3>Monthly lists for ports and other stakeholders</h3>
+              <p className="hint">{listed.length} {listed.length === 1 ? 'ship' : 'ships'}: every valid report, except where the client has not agreed yet or has refused. The system makes the lists from this register on the day you download them: open the file in Excel and email it to the ports.</p>
+              <p className="small" style={{ margin: '6px 0 0' }}>{lastSent ? <>Last sent {fmtDate(lastSent.on)} by {lastSent.by} ({lastSent.to}).</> : 'Not sent yet.'} {sentThisMonth ? <span className="pill status good">Sent this month</span> : <span className="pill status warn">This month’s lists are still to be sent</span>}</p>
             </div>
             <div className="ww-actions">
-              <button type="button" className="btn" disabled={!listed.length} onClick={() => downloadCsv(`ship-waste-rotterdam-${TODAY}.csv`, rotterdamRows(records, data.criteria, TODAY))}>Port of Rotterdam (CSV)</button>
-              <button type="button" className="btn" disabled={!listed.length} onClick={() => downloadCsv(`ship-waste-stakeholders-${TODAY}.csv`, stakeholderRows(records, data.criteria, TODAY))}>All stakeholders (CSV)</button>
+              <button type="button" className="btn" disabled={!listed.length} onClick={() => downloadCsv(`ship-waste-rotterdam-${TODAY}.csv`, rotterdamRows(records, data.criteria, TODAY))}>Port of Rotterdam (Excel)</button>
+              <button type="button" className="btn" disabled={!listed.length} onClick={() => downloadCsv(`ship-waste-stakeholders-${TODAY}.csv`, stakeholderRows(records, data.criteria, TODAY))}>All stakeholders (Excel)</button>
+              <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input className="input" aria-label="Sent to" value={sentTo} onChange={(e) => setSentTo(e.target.value)} style={{ minWidth: 220 }} />
+                <button type="button" className="btn primary" disabled={!listed.length || !sentTo.trim()} onClick={() => { save((o) => ({ ...o, wasteListsSent: [...(o.wasteListsSent ?? []), { on: TODAY, by: user.name, to: sentTo.trim() }] })); toast(`Recorded: the lists were sent to ${sentTo.trim()} on ${fmtDate(TODAY)}.`); }}>Mark as sent</button>
+              </span>
             </div>
           </section>
         </>

@@ -40,7 +40,9 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   };
   const [preview, setPreview] = useState<InvoiceSheet | null>(null);
   const [previewParty, setPreviewParty] = useState<InvoiceParty | null>(null);
-  const [details, setDetails] = useState<string | null>(null);
+  /* Opened from a ship's documents: that invoice's details open straight away. */
+  const openId = useSearchParams().get('open');
+  const [details, setDetails] = useState<string | null>(openId);
   const [busy, setBusy] = useState(false);
   const { ops, save } = useOps();
   const manage = can(user, 'invoices.manage');
@@ -60,7 +62,7 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   /* The to-do list opens this page on the raised invoices. */
   const wanted = useSearchParams().get('tab');
   const asked: Stage = STAGES.find((s) => s === wanted) ?? 'To raise';
-  const [tab, setTab] = useState<Stage | 'all' | 'extensions' | 'credits'>(asked);
+  const [tab, setTab] = useState<Stage | 'all' | 'extensions' | 'credits'>(openId && !wanted ? 'all' : asked);
   const [seen, setSeen] = useState(asked);
   if (seen !== asked) { setSeen(asked); setTab(asked); }
   const exts = useMemo(() => extensions(S, sd, ops), [S, sd, ops]);

@@ -5,7 +5,7 @@ import { Fragment, useState } from 'react';
 import { Drawer } from '@/components/Drawer';
 import { Icon } from '@/components/Icon';
 import { countryCode } from '@/lib/flags';
-import { Pager } from './Pager';
+import { MoreRows } from './Pager';
 import { companyState, type Company, type ContactInfo, type ContactInput } from '@/lib/api-data';
 import type { Certified } from '@/lib/certified';
 import { VesselContacts } from './VesselContacts';
@@ -41,7 +41,9 @@ export function CertifiedBadge({ is }: { is: Certified }) {
 type Row = Company;
 
 /** The company register: one fixed-height row per company, paged. "Details" opens the company in a side panel. */
-export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf, typeName, certified, showInactive = true, openId, resetKey, empty, onEdit, onSetAccess, shipContacts }: {
+export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf, typeName, certified, showInactive = true, openId, resetKey, empty, onEdit, onSetAccess, shipContacts, tagOf }: {
+  /** A short tag after the company's name, such as "Ship Waste only". */
+  tagOf?: (c: Company) => string | undefined;
   companies: Row[]; unit: string; vessels?: FleetVessel[];
   /** The ship types of a company, by id: the ones it is registered for and those of its ships. */
   typesOf: (c: Company) => string[]; typeName: (id: string) => string; certified?: CertifiedTools;
@@ -62,21 +64,20 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
   shipContacts?: ShipContactTools;
 }) {
   const [open, setOpen] = useState<string | null>(openId ?? null);
-  const [size, setSize] = useState(10);
-  const [page, setPage] = useState(0);
-  const listKey = `${resetKey ?? ''}|${size}`;
+  /* Endless scrolling: the first rows, then more as the end of the list comes into view. A new search starts at the top. */
+  const STEP = 40;
+  const [count, setCount] = useState(STEP);
+  const listKey = `${resetKey ?? ''}`;
   const [listSeen, setListSeen] = useState(listKey);
-  if (listSeen !== listKey) { setListSeen(listKey); setPage(0); }
+  if (listSeen !== listKey) { setListSeen(listKey); setCount(STEP); }
   // A company linked from elsewhere (a ship, the search) opens in the panel, and its page of the list is shown once the register has loaded.
   const [linkSeen, setLinkSeen] = useState(openId);
   if (linkSeen !== openId) { setLinkSeen(openId); if (openId) setOpen(openId); }
   const [linked, setLinked] = useState<string | null>(null);
   const linkedAt = openId && linked !== openId ? companies.findIndex((c) => c.id === openId) : -1;
-  if (openId && linkedAt >= 0) { setLinked(openId); setPage(Math.floor(linkedAt / size)); }
+  if (openId && linkedAt >= 0) { setLinked(openId); setCount((n) => Math.max(n, linkedAt + 1)); }
 
-  const pages = Math.max(1, Math.ceil(companies.length / size));
-  const at = Math.min(page, pages - 1);
-  const rows = companies.slice(at * size, at * size + size);
+  const rows = companies.slice(0, count);
   const typesText = (c: Company) => typesOf(c).map(typeName).join(', ');
   const shownCompany = (lookup ?? companies).find((c) => c.id === open);
   const fleetOf = (c: Company) => vessels.filter((v) => (v.companyId ? v.companyId === c.id : v.company === c.name) && (showInactive || v.active !== false)).sort(byName);
@@ -102,7 +103,7 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
               const owners = ownersOf(fleet);
               return (
                 <tr key={c.id} id={`co-row-${c.id}`}>
-                  <td><div className="co-cell" title={[c.name, typesText(c)].filter(Boolean).join(' · ')}><span className="p">{c.name}</span><span className="s">{typesText(c) || 'No type recorded'}</span></div></td>
+                  <td><div className="co-cell" title={[c.name, typesText(c)].filter(Boolean).join(' · ')}><span className="p">{c.name}{tagOf?.(c) ? <> <span className="pill neutral" title="Its ships only take part in the Ship Waste module, not in Green Award certification">{tagOf(c)}</span></> : null}</span><span className="s">{typesText(c) || 'No type recorded'}</span></div></td>
                   <td><StatusBadge state={companyState(c)} /></td>
                   {certified ? <td>{certified.office ? <CertifiedBadge is={certified.office(c)} /> : <CertifiedCount fleet={fleet} of={certified.ship} />}</td> : null}
                   <td><div className="co-one" title={c.country ?? ''}>{c.country ?? '–'}</div></td>
@@ -120,7 +121,7 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
         </table>
       </div>
 
-      <Pager total={companies.length} size={size} page={at} onSize={setSize} onPage={setPage} label="Companies per page" />
+      <MoreRows total={companies.length} shown={count} onMore={() => setCount((n) => n + STEP)} label="companies" />
 
       {shownCompany ? (
         <CompanyDrawer company={shownCompany} types={typesOf(shownCompany).map(typeName)} typeName={typeName} certified={certified} unit={unit} fleet={fleetOf(shownCompany)} onClose={() => setOpen(null)}

@@ -29,7 +29,8 @@ const PAGE_RULES: Record<PageId, (u: Who) => boolean> = {
   applications: (u) => can(u, 'applications.view'),
   companies: (u) => can(u, 'register.view'),
   ships: (u) => can(u, 'register.view'),
-  types: (u) => can(u, 'register.view'),
+  // Ship and audit types: only the administrator works with them.
+  types: (u) => can(u, 'checklists.manage'),
   questions: (u) => can(u, 'checklists.manage'),
   builder: (u) => can(u, 'checklists.manage'),
   checklists: (u) => can(u, 'checklists.manage'),

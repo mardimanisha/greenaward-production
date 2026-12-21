@@ -96,12 +96,14 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
         return e instanceof ApiError ? e.message : 'The decision could not be saved. Try again.';
       }
     }
-    // The Ship Waste module is not certification: accepting it plans no survey, so the ship is not added to the register.
+    // The Ship Waste module is not certification: accepting it plans no survey. A ship that is new to Green Award is still
+    // put on the register (as the client portal does when the client applies), where it is tagged "Ship Waste only".
     const accepting = next === 'Accepted' && !!selected.ship && !selected.shipWaste;
     const found = check(selected);
     if (accepting && found.otherCompany) return `${S.idLabel} ${found.vessel!.ref} is on the register as ${found.vessel!.name} of ${found.vessel!.company}. Check who owns it before you accept.`;
     // One number is one ship: an application for a ship that is already there uses that record. A known company is not added twice either.
-    const fresh = accepting && !found.vessel ? vesselFrom(selected) : null;
+    const wasteNew = next === 'Accepted' && !!selected.shipWaste && !!selected.ship && !found.vessel;
+    const fresh = (accepting || wasteNew) && !found.vessel ? vesselFrom(selected) : null;
     const vessel = fresh ? { ...fresh, ref: fresh.ref.trim(), company: found.company ?? fresh.company } : null;
     const fee = accepting && scheme === 'sea' ? applicationFee(scheme, ops) : 0;
     if (fee) saveOps((o) => ({ ...o, invoices: { ...o.invoices, [`inv-${selected.id}`]: 'Raised' }, invoiceNets: { ...o.invoiceNets, [`inv-${selected.id}`]: fee } }));
@@ -112,7 +114,7 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
       registered: vessel ? [...d.registered, vessel] : d.registered,
       waste: next === 'Accepted' && selected.shipWaste ? withWasteFrom(d.waste ?? SAMPLE_WASTE, selected) : d.waste,
     }));
-    toast(vessel ? `${vessel.name} is now on the ${S.unit.toLowerCase()} register.${billed}` : accepting && found.renewal ? `Renewal accepted. ${found.vessel!.name} is ready for its next ${S.audit.toLowerCase()}.` : accepting ? `Accepted. ${found.vessel!.name} was already on the register, so no second record was made.${billed}` : next === 'Accepted' && selected.shipWaste ? `${applicationTitle(selected)}: accepted, ready for its onboard verification.` : `${applicationTitle(selected)}: ${applicationStatusLabel(next).toLowerCase()}.`);
+    toast(vessel && wasteNew ? `${applicationTitle(selected)}: accepted, ready for its onboard verification. ${vessel.name} is on the ${S.unit.toLowerCase()} register, tagged Ship Waste only.` : vessel ? `${vessel.name} is now on the ${S.unit.toLowerCase()} register.${billed}` : accepting && found.renewal ? `Renewal accepted. ${found.vessel!.name} is ready for its next ${S.audit.toLowerCase()}.` : accepting ? `Accepted. ${found.vessel!.name} was already on the register, so no second record was made.${billed}` : next === 'Accepted' && selected.shipWaste ? `${applicationTitle(selected)}: accepted, ready for its onboard verification.` : `${applicationTitle(selected)}: ${applicationStatusLabel(next).toLowerCase()}.`);
     return null;
   };
 

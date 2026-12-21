@@ -96,11 +96,19 @@ export function useLocalRegister(scheme: string, vessels: Pick<RegisterVessel, '
     if (real) {
       const count = (id: string) => vessels.filter((v) => (v as RegisterVessel).active !== false && companyIdOf(v) === id).length;
       const added = store.added.filter((a) => a.id.startsWith(`local-${scheme}-`)).map((a) => ({ ...a, ...store.edits[a.id], aka: '', contacts: store.people[a.id] ?? [], vessels: count(a.id) }));
-      return [...real.companies.map((c) => ({ ...c, ...store.edits[c.id], aka: c.name, contacts: store.people[c.id] ?? c.contacts ?? [], vessels: count(c.id) })), ...added]
+      /* A ship accepted from an application of a company that is new to Green Award brings its company along. */
+      const known = new Set([...real.companies.map((c) => c.name), ...added.map((c) => c.name)]);
+      const brought = [...new Set(vessels.filter((v) => !(v as RegisterVessel).companyId && !known.has(v.company) && (v as RegisterVessel).active !== false).map((v) => v.company))].map((name): Company => {
+        const id = `local-${scheme}-${slug(name)}`;
+        return { ...NONE, ...store.edits[id], id, name: store.edits[id]?.name ?? name, aka: name, state: store.edits[id]?.state ?? 'active', contacts: store.people[id] ?? [], vessels: count(id) };
+      });
+      return [...real.companies.map((c) => ({ ...c, ...store.edits[c.id], aka: c.name, contacts: store.people[c.id] ?? c.contacts ?? [], vessels: count(c.id) })), ...added, ...brought]
         .sort((a, b) => a.name.localeCompare(b.name));
     }
     const samples = isSchemeKey(scheme) ? SCHEMES[scheme].vessels : [];
-    const names = [...new Set([...samples, ...vessels.filter((v) => !v.companyId)].map((v) => v.company))];
+    /* Ships that name their company only, or by an id made from its name in this browser, bring the company along. */
+    const named = (v: Pick<RegisterVessel, 'companyId'>) => !v.companyId || (v.companyId.startsWith(`local-${scheme}-`) && !store.added.some((a) => a.id === v.companyId));
+    const names = [...new Set([...samples, ...vessels.filter(named)].map((v) => v.company))];
     const count = (id: string) => vessels.filter((v) => companyIdOf(v) === id).length;
     const base = names.map((name): Company => {
       const id = `local-${scheme}-${slug(name)}`;

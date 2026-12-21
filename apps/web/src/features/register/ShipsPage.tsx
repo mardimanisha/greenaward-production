@@ -13,13 +13,16 @@ import { routes } from '@/lib/routes';
 import { can } from '@/lib/access';
 import { typeName } from '@/lib/schemes';
 import { certification } from '@/lib/certified';
-import { fmtDate } from '@/lib/format';
 import { addContact, changeContact, removeContact } from '@/lib/contacts';
 import { useOps } from '@/lib/ops-store';
 import { isActive, addVesselContact, createCompany, createVessel, getVessel, registerTools, removeVesselContact, updateVessel, updateVesselContact, type ContactInfo, type ContactInput, type RegisterVessel, type VesselInput } from '@/lib/api-data';
 import { useLocalRegister } from '@/lib/register-local';
+import { SHIP_FIELDS } from '@/lib/ship-details';
+import { wasteOnlyShips } from '@/lib/ship-waste';
+import { SAMPLE_WASTE } from '@/lib/ship-waste-sample';
+import { fmtDate, realToday } from '@/lib/format';
 import { VesselContacts } from './VesselContacts';
-import { Pager } from './Pager';
+import { MoreRows } from './Pager';
 import { CertifiedBadge, StatusBadge } from './CompanyForms';
 import { EMAIL, EmailList, emailsIn } from './Fields';
 
@@ -30,10 +33,17 @@ type Filter = (typeof FILTERS)[number][0];
 
 export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, ix, user, remote, update, companies, setRegister, toast } = useWorkspace(scheme);
-  const plan = can(user, 'audits.plan');
-  const { ops } = useOps();
+  const { ops, save } = useOps();
+  /** More ship data (gross tonnage, dimensions …) being edited in the form. */
+  const [details, setDetails] = useState<Record<string, string>>({});
+  const keepDetails = (id: string) => {
+    const clean = Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+    save((o) => ({ ...o, shipDetails: { ...o.shipDetails, [id]: { ...clean, updatedBy: user.name, updatedOn: realToday() } } }));
+  };
   const cert = useMemo(() => certification(S, sd, ops), [S, sd, ops]);
   const seesCerts = can(user, 'certificates.view');
+  /* Ships only in the Ship Waste module (not Green Award certification) are tagged. */
+  const wasteOnly = useMemo(() => wasteOnlyShips(S.vessels, { ...sd, waste: sd.waste ?? (remote ? [] : SAMPLE_WASTE) }, (v) => cert.ship(v).yes), [S.vessels, sd, remote, cert]);
   /* With the API on, ships are saved there; in the preview, changes are kept in this browser. Companies have their own page. */
   const manage = can(user, 'register.manage');
   /** False while the API does not take the newer fields yet: number, owner, status and invoice email of a ship. */
@@ -55,10 +65,11 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
   /* A search result in the top bar opens this page with the ship already found. */
   const find = useSearchParams().get('q') ?? '';
   const [q, setQ] = useState(find);
-  const [size, setSize] = useState(20);
-  const [page, setPage] = useState(0);
+  /* Endless scrolling: the first rows, then more as the end of the list comes into view. */
+  const STEP = 40;
+  const [count, setCount] = useState(STEP);
   const [found, setFound] = useState(find);
-  if (found !== find) { setFound(find); setQ(find); setPage(0); }
+  if (found !== find) { setFound(find); setQ(find); setCount(STEP); }
   /* Ships that left the programme stay on record, but are listed only when asked for. */
   const [filter, setFilter] = useState<Filter>('active');
   const [held, setHeld] = useState<'all' | 'yes' | 'no'>('all');
@@ -69,7 +80,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
   const [docsOf, setDocsOf] = useState<RegisterVessel | null>(null);
 
   const blank = (): ShipDraft => ({ name: '', ref: '', type: S.shipTypes[0]?.id ?? '', companyId: companyList[0]?.id ?? '', newCompany: '', flag: '', built: '', homePort: '', owner: '', active: true, invoiceEmails: [''] });
-  const edit = (v: RegisterVessel) => { setTried(false); setShip({ id: v.id, name: v.name, ref: v.ref, type: v.type, companyId: companyIdOf(v) ?? '', newCompany: '', flag: v.flag, built: v.built ? String(v.built) : '', homePort: v.homePort ?? '', owner: v.owner ?? '', active: isActive(v), invoiceEmails: v.invoiceEmails?.length ? v.invoiceEmails : [''] }); };
+  const edit = (v: RegisterVessel) => { setTried(false); setDetails(ops.shipDetails?.[v.id] ?? {}); setShip({ id: v.id, name: v.name, ref: v.ref, type: v.type, companyId: companyIdOf(v) ?? '', newCompany: '', flag: v.flag, built: v.built ? String(v.built) : '', homePort: v.homePort ?? '', owner: v.owner ?? '', active: isActive(v), invoiceEmails: v.invoiceEmails?.length ? v.invoiceEmails : [''] }); };
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'The change was not saved. Check the connection and try again.', 'error');
 
   /** The number is checked as the API does: well formed, and not in use by another ship. */
@@ -90,6 +101,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
       built: s.built ? Number(s.built) : null, homePort: s.homePort.trim() || null, active: s.active, invoiceEmails: emailsIn(s.invoiceEmails),
     };
     update((d) => (s.id ? { ...d, shipEdits: { ...d.shipEdits, [id]: v } } : { ...d, registered: [...d.registered, v] }));
+    keepDetails(id);
     if (!s.id) for (const c of draftContacts) local.addShipContact(v, { name: c.name, role: c.role ?? undefined, email: c.email, phone: c.phone ?? undefined, main: c.main });
     toast(s.id ? `${v.name} updated.` : `${v.name} registered.`);
     setShip(null);
@@ -126,6 +138,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
         vessels: ship.id ? r.vessels.map((x) => (x.id === v.id ? v : x)) : [...r.vessels, v],
         companies: r.companies.map((c) => (c.id === companyId && !ship.id ? { ...c, vessels: c.vessels + 1 } : c)),
       }));
+      keepDetails(v.id);
       toast(ship.id ? `${v.name} updated.` : `${v.name} registered.`);
       setShip(null);
       setDraftContacts([]);
@@ -171,14 +184,13 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
   const ofType = (v: RegisterVessel) => type === 'all' || (type === 'vessels' ? v.type !== 'terminal' : type === 'inland' ? v.type !== 'terminal' && v.type !== 'cruise' : v.type === type);
   const cruise = inState.filter((v) => v.type === 'cruise').length;
   const matches = inState.filter((v) => ofType(v) && (held === 'all' || !seesCerts || cert.ship(v).yes === (held === 'yes')) && (!q || `${v.name} ${v.ref} ${v.company} ${companyOf(v)?.name ?? ''} ${v.owner ?? ''}`.toLowerCase().includes(q.toLowerCase())));
-  const at = Math.min(page, Math.max(0, Math.ceil(matches.length / size) - 1));
-  const shown = matches.slice(at * size, at * size + size);
+  const shown = matches.slice(0, count);
   const canSave = !!ship && ship.name.trim().length >= 2 && !!ship.type && ship.ref.trim().length >= 3 && (ship.companyId !== 'new' ? !!ship.companyId : ship.newCompany.trim().length >= 2);
 
   return (
     <>
       <PageHead icon="ship" title={S.units} sub={`The ${S.name.toLowerCase()} ${S.unit.toLowerCase()} register. The ${S.unit.toLowerCase()} type recorded here decides which checklist is used.`}
-        admin={manage ? <button className="btn primary" onClick={() => { setTried(false); setDraftContacts([]); setShip(blank()); }}>Register {S.unit.toLowerCase()}</button> : null} />
+        admin={manage ? <button className="btn primary" onClick={() => { setTried(false); setDraftContacts([]); setDetails({}); setShip(blank()); }}>Register {S.unit.toLowerCase()}</button> : null} />
 
       {ship ? (
         <Modal title={ship.id ? `Edit ${ship.name || S.unit.toLowerCase()}` : `Register a ${S.unit.toLowerCase()}`} onClose={() => { setShip(null); setDraftContacts([]); }}>
@@ -206,6 +218,18 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
               hint={(() => { const c = companyList.find((x) => x.id === ship.companyId); const own = [c?.invoiceEmail, ...(c?.moreInvoiceEmails ?? [])].filter(Boolean); return `Only when invoices for this ${S.unit.toLowerCase()} go to another address than the company's${own.length ? ` (${own.join(', ')})` : ''}.`; })()} />
               : <span className="hint">Number, owner, status and invoice email can be changed here after the next update of the Green Award service.</span>}
           </div>
+          <details open={!!ship.id} style={{ margin: '4px 0 12px' }}>
+            <summary><b>More {S.unit.toLowerCase()} data</b> <span className="small muted">as in the Access database</span></summary>
+            <div className="rg-two" style={{ marginTop: 10 }}>
+              {SHIP_FIELDS[scheme].map((fd) => (
+                <div className="field" key={fd.key}><label htmlFor={`sd-${fd.key}`}>{fd.label}</label>
+                  <input className="input" id={`sd-${fd.key}`} inputMode={fd.numeric ? 'decimal' : undefined} value={details[fd.key] ?? ''}
+                    onChange={(e) => { const val = fd.numeric ? e.target.value.replace(/[^\d.,]/g, '') : e.target.value; setDetails((d) => ({ ...d, [fd.key]: val })); }} />
+                  {fd.hint ? <span className="hint">{fd.hint}</span> : null}</div>
+              ))}
+            </div>
+            {remote ? <p className="hint">These fields are kept in this browser for now; colleagues see them once the Green Award service stores them.</p> : null}
+          </details>
           <VesselContacts embedded unit={S.unit} title={ship.name || S.unit.toLowerCase()} canEdit={manage} busy={busy}
             contacts={editing ? contactsOf(editing) : draftContacts}
             fallback={mainOf(companyList.find((c) => c.id === ship.companyId))} note={editing ? 'Changes to contacts are saved right away.' : undefined}
@@ -218,15 +242,15 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
         </Modal>
       ) : null}
 
-      <div className="toolbar"><div className="seg" role="group" aria-label="Status">{FILTERS.map(([id, label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? 'on' : ''} onClick={() => { setFilter(id); setPage(0); }}>{label}</button>)}</div>
-        <select className="input co-type" id="shtype" aria-label={scheme === 'sea' ? 'Ship type' : 'Vessels or terminals'} value={type} onChange={(e) => { setType(e.target.value); setPage(0); }}>
+      <div className="toolbar"><div className="seg" role="group" aria-label="Status">{FILTERS.map(([id, label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? 'on' : ''} onClick={() => { setFilter(id); setCount(STEP); }}>{label}</button>)}</div>
+        <select className="input co-type" id="shtype" aria-label={scheme === 'sea' ? 'Ship type' : 'Vessels or terminals'} value={type} onChange={(e) => { setType(e.target.value); setCount(STEP); }}>
           {scheme === 'sea' ? <><option value="all">All ship types</option>{S.shipTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</>
             : <><option value="all">Vessels and terminals</option><option value="vessels">All vessels (no terminals)</option><option value="inland">Inland vessels ({inState.length - cruise - terminals})</option><option value="cruise">River cruise vessels ({cruise})</option><option value="terminal">River cruise terminals ({terminals})</option></>}
         </select>
-        {seesCerts ? <select className="input co-type" id="shcert" aria-label="Certified" value={held} onChange={(e) => { setHeld(e.target.value as typeof held); setPage(0); }}>
+        {seesCerts ? <select className="input co-type" id="shcert" aria-label="Certified" value={held} onChange={(e) => { setHeld(e.target.value as typeof held); setCount(STEP); }}>
           <option value="all">Certified or not</option><option value="yes">Certified</option><option value="no">Not certified</option>
         </select> : null}
-        <input className="input" id="shq" aria-label={`Search ${S.units.toLowerCase()}`} placeholder={`Search ${S.units.toLowerCase()}, ${S.idLabel}, company`} value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} /></div>
+        <input className="input" id="shq" aria-label={`Search ${S.units.toLowerCase()}`} placeholder={`Search ${S.units.toLowerCase()}, ${S.idLabel}, company`} value={q} onChange={(e) => { setQ(e.target.value); setCount(STEP); }} /></div>
       <div className="tablewrap">
         <table>
           <thead><tr><th>{S.unit}</th>{seesCerts ? <th>Certified</th> : null}<th>Type</th><th>{S.idLabel}</th><th>Company</th><th>Contact</th><th>Flag</th><th>Number of {S.audits.toLowerCase()}</th><th>Last {S.audit.toLowerCase()} result</th><th className="pin"><span className="sr-only">Actions</span></th></tr></thead>
@@ -239,7 +263,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
               const rv = v as RegisterVessel;
               return (
                 <tr key={v.id}>
-                  <td style={{ fontWeight: 600 }}><button type="button" className="linkish" style={{ background: 'none', border: 0, padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--brand)', cursor: 'pointer', textAlign: 'left' }} title={`All checklists, documents${seesCerts ? ', certificates' : ''} and invoices of ${v.name}`} onClick={() => setDocsOf(v)}>{v.name}</button>{isActive(v) ? null : <> <StatusBadge state="inactive" /></>}</td>
+                  <td style={{ fontWeight: 600 }}><button type="button" className="linkish" style={{ background: 'none', border: 0, padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--brand)', cursor: 'pointer', textAlign: 'left' }} title={`All checklists, documents${seesCerts ? ', certificates' : ''} and invoices of ${v.name}`} onClick={() => setDocsOf(v)}>{v.name}</button>{isActive(v) ? null : <> <StatusBadge state="inactive" /></>}{wasteOnly.has(v.id) ? <> <span className="pill neutral" title="Only in the Ship Waste module, not in Green Award certification">Ship Waste only</span></> : null}</td>
                   {seesCerts ? <td><CertifiedBadge is={cert.ship(v)} />{cert.ship(v).issued ? <div className="small muted">issued {fmtDate(cert.ship(v).issued!)}</div> : null}</td> : null}
                   <td>{typeName(S, v.type)}</td>
                   <td className="mono small">{v.ref}</td>
@@ -249,8 +273,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
                   <td className="num">{audits.length}</td>
                   <td>{r ? <span className={`pill ${r.tone}`}>{r.result}</span> : <span className="muted">–</span>}</td>
                   <td className="pin" style={{ whiteSpace: 'nowrap' }}>
-                    {manage ? <button className="btn sm" aria-label={`Edit ${v.name}`} onClick={() => edit(rv)}>Edit</button> : null}{' '}
-                    {plan && isActive(v) ? <Link className="btn sm" aria-label={`Plan ${S.audit.toLowerCase()} for ${v.name}`} href={routes.newAudit(scheme, v.id)}>Plan {S.audit.toLowerCase()}</Link> : null}
+                    {manage ? <button className="btn sm" aria-label={`Edit ${v.name}`} onClick={() => edit(rv)}>Edit</button> : null}
                   </td>
                 </tr>
               );
@@ -260,7 +283,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
         </table>
       </div>
       {docsOf ? <ShipDocuments scheme={scheme} vessel={docsOf} onClose={() => setDocsOf(null)} /> : null}
-      <Pager total={matches.length} size={size} page={at} onSize={(n) => { setSize(n); setPage(0); }} onPage={setPage} label={`${S.units} per page`} />
+      <MoreRows total={matches.length} shown={count} onMore={() => setCount((n) => n + STEP)} label={S.units.toLowerCase()} />
     </>
   );
 }

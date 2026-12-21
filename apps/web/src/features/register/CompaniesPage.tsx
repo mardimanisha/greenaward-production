@@ -12,6 +12,8 @@ import { addCompanyContact, addVesselContact, companyState, createCompany, getVe
 import { useLocalRegister } from '@/lib/register-local';
 import { useOps } from '@/lib/ops-store';
 import { certification } from '@/lib/certified';
+import { wasteOnlyShips } from '@/lib/ship-waste';
+import { SAMPLE_WASTE } from '@/lib/ship-waste-sample';
 import { addContact, changeContact, removeContact } from '@/lib/contacts';
 import { typeName } from '@/lib/schemes';
 import { CompaniesTable, type ShipContactTools } from './CompanyForms';
@@ -45,6 +47,12 @@ export function CompaniesPage({ scheme }: { scheme: SchemeKey }) {
   }, [every, fleetAll]);
   const typesOf = (c: Pick<Company, 'id'>) => S.shipTypes.map((t) => t.id).filter((t) => typesByCompany.get(c.id)?.has(t));
   const cert = useMemo(() => certification(S, sd, ops), [S, sd, ops]);
+  /* A company whose ships only take part in the Ship Waste module is tagged "Ship Waste only". */
+  const wasteOnly = useMemo(() => wasteOnlyShips(S.vessels, { ...sd, waste: sd.waste ?? (remote ? [] : SAMPLE_WASTE) }, (v) => cert.ship(v).yes), [S.vessels, sd, remote, cert]);
+  const tagOf = (c: Company) => {
+    const fleet = fleetAll.filter((v) => v.active !== false && (v.companyId ? v.companyId === c.id : v.company === c.name));
+    return scheme === 'sea' && fleet.length && fleet.every((v) => wasteOnly.has(v.id)) && !cert.office(c).yes ? 'Ship Waste only' : undefined;
+  };
   const inState = every.filter((c) => filter === 'all' || companyState(c) === filter);
   const terminals = inState.filter((c) => typesOf(c).includes('terminal')).length;
   const list = inState.filter((c) => type === 'all' || (type === 'vessels' ? !typesOf(c).length || typesOf(c).some((t) => t !== 'terminal') : typesOf(c).includes(type)));
@@ -187,7 +195,7 @@ export function CompaniesPage({ scheme }: { scheme: SchemeKey }) {
         certified={can(user, 'certificates.view') ? { ship: cert.ship, office: scheme === 'sea' ? cert.office : undefined } : undefined} vessels={fleetAll} showInactive={filter !== 'active'} resetKey={`${q}|${filter}|${type}`} openId={openId}
         empty={every.length ? 'No companies match your search and filters.' : 'No companies registered yet.'}
         onEdit={manage ? openForm : undefined}
-        shipContacts={shipContacts}
+        shipContacts={shipContacts} tagOf={tagOf}
         onSetAccess={remote && manage ? async (contact, all, ids) => {
           try {
             const saved = await setContactVessels(contact.id, all, ids);

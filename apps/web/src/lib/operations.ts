@@ -285,7 +285,7 @@ export const tariffsOf = (scheme: SchemeKey, ops?: OpsState): Tariff[] => ops?.t
  * within the rule's limits. The rule with the most conditions wins.
  */
 export function ruleFor(scheme: SchemeKey, ops: OpsState | undefined, applies: TariffRule['applies'], vessel?: { id: string; type: string }): TariffRule | undefined {
-  const gt = vessel ? ops?.shipBilling[vessel.id]?.gt : undefined;
+  const gt = vessel ? ops?.shipBilling[vessel.id]?.gt ?? (Number(ops?.shipDetails?.[vessel.id]?.gt) || undefined) : undefined;
   const fits = (r: TariffRule) => r.applies === applies
     && (!r.shipTypes?.length || (!!vessel && r.shipTypes.includes(vessel.type)))
     && (r.gtFrom === undefined || (gt !== undefined && gt >= r.gtFrom))

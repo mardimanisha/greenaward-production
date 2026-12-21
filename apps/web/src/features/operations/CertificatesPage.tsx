@@ -65,7 +65,10 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const [act, setAct] = useState<{ c: Certificate; mode: Mode; date: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /* Opened from a ship's documents: that certificate is shown straight away. */
   const [review, setReview] = useState<Certificate | null>(null);
+  const [opened, setOpened] = useState(false);
+  if (!opened && qs.get('open')) { const c = certs.find((x) => x.id === qs.get('open')); if (c) { setOpened(true); setReview(c); } }
   const [extending, setExtending] = useState<Certificate | null>(null);
   const exts = useMemo(() => extensions(S, sd, ops), [S, sd, ops]);
   /** Inland: the level picked for each waiting vessel. Nothing is created until the button is pressed. */
