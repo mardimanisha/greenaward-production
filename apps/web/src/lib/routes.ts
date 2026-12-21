@@ -43,11 +43,12 @@ export const routes = {
   /** With an IMO number: that ship's verification under way, or its newest report. */
   /** Ports, charterers and others that give certified ships an incentive. */
   incentives: (s: SchemeKey) => `/${s}/incentives/`,
+  reminders: (s: SchemeKey) => `/${s}/reminders/`,
   shipWaste: (s: SchemeKey, imo?: string) => `/${s}/ship-waste/${imo ? `?imo=${encodeURIComponent(imo)}` : ''}`,
 };
 
 export type PageId = 'dashboard' | 'audits' | 'new' | 'findings' | 'applications' | 'companies' | 'ships' | 'types' | 'questions' | 'builder' | 'checklists' | 'matrix' | 'users'
-  | 'planning' | 'due' | 'reports' | 'sync' | 'library' | 'certificates' | 'invoices' | 'statistics' | 'vessel' | 'co2' | 'shipwaste' | 'incentives';
+  | 'planning' | 'due' | 'reports' | 'sync' | 'library' | 'certificates' | 'invoices' | 'statistics' | 'vessel' | 'co2' | 'shipwaste' | 'incentives' | 'reminders';
 
 /** Which sidebar item a path belongs to. */
 export function pageFromPath(path: string): PageId {
@@ -66,6 +67,6 @@ export function pageFromPath(path: string): PageId {
   if (p.startsWith('/admin/users')) return 'users';
   if (p.startsWith('/statistics/vessel')) return 'vessel';
   if (p.startsWith('/ship-waste')) return 'shipwaste';
-  for (const id of ['incentives', 'planning', 'due', 'reports', 'sync', 'library', 'certificates', 'invoices', 'statistics', 'co2'] as const) if (p.startsWith(`/${id}`)) return id;
+  for (const id of ['incentives', 'reminders', 'planning', 'due', 'reports', 'sync', 'library', 'certificates', 'invoices', 'statistics', 'co2'] as const) if (p.startsWith(`/${id}`)) return id;
   return 'dashboard';
 }

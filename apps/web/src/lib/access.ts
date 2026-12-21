@@ -44,6 +44,7 @@ const PAGE_RULES: Record<PageId, (u: Who) => boolean> = {
   library: (u) => can(u, 'library.view'),
   certificates: (u) => can(u, 'certificates.view'),
   incentives: (u) => can(u, 'certificates.view'),
+  reminders: (u) => can(u, 'certificates.view'),
   invoices: (u) => can(u, 'invoices.view'),
   statistics: (u) => can(u, 'results.view'),
   /** A vessel's benchmark and history (results or all audits), and its certification record (certificates). */

@@ -14,6 +14,7 @@ import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
+import { StatisticsExplorer } from './StatisticsExplorer';
 
 
 function Bars({ rows }: { rows: [string, number][] }) {
@@ -78,8 +79,8 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
   return (
     <>
       <PageHead icon="chart" title="Statistics" sub={`Register, certificates, findings and benchmarking for the ${scheme === 'sea' ? 'seagoing' : 'inland'} scheme. Benchmarking compares each ${S.unit.toLowerCase()}'s score with the fleet.`}>
-        <button className="btn" onClick={exportCsv} disabled={!scored.length} title={scored.length ? undefined : 'Nothing to export yet'}>Export {S.unit.toLowerCase()} benchmarking (CSV)</button>
-        <button className="btn" onClick={exportCompanyCsv} disabled={!byCompany.length} title={byCompany.length ? undefined : 'Nothing to export yet'}>Export company benchmarking (CSV)</button>
+        <button className="btn" onClick={exportCsv} disabled={!scored.length} title={scored.length ? undefined : 'Nothing to export yet'}>Export {S.unit.toLowerCase()} benchmarking (Excel)</button>
+        <button className="btn" onClick={exportCompanyCsv} disabled={!byCompany.length} title={byCompany.length ? undefined : 'Nothing to export yet'}>Export company benchmarking (Excel)</button>
       </PageHead>
       <div className="kpis">
         <Kpi label={`${S.units} on the register`} icon="ship" value={S.vessels.filter(isActive).length} />
@@ -88,6 +89,7 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
         <Kpi label="Fleet average score" icon="grid" value={`${fleetAvg}%`} of={`${scored.length} certified`} />
       </div>
       <div className="dash" style={{ marginTop: 16 }}>
+        <StatisticsExplorer scheme={scheme} />
         <div className="card" style={{ gridColumn: '1 / -1' }}>
           <div className="card-h"><div><h2>Benchmarking</h2><p className="small muted">{S.unit}-level report: the score of each certified {S.unit.toLowerCase()} against the fleet average of {fleetAvg}%. Only completed {S.audits.toLowerCase()} count, those where the certificate has been issued. Open a {S.unit.toLowerCase()} for its benchmark and history, to export or share with the client by email.</p></div></div>
           <div className="tablewrap" style={{ border: 0 }}>

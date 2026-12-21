@@ -64,6 +64,9 @@ export interface TariffRule {
   shipTypes?: string[]; gtFrom?: number; gtTo?: number;
 }
 
+export interface ReminderRules { certOn: boolean; certDays: number[]; findingOn: boolean; findingDays: number; overdueOn: boolean }
+export const DEFAULT_REMINDERS: ReminderRules = { certOn: true, certDays: [180, 90, 30], findingOn: true, findingDays: 14, overdueOn: true };
+
 export interface FindingNote {
   observation?: string; evidence?: string; rootCause?: string; action?: string; deadline?: string; comment?: string;
   /** When and by whom the finding was accepted with these notes. */
@@ -114,6 +117,10 @@ export interface OpsState {
   /** Per ship: more data from the Access database (gross tonnage, dimensions, call sign …), by field key. */
   shipDetails: Record<string, Record<string, string>>;
   /** Ship Waste module: when the monthly lists were sent to the ports and other stakeholders. */
+  /** When the client reminders go out: days before a certificate expires, and before a finding's corrective action is due. */
+  reminderRules?: ReminderRules;
+  /** Client reminders sent, by `kind|id|milestone`. */
+  remindersSent?: Record<string, { on: string; by: string; to: string }>;
   wasteListsSent: { on: string; by: string; to: string }[];
   /** Certificate id → extra events added in the console. */
   certEvents: Record<string, { date: string; kind: 'Extension' | 'Date change' | 'Revoked' | 'Issued' | 'Level change'; note: string;

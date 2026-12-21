@@ -31,10 +31,14 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const next = NEXT_STATUSES[app.status];
+  /* A river cruise terminal is a site, not a vessel. */
+  const site = app.ship?.type === 'terminal';
   const vessel = app.ship ? S.vessels.find((v) => sameShip(v.ref, app.ship!.number)) : undefined;
   const rows: [string, string][] = [
     ...(app.ship
-      ? [[`${S.unit} type`, typeName(S, app.ship.type)], [S.idLabel, app.ship.number], ['Flag', app.ship.flag || '–'], ['Company', app.company]] as [string, string][]
+      ? (site
+        ? [['Type', typeName(S, app.ship.type)], ['Site ID', app.ship.number], ['Country', app.ship.flag || '–'], ['Organisation', app.company]]
+        : [[`${S.unit} type`, typeName(S, app.ship.type)], [S.idLabel, app.ship.number], ['Flag', app.ship.flag || '–'], ['Company', app.company]]) as [string, string][]
       : [['Organisation type', app.organisation?.type ?? '–'], ['Country', app.organisation?.country ?? '–']] as [string, string][]),
     ['Contact person', app.contact],
     ['Email', app.email],
@@ -60,7 +64,7 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
       <div className={`drawer ws-${S.key}`} role="dialog" aria-modal="true" ref={box} aria-label={`Application ${app.ref}`}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <div>
-            <div className="small mono muted">{app.ref} · {app.shipWaste ? 'Ship Waste module' : app.kind === 'ship' ? `${S.unit} registration` : 'Company registration'}</div>
+            <div className="small mono muted">{app.ref} · {app.shipWaste ? 'Ship Waste module' : app.kind === 'ship' ? (site ? 'Terminal registration' : `${S.unit} registration`) : 'Company registration'}</div>
             <h2>{applicationTitle(app)}</h2>
           </div>
           <button type="button" className="btn sm ghost" onClick={onClose}>Close</button>

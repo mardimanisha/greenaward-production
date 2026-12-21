@@ -89,7 +89,7 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
   useEffect(() => {
     fetch('/data/gaf-checklists.json')
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() as Promise<ChecklistData>; })
-      .then((json) => { setRaw(json); const saved = readJson<PlatformData>(STORE_KEY); setData(saved ? migrateSaved(saved) : seed(json)); })
+      .then((json) => { setRaw(json); const saved = readJson<PlatformData>(STORE_KEY); setData(saved ? migrateSaved(saved, seed(json)) : seed(json)); })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
 

@@ -44,7 +44,7 @@ export type PlatformData = Record<SchemeKey, SchemeData>;
  * Data saved in this browser by an earlier version: the one Sea audit type "annual" became Annual 1, Annual 2 and Intermediate,
  * and Inland gained the Interim inspection. Safe to run on data that is already current.
  */
-export function migrateSaved(data: PlatformData): PlatformData {
+export function migrateSaved(data: PlatformData, fresh?: PlatformData): PlatformData {
   const SPLIT = ['annual1', 'annual2', 'intermediate'];
   const sea = data.sea;
   const swap = (ids: string[]) => (ids.includes('annual') ? [...ids.filter((x) => x !== 'annual'), ...SPLIT.filter((x) => !ids.includes(x))] : ids);
@@ -66,7 +66,7 @@ export function migrateSaved(data: PlatformData): PlatformData {
   // Saved before versions knew which checklist they belong to: the same name is the same checklist.
   const keyed = (list: Checklist[]) => list.map((c) => (c.key ? c : { ...c, key: list.find((x) => x.name === c.name)!.id }));
   return {
-    sea: { ...sea, applications: withSamples(sea.applications, 'sea'), assignments, auditTypes: seaTypes, audits: sea.audits.map((a) => (a.auditType === 'annual' ? { ...a, auditType: 'annual1' } : a)), checklists: keyed(sea.checklists).map((c) => ({ ...c, auditTypes: swap(c.auditTypes) })) },
+    sea: { ...sea, applications: withSamples(sea.applications, 'sea'), assignments, auditTypes: seaTypes, audits: [...sea.audits, ...(fresh?.sea.audits ?? []).filter((a) => LATER_AUDITS.includes(a.id) && !sea.audits.some((x) => x.id === a.id))].map((a) => (a.auditType === 'annual' ? { ...a, auditType: 'annual1' } : a)), checklists: keyed(sea.checklists).map((c) => ({ ...c, auditTypes: swap(c.auditTypes) })) },
     inland: {
       ...inland, applications: withSamples(inland.applications, 'inland'), auditTypes: inlandTypes,
       checklists: keyed(inland.checklists).map((c) => (c.auditTypes.includes('initial') && !c.auditTypes.includes('interim') && c.id === 'CLI01' ? { ...c, auditTypes: ['initial', 'interim', ...c.auditTypes.filter((x) => x !== 'initial')] } : c)),
@@ -74,6 +74,8 @@ export function migrateSaved(data: PlatformData): PlatformData {
     },
   };
 }
+/** Sample audits added after the first version: put in saved data that does not have them. */
+const LATER_AUDITS = ['A096'];
 const SCHEMES_SEA_SPLIT = () => SCHEMES.sea.auditTypes.filter((t) => ['annual1', 'annual2', 'intermediate'].includes(t.id));
 const INTERIM = () => SCHEMES.inland.auditTypes.find((t) => t.id === 'interim')!;
 
@@ -81,19 +83,20 @@ function assign(sd: SchemeData) {
   for (const c of sd.checklists) for (const a of c.auditTypes) for (const t of c.shipTypes) sd.assignments[`${t}|${a}`] = c.id;
 }
 
-function sampleAnswers(ix: BankIndex, cl: Checklist, vesselType: string, fraction: number): Record<string, Answer> {
+function sampleAnswers(ix: BankIndex, cl: Checklist, vesselType: string, fraction: number, offset = 0): Record<string, Answer> {
   const qs = cl.items.map((id) => ix.q.get(id)).filter((q): q is Question => !!q && applies(q, [vesselType]));
   const n = Math.round(qs.length * fraction);
   const out: Record<string, Answer> = {};
-  qs.slice(0, n).forEach((q, i) => {
+  qs.slice(0, n).forEach((q, at) => {
+    const i = at + offset;
     let v: Answer['v'];
     if (q.type === 'basic') v = 'yes';
     else if (q.type === 'visual') v = i % 23 === 7 ? 'nok' : 'ok';
     else if (q.alt) v = 'no';
     else v = i % 9 === 4 ? 'no' : i % 31 === 11 ? 'na' : 'yes';
     const a: Answer = q.id.startsWith('IB-') && v !== 'na' ? { v: 'pts', pts: v === 'yes' ? q.points ?? 0 : 0 } : { v };
-    if (i === 6) a.remark = 'Records sampled for the last three months; all complete.';
-    if (i === 9) a.photos = 2;
+    if (at === 6) a.remark = 'Records sampled for the last three months; all complete.';
+    if (at === 9) a.photos = 2;
     if (v === 'no' && i % 3 === 0) a.finding = i % 2 ? 'Minor' : 'Major';
     if (v === 'nok') a.finding = 'Observation';
     out[q.id] = a;
@@ -119,11 +122,11 @@ export function seed(raw: ChecklistData): PlatformData {
   assign(sea);
   assign(inland);
 
-  const make = (scheme: SchemeKey, sd: SchemeData, ix: BankIndex, id: string, ref: string, vesselId: string, auditType: string, person: string, date: string, status: AuditStatus, fraction: number, engines: Engine[] = []): Audit => {
+  const make = (scheme: SchemeKey, sd: SchemeData, ix: BankIndex, id: string, ref: string, vesselId: string, auditType: string, person: string, date: string, status: AuditStatus, fraction: number, engines: Engine[] = [], offset = 0): Audit => {
     const vessel = SCHEMES[scheme].vessels.find((v) => v.id === vesselId)!;
     const checklistId = sd.assignments[`${vessel.type}|${auditType}`] ?? '';
     const cl = sd.checklists.find((c) => c.id === checklistId);
-    return { id, ref, vesselId, auditType, checklistId, person, date, status, answers: cl ? sampleAnswers(ix, cl, vessel.type, fraction) : {}, engines };
+    return { id, ref, vesselId, auditType, checklistId, person, date, status, answers: cl ? sampleAnswers(ix, cl, vessel.type, fraction, offset) : {}, engines };
   };
 
   sea.audits = [
@@ -132,6 +135,8 @@ export function seed(raw: ChecklistData): PlatformData {
     make('sea', sea, ixS, 'A103', 'SUR-2026-0103', 'v11', 'annual1', 'Tomás Ribeiro', '2026-11-12', 'Submitted', 1),
     make('sea', sea, ixS, 'A104', 'OFF-2026-0104', 'v11', 'office', 'Erik Lindqvist', '2026-10-28', 'Approved', 1),
     make('sea', sea, ixS, 'A105', 'SUR-2026-0105', 'v10', 'initial', 'Rahul Menon', '2026-12-15', 'Planned', 0),
+    // An earlier survey of the same ship, so the statistics can show how its findings changed over the years.
+    make('sea', sea, ixS, 'A096', 'SUR-2024-0096', 'v11', 'renewal', 'Tomás Ribeiro', '2024-11-25', 'Approved', 1, [], 4),
   ];
   const engA: Engine[] = [
     { name: 'Main engine 1', app: 'Drive', fuel: 'Diesel (fossil)', after: 'SCR+DPF', nox: 'CCR 2', pm: 'CCR 2', kw: '1100', hours: '3200' },

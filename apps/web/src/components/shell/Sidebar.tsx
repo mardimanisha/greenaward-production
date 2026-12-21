@@ -72,6 +72,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       { id: 'invoices', label: t('nav.invoices'), icon: 'coin', href: routes.invoices(scheme), badge: toRaise || '', counts: 'invoices to raise and extensions to check', tone: 'warn' },
       { id: 'certificates', label: t('nav.certificates'), icon: 'award', href: routes.certificates(scheme), badge: expiring || '', counts: 'certificates expiring, expired or extended', tone: 'warn' },
       { id: 'shipwaste', label: t('nav.shipWaste'), icon: 'leaf', href: routes.shipWaste(scheme) },
+      { id: 'reminders', label: t('nav.reminders'), icon: 'bell', href: routes.reminders(scheme) },
     ] },
     { label: t('nav.register'), items: [
       { id: 'companies', label: t('nav.companies'), icon: 'building', href: routes.companies(scheme), badge: companyCount, counts: 'companies' },
