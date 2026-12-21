@@ -40,7 +40,7 @@ export function DuePage({ scheme }: { scheme: SchemeKey }) {
   const due = useMemo(() => dueList(S, sd, ops, horizon), [S, sd, ops, horizon]);
   const needle = q.trim().toLowerCase();
   const shown = filterDue(due, f).filter((r) => !needle || [r.vessel.name, r.vessel.company, r.vessel.ref, r.port, r.kind].some((x) => x?.toLowerCase().includes(needle)));
-  const counts = { overdue: due.filter((r) => r.overdue).length, month: filterDue(due, { ...f, when: 'this-month', state: 'all' }).length, next: filterDue(due, { ...f, when: 'next-month', state: 'all' }).length };
+  const counts = { overdue: filterDue(due, { ...f, when: 'overdue', state: 'all' }).length, month: filterDue(due, { ...f, when: 'this-month', state: 'all' }).length, next: filterDue(due, { ...f, when: 'next-month', state: 'all' }).length };
   const filtered = f.when !== 'all' || f.type !== 'all' || f.state !== 'all' || !!needle;
   const units = S.units.toLowerCase();
 
