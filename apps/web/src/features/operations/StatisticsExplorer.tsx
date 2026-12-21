@@ -194,7 +194,7 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
           : table([S.unit, S.audit, 'Checklist version', 'Result', 'Score', 'Findings'], rows.map((x) => (
             <tr key={x.a.id}>
               <td><Link href={routes.vesselReport(scheme, x.v.id)} style={{ fontWeight: 600 }}>{x.v.name}</Link><div className="small muted">{typeName(S, x.v.type)} · {x.v.company}</div></td>
-              <td className="small">{x.a.ref} · {atName(S, x.a.auditType)}<div className="muted">{fmtDate(x.a.date)}</div></td>
+              <td className="small" style={{ minWidth: 200 }}><span style={{ whiteSpace: 'nowrap' }}>{x.a.ref}</span> · {atName(S, x.a.auditType)}<div className="muted">{fmtDate(x.a.date)}</div></td>
               <td className="small">{x.cl.version}</td>
               <td><span className={`pill ${x.r.tone}`}>{x.r.result}</span></td>
               <td className="num">{x.pct}%</td>
