@@ -15,6 +15,8 @@ export interface SchemeData {
   checklists: Checklist[];
   /** `${shipType}|${auditType}` → checklist id */
   assignments: Record<string, string | null>;
+  /** Signed in: the service keeps interviewees and improvement notes and can delete checklists (an older one cannot). */
+  checklistTools?: boolean;
   /** New versions that replace the assigned checklist from a date (undefined in API mode = the API cannot keep dates yet). */
   scheduled?: ScheduledChecklist[];
   audits: Audit[];
@@ -58,11 +60,13 @@ export function migrateSaved(data: PlatformData): PlatformData {
   const inlandTypes = inland.auditTypes && !inland.auditTypes.some((t) => t.id === 'interim')
     ? inland.auditTypes.flatMap((t) => (t.id === 'initial' ? [t, INTERIM()] : [t]))
     : inland.auditTypes;
+  // Saved before versions knew which checklist they belong to: the same name is the same checklist.
+  const keyed = (list: Checklist[]) => list.map((c) => (c.key ? c : { ...c, key: list.find((x) => x.name === c.name)!.id }));
   return {
-    sea: { ...sea, applications: withSamples(sea.applications, 'sea'), assignments, auditTypes: seaTypes, audits: sea.audits.map((a) => (a.auditType === 'annual' ? { ...a, auditType: 'annual1' } : a)), checklists: sea.checklists.map((c) => ({ ...c, auditTypes: swap(c.auditTypes) })) },
+    sea: { ...sea, applications: withSamples(sea.applications, 'sea'), assignments, auditTypes: seaTypes, audits: sea.audits.map((a) => (a.auditType === 'annual' ? { ...a, auditType: 'annual1' } : a)), checklists: keyed(sea.checklists).map((c) => ({ ...c, auditTypes: swap(c.auditTypes) })) },
     inland: {
       ...inland, applications: withSamples(inland.applications, 'inland'), auditTypes: inlandTypes,
-      checklists: inland.checklists.map((c) => (c.auditTypes.includes('initial') && !c.auditTypes.includes('interim') && c.id === 'CLI01' ? { ...c, auditTypes: ['initial', 'interim', ...c.auditTypes.filter((x) => x !== 'initial')] } : c)),
+      checklists: keyed(inland.checklists).map((c) => (c.auditTypes.includes('initial') && !c.auditTypes.includes('interim') && c.id === 'CLI01' ? { ...c, auditTypes: ['initial', 'interim', ...c.auditTypes.filter((x) => x !== 'initial')] } : c)),
       assignments: Object.fromEntries(Object.entries(inland.assignments).flatMap(([k, v]) => (k.endsWith('|initial') && !(`${k.slice(0, -'initial'.length)}interim` in inland.assignments) ? [[k, v], [`${k.slice(0, -'initial'.length)}interim`, v]] : [[k, v]]))),
     },
   };
@@ -102,12 +106,12 @@ export function seed(raw: ChecklistData): PlatformData {
   const office = sea.questions.filter((q) => q.scope === 'office').map((q) => q.id);
   const ship = sea.questions.filter((q) => q.scope === 'ship').map((q) => q.id);
   sea.checklists = [
-    { id: 'CLS01', name: 'Oil tanker · Office audit', version: '2025 1.1', auditTypes: ['office'], shipTypes: ['oil'], items: office, limits: limitsFor(ixS, office), published: '2026-01-15', source: raw.source.sea.office },
-    { id: 'CLS02', name: 'Oil tanker · Ship survey', version: '2025 1.1', auditTypes: ['initial', 'annual1', 'annual2', 'intermediate', 'renewal'], shipTypes: ['oil'], items: ship, limits: limitsFor(ixS, ship), published: '2026-01-15', source: raw.source.sea.ship },
+    { id: 'CLS01', key: 'CLS01', name: 'Oil tanker · Office audit', version: '2025 1.1', auditTypes: ['office'], shipTypes: ['oil'], items: office, limits: limitsFor(ixS, office), published: '2026-01-15', source: raw.source.sea.office },
+    { id: 'CLS02', key: 'CLS02', name: 'Oil tanker · Ship survey', version: '2025 1.1', auditTypes: ['initial', 'annual1', 'annual2', 'intermediate', 'renewal'], shipTypes: ['oil'], items: ship, limits: limitsFor(ixS, ship), published: '2026-01-15', source: raw.source.sea.ship },
   ];
   const inItems = inland.questions.map((q) => q.id);
   inland.checklists = [
-    { id: 'CLI01', name: 'Inland navigation · Programme of Requirements', version: '2023', auditTypes: ['initial', 'interim', 'reinsp'], shipTypes: ['dry', 'tanker', 'container', 'push', 'sand', 'roro'], items: inItems, limits: limitsFor(ixI, inItems), engine: true, published: '2023-06-01', source: raw.source.inland.file },
+    { id: 'CLI01', key: 'CLI01', name: 'Inland navigation · Programme of Requirements', version: '2023', auditTypes: ['initial', 'interim', 'reinsp'], shipTypes: ['dry', 'tanker', 'container', 'push', 'sand', 'roro'], items: inItems, limits: limitsFor(ixI, inItems), engine: true, published: '2023-06-01', source: raw.source.inland.file },
   ];
   assign(sea);
   assign(inland);

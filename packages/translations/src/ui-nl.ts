@@ -80,12 +80,16 @@ export const NL: Record<UiKey, string> = {
   'sev.Major': 'Ernstig',
   'sev.Minor': 'Gering',
   'sev.Observation': 'Waarneming',
+  'sev.ImprovementNote': 'Verbeterpunt',
 
   'el.pass': 'Minimum gehaald',
   'el.below': 'Onder het minimum',
   'el.open': 'In uitvoering',
   'el.na': 'Niet van toepassing',
   'el.interview': 'Gesprekspartner:',
+  'el.asked': 'Gevraagd aan:',
+  'el.askedAll': 'Hele element gevraagd aan:',
+  'el.suggested': 'Voorgesteld door de checklist',
 
   'sheet.laptop': 'Laptopweergave',
   'sheet.app': 'Weergave veldapp',

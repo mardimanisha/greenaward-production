@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMemo, useState, type ReactNode } from 'react';
-import { platinumText, type SchemeKey } from '@gaf/checklist-schema';
+import { severityLabel, platinumText, type SchemeKey } from '@gaf/checklist-schema';
 import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
 import { can, canFill, seesAudit } from '@/lib/access';
@@ -90,7 +90,7 @@ function Brief({ scheme, id }: { scheme: SchemeKey; id: string }) {
             <div className="card-h"><h2>Earlier {S.audits.toLowerCase()} and findings</h2><span className="small muted">{others.length} earlier</span></div>
             <div className="list">
               {others.map((a) => <div key={a.id} className="sched"><div><b>{a.ref}</b><div className="small muted">{atName(S, a.auditType)} · {fmtDate(a.date)} · {a.person}</div></div><span className={`pill status ${statusTone(a.status)}`}>{statusLabel(a.status)}</span></div>)}
-              {earlier.slice(0, 8).map((f, i) => <div key={i} className="small"><span className={`pill ${f.severity === 'Observation' ? 'neutral' : f.severity === 'Minor' ? 'warn' : 'bad'}`}>{f.severity}</span> <span className="mono muted">{f.code}</span> {f.title}</div>)}
+              {earlier.slice(0, 8).map((f, i) => <div key={i} className="small"><span className={`pill ${f.severity === 'Observation' || f.severity === 'ImprovementNote' ? 'neutral' : f.severity === 'Minor' ? 'warn' : 'bad'}`}>{severityLabel(f.severity)}</span> <span className="mono muted">{f.code}</span> {f.title}</div>)}
               {!others.length && !earlier.length ? <div className="muted small">No earlier {S.audits.toLowerCase()} on record.</div> : null}
             </div>
           </div>

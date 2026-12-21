@@ -91,6 +91,8 @@ export interface ElementLimit {
 
 export interface Checklist {
   id: string;
+  /** Shared by all versions of the same checklist, e.g. "CLS01". Missing on older saved data: the id. */
+  key?: string;
   name: string;
   version: string;
   auditTypes: string[];
@@ -104,11 +106,26 @@ export interface Checklist {
   published: string;
   /** Source file when imported from GAF. */
   source?: string;
+  /** The version this one was made from (its id). */
+  from?: string | null;
+  /** Who published the version. Null when not known (imported). */
+  by?: string | null;
+  /** First day (yyyy-mm-dd) the version is used; empty when it never replaced another one by date. */
+  startsOn?: string | null;
+  /** Deleted: it can no longer be chosen. Audits that use it, and its history, stay. */
+  removed?: { on: string; by?: string | null } | null;
+  /** Questions edited in the bank after this version was published, as they were in this version. */
+  was?: Record<string, Question>;
 }
+
+/** A question the way a checklist version has it: a published version keeps the wording it was published with. */
+export const questionIn = (ix: BankIndex, c: Checklist | undefined, id: string): Question | undefined => c?.was?.[id] ?? ix.q.get(id);
 
 /** 'pts' = Inland List B: the inspector entered points (see Answer.pts). */
 export type AnswerValue = 'yes' | 'no' | 'na' | 'ok' | 'nok' | 'pts';
-export type Severity = 'Critical' | 'Major' | 'Minor' | 'Observation';
+export const SEVERITIES = ['Critical', 'Major', 'Minor', 'Observation', 'ImprovementNote'] as const;
+export type Severity = (typeof SEVERITIES)[number];
+export const severityLabel = (s: string): string => (s === 'ImprovementNote' ? 'Improvement note' : s);
 
 export interface Answer {
   v?: AnswerValue;
@@ -117,6 +134,8 @@ export interface Answer {
   remark?: string;
   photos?: number;
   finding?: Severity | null;
+  /** Seagoing: the crew roles or departments the surveyor asked this question to. */
+  asked?: string[];
 }
 
 export type EmissionLevel = 'Unknown' | 'CCR 1' | 'CCR 2' | 'EU Stage V' | 'Zero';

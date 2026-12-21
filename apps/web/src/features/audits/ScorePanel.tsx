@@ -6,18 +6,16 @@ import { lostItems, openPoints } from './ElementHead';
 
 /**
  * The panel beside the questions. Seagoing: the minimum of every section first (the one place section scores and minimums
- * are shown), then what to fix or, once submitted, the findings to be issued. The administration also sees the audit's
- * total and verdict at the top. Inland: List A and List B points. Same numbers in the laptop and field-app views.
+ * are shown), then what to fix or, once submitted, the findings to be issued. The audit's total and
+ * verdict are at the top, for the administration and the surveyor alike. Inland: List A and List B points. Same numbers in the laptop and field-app views.
  */
-export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNextOpen, onLocate, totals = true, current }: {
+export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNextOpen, onLocate, current }: {
   S: SchemeConfig; r: AuditScore; ix: BankIndex; onJump: (e: ElementScore) => void;
   answers?: Record<string, Answer>;
   /** Filling: what is left and what will fall short. Review: the findings to be issued. */
   mode?: 'fill' | 'review';
   onNextOpen?: () => void;
   onLocate?: (q: Question) => void;
-  /** The audit's total points and overall minimum (administration). Surveyors see the minimum of each section only. */
-  totals?: boolean;
   /** Key of the section open in the sheet, highlighted in the list. */
   current?: string;
 }) {
@@ -27,12 +25,12 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
   const items = (e: ElementScore) => r.qs.filter((q) => q.type === 'ranking' && elKey(q) === e.key).map((q) => ({ q, a: answers[q.id] }));
   /* Ranking elements grouped by section (1000 General, 2000 Navigation …): score, maximum and minimum of each. */
   const ranked = r.els.filter((e) => e.status !== 'na' && e.key.split('|')[1] === 'ranking');
-  const bySection: { key: string; code: string; name: string; score: number; max: number; min: number; below: number; first: ElementScore }[] = [];
+  const bySection: { key: string; code: string; name: string; score: number; max: number; min: number; below: number; n: number; answered: number; first: ElementScore }[] = [];
   for (const e of ranked) {
     const key = `${e.key.split('|')[0]}|ranking|${e.section}`;
     let g = bySection.find((x) => x.key === key);
-    if (!g) { g = { key, code: e.section, name: ix.sec.get(key)?.name ?? '', score: 0, max: 0, min: 0, below: 0, first: e }; bySection.push(g); }
-    g.score += e.score; g.max += e.max; g.min += e.min; if (e.status === 'below') g.below += 1;
+    if (!g) { g = { key, code: e.section, name: ix.sec.get(key)?.name ?? '', score: 0, max: 0, min: 0, below: 0, n: 0, answered: 0, first: e }; bySection.push(g); }
+    g.score += e.score; g.max += e.max; g.min += e.min; g.n += e.n; g.answered += e.answered; if (e.status === 'below') g.below += 1;
   }
   /* Elements to fix: below minimum, plus (while filling) open elements that can no longer reach it. */
   const fix = ranked
@@ -48,9 +46,9 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
 
   return (
     <div className="card score">
-      {sea && totals ? (
+      {sea ? (
         <div className="sec tot-ring">
-          {/* Administration: the audit's total, as before, as a circle chart with the result, then the totals. */}
+          {/* The audit's total as a circle chart with the result, then the totals: the same for the administration and the surveyor. */}
           <div className="ring">
             <Ring pct={r.max ? r.pct : r.basic.total ? (r.basic.met / r.basic.total) * 100 : 0} />
             <div style={{ display: 'grid', gap: 4 }}>
@@ -78,6 +76,7 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
                 <span className="nm"><span className="mono muted">{g.code}</span> {g.name}</span>
                 <span className={`num${g.below ? ' bad' : g.min && g.score >= g.min ? ' good' : ''}`}><b>{g.score}</b> / {g.max}</span>
                 <span className={`min${g.below ? ' bad' : ''}`}>{!g.min ? 'No minimum' : `Minimum ${g.min}`}{!g.min ? '' : g.below ? ` · ${g.below} element${g.below === 1 ? '' : 's'} below` : g.score >= g.min ? ' · met' : ` · ${g.min - g.score} to go`}</span>
+                <span className="min">{g.answered} of {g.n} question{g.n === 1 ? '' : 's'} answered</span>
               </button>
             ))}
           </div>

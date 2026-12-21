@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { elKey, type Answer, type BankIndex, type Engine, type Question } from '@gaf/checklist-schema';
+import { severityLabel, elKey, type Answer, type BankIndex, type Engine, type Question } from '@gaf/checklist-schema';
 import { engineScore, getEngineConfig, inlandPoints } from '@gaf/scoring-engine';
 import { answerSet } from '@/lib/format';
 import type { SchemeConfig } from '@/lib/schemes';
@@ -95,7 +95,7 @@ function PrintDocument({ S, ix, job }: { S: SchemeConfig; ix: BankIndex; job: Pr
                     <td className="mono">{q.code}</td>
                     <td>{q.subElement ? <div className="print-small">{q.subElement}</div> : null}{q.prompt ? <div className="print-small">{q.prompt}</div> : null}{q.text}{q.guidance ? <div className="print-small">Focus: {q.guidance}</div> : null}{job.blank && q.interpretation ? <div className="print-small">Interpretation: {q.interpretation}</div> : null}{q.tags?.length ? <div className="print-small">{q.tags.join(' · ')}</div> : null}{q.interview?.length ? <div className="print-small">Interview: {q.interview.join(', ')}</div> : null}</td>
                     <td>{inland ? <InlandCell q={q} a={a} blank={job.blank} /> : <AnswerCell S={S} q={q} a={a} blank={job.blank} />}</td>
-                    <td className="print-small">{job.blank ? '' : a?.remark ?? ''}{!job.blank && a?.finding ? ` [Finding: ${a.finding}]` : ''}</td>
+                    <td className="print-small">{job.blank ? '' : a?.remark ?? ''}{!job.blank && a?.finding ? ` [Finding: ${severityLabel(a.finding)}]` : ''}{!job.blank && a?.asked?.length ? <div>Asked to: {a.asked.join(', ')}</div> : null}</td>
                   </tr>
                 );
               })}</tbody>

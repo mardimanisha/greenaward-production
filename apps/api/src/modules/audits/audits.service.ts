@@ -78,7 +78,20 @@ export class AuditsService {
   }
 
   async checklists(scheme: SchemeKey) {
-    return (await this.db.checklist.findMany({ where: { scheme }, include: CHECKLIST_INCLUDE, orderBy: [{ key: 'asc' }, { version: 'desc' }] })).map(checklistShape);
+    const [rows, log] = await Promise.all([
+      this.db.checklist.findMany({ where: { scheme }, include: CHECKLIST_INCLUDE, orderBy: [{ key: 'asc' }, { version: 'desc' }] }),
+      this.db.auditLog.findMany({ where: { scheme, entity: 'checklist', action: { in: ['checklist.publish', 'checklist.retire'] } }, select: { action: true, entityId: true, actorUserId: true, at: true, after: true }, orderBy: { at: 'asc' } }),
+    ]);
+    // The history of the versions: who published each, from which date, and who deleted it.
+    const names = await this.names(log.map((l) => l.actorUserId));
+    const by = (l?: { actorUserId: string | null }) => (l?.actorUserId ? names.get(l.actorUserId) ?? null : null);
+    const entry = new Map(log.map((l) => [`${l.action}|${l.entityId}`, l]));
+    return rows.map((c) => {
+      const made = entry.get(`checklist.publish|${c.id}`), gone = entry.get(`checklist.retire|${c.id}`);
+      const shape = checklistShape(c);
+      const at = made?.after as { startsOn?: string; from?: string } | null | undefined;
+      return { ...shape, by: by(made), from: at?.from ?? null, startsOn: shape.startsOn ?? at?.startsOn ?? null, removed: c.status === 'Retired' ? { on: day(gone?.at) ?? '', by: by(gone) } : null };
+    });
   }
 
   async matrix(scheme: SchemeKey) {
@@ -161,8 +174,8 @@ export class AuditsService {
           });
         } else await tx.assignmentChange.deleteMany({ where: { ...cell, startsOn: { lte: startsOn } } });
       }
-      await this.log.record(actor, { action: 'checklist.publish', entity: 'checklist', entityId: id, scheme, after: { key, version, name: dto.name.trim(), items: keys.length, cells: shipTypes.length * auditTypes.length, startsOn: day(startsOn) } }, tx);
-      return checklistShape(await tx.checklist.findUniqueOrThrow({ where: { id }, include: CHECKLIST_INCLUDE }));
+      await this.log.record(actor, { action: 'checklist.publish', entity: 'checklist', entityId: id, scheme, after: { key, version, name: dto.name.trim(), items: keys.length, cells: shipTypes.length * auditTypes.length, startsOn: day(startsOn), ...(base ? { from: base.id } : {}) } }, tx);
+      return { ...checklistShape(await tx.checklist.findUniqueOrThrow({ where: { id }, include: CHECKLIST_INCLUDE })), by: actor.name, from: base?.id ?? null, startsOn: day(startsOn) };
     });
   }
 
@@ -180,6 +193,39 @@ export class AuditsService {
       await this.log.record(actor, { action: 'checklist.start', entity: 'checklist', entityId: id, scheme, before: { startsOn: day(planned[0].startsOn) }, after: { startsOn: day(startsOn) } }, tx);
     });
     return { checklistId: id, startsOn: day(startsOn) };
+  }
+
+  /**
+   * Deletes a checklist: all its versions are retired and leave the matrix, so they cannot be chosen or planned with.
+   * Nothing is erased: audits that use a version keep it, and the versions stay in the list with their history.
+   */
+  async retireChecklist(actor: Actor, scheme: SchemeKey, id: string) {
+    const c = await this.db.checklist.findFirst({ where: { id, scheme } });
+    if (!c) throw new NotFoundException('That checklist is not in this workspace.');
+    const versions = await this.db.checklist.findMany({ where: { scheme, key: c.key, status: 'Published' }, select: { id: true } });
+    if (!versions.length) throw new ConflictException('This checklist is already deleted.');
+    const ids = versions.map((v) => v.id);
+    await this.db.$transaction(async (tx) => {
+      const today = todayDate();
+      const [cells, changes] = await Promise.all([
+        tx.assignment.findMany({ where: { scheme } }),
+        tx.assignmentChange.findMany({ where: { scheme, startsOn: { lte: today } }, orderBy: { startsOn: 'asc' } }),
+      ]);
+      const started = new Map(changes.map((x) => [`${x.shipTypeId}|${x.auditTypeId}`, x.checklistId]));
+      for (const x of cells) {
+        const inUse = started.get(`${x.shipTypeId}|${x.auditTypeId}`) ?? x.checklistId;
+        if (!inUse || !ids.includes(inUse)) continue;
+        const cell = { shipTypeId: x.shipTypeId, auditTypeId: x.auditTypeId };
+        // The cell becomes empty; what was in use before this checklist does not come back.
+        await tx.assignment.update({ where: { shipTypeId_auditTypeId: cell }, data: { checklistId: null } });
+        await tx.assignmentChange.deleteMany({ where: { ...cell, startsOn: { lte: today } } });
+      }
+      await tx.assignmentChange.deleteMany({ where: { checklistId: { in: ids } } });
+      await tx.assignment.updateMany({ where: { checklistId: { in: ids } }, data: { checklistId: null } });
+      await tx.checklist.updateMany({ where: { id: { in: ids } }, data: { status: 'Retired' } });
+      for (const v of ids) await this.log.record(actor, { action: 'checklist.retire', entity: 'checklist', entityId: v, scheme, after: { key: c.key } }, tx);
+    }, { timeout: 30_000 });
+    return { removed: ids };
   }
 
   /** Sets (or empties) one matrix cell. Only a published checklist can be assigned. */
@@ -412,9 +458,9 @@ export class AuditsService {
     return this.db.$transaction(async (tx) => {
       // New answers in one insert; only answers that already exist are updated one by one.
       const fresh = dto.answers.filter((a) => !existing.has(a.question));
-      if (fresh.length) await tx.answer.createMany({ data: fresh.map((a) => ({ auditId: id, checklistId: audit.checklistId, questionId: byKey.get(a.question)!, value: a.value ?? null, pts: a.pts ?? null, remark: a.remark, photos: a.photos ?? 0, updatedBy: actor.userId })) });
+      if (fresh.length) await tx.answer.createMany({ data: fresh.map((a) => ({ auditId: id, checklistId: audit.checklistId, questionId: byKey.get(a.question)!, value: a.value ?? null, pts: a.pts ?? null, remark: a.remark, photos: a.photos ?? 0, asked: a.asked ?? [], updatedBy: actor.userId })) });
       for (const a of dto.answers.filter((x) => existing.has(x.question))) {
-        await tx.answer.update({ where: { auditId_questionId: { auditId: id, questionId: byKey.get(a.question)! } }, data: { value: a.value, pts: a.value === undefined ? undefined : (a.value === 'pts' ? a.pts ?? 0 : null), remark: a.remark, photos: a.photos, updatedBy: actor.userId, version: { increment: 1 } } });
+        await tx.answer.update({ where: { auditId_questionId: { auditId: id, questionId: byKey.get(a.question)! } }, data: { value: a.value, pts: a.value === undefined ? undefined : (a.value === 'pts' ? a.pts ?? 0 : null), remark: a.remark, photos: a.photos, asked: a.asked, updatedBy: actor.userId, version: { increment: 1 } } });
       }
       if (audit.status === 'Planned') await tx.audit.update({ where: { id }, data: { status: 'InProgress' } });
       await this.log.record(actor, { action: 'audit.answers', entity: 'audit', entityId: id, scheme: audit.scheme, after: { saved: dto.answers.length } }, tx);

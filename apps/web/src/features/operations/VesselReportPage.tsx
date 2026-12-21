@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { apiDownload } from '@gaf/auth';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import { severityLabel, type SchemeKey } from '@gaf/checklist-schema';
 import { PageHead } from '@/components/PageHead';
 import { ShareDialog } from '@/components/ShareDialog';
 import { can } from '@/lib/access';
@@ -188,7 +188,7 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
                       <td>{a.result ?? '–'}</td>
                       <td className="num">{pct(a.pct)}</td>
                       <td className="small">
-                        {a.findings.length ? a.findings.map((f, i) => <div key={i}><b>{f.severity}</b> · {f.text} <span className="muted">({f.status}{f.due ? `, due ${fmtDate(f.due)}` : ''})</span></div>) : <span className="muted">None</span>}
+                        {a.findings.length ? a.findings.map((f, i) => <div key={i}><b>{severityLabel(f.severity)}</b> · {f.text} <span className="muted">({f.status}{f.due ? `, due ${fmtDate(f.due)}` : ''})</span></div>) : <span className="muted">None</span>}
                       </td>
                     </tr>
                   ))}

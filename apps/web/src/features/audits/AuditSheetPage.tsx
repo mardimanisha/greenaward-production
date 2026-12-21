@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { elKey, secKey, type Answer, type AuditStatus, type Engine, type Question, type SchemeKey } from '@gaf/checklist-schema';
+import { severityLabel, elKey, secKey, type Answer, type AuditStatus, type Engine, type Question, type SchemeKey } from '@gaf/checklist-schema';
 import { inlandPoints, scoreAudit, type ElementScore } from '@gaf/scoring-engine';
 import { useWorkspace } from '@/lib/platform';
 import { approveAudit, returnAudit, saveAnswer, loadFindings, saveEngines, setFinding, startAudit, submitAudit, outbox, setSimulatedOffline, type ApiAudit } from '@/lib/api-data';
@@ -11,7 +11,9 @@ import { fmtDate, NEGATIVE, statusHelp, statusLabel, statusTone } from '@/lib/fo
 import { routes } from '@/lib/routes';
 import { can, canFill, seesAudit } from '@/lib/access';
 import { atName, personFor, typeName, type Part } from '@/lib/schemes';
+import { rolesOf } from '@/features/admin/bank';
 import { ItemCard } from './ItemCard';
+import { Interviewees } from './Interviewees';
 import { ElementHead } from './ElementHead';
 import { PartCards, PartNav, type NavPart, type PartCard, type SectionItem } from './SheetParts';
 import { RescheduleDialog } from './RescheduleDialog';
@@ -140,10 +142,8 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   /* Planning comes first: the audit is planned, then the person doing it starts it. Answers open once it has started. */
   const notStarted = audit.status === 'Planned';
   const readOnly = locked || !filler || notStarted;
-  /* The live score (ranking points, minimums, elements below minimum) is shown to reviewers and to the surveyor or auditor filling the sheet. */
+  /* The live score, with the total and the minimums, is the same for reviewers and for the surveyor or auditor filling the sheet. */
   const showScore = can(user, 'audits.review') || filler;
-  /* The audit's total points and overall minimum are for the administration (reviewers); the surveyor sees each section's minimum. */
-  const showTotals = can(user, 'audits.review');
   const touched = (s: AuditStatus): AuditStatus => (s === 'Planned' ? 'In progress' : s);
 
   const setStatus = (status: AuditStatus) => update((d) => ({ ...d, audits: d.audits.map((a) => (a.id === audit.id ? { ...a, status } : a)) }));
@@ -157,15 +157,21 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   /* A reviewer can raise findings on a submitted sheet (answers stay locked). */
   const findingOpen = audit.status === 'Submitted' && can(user, 'audits.review');
+  /* Everyone the surveyor can pick as interviewed: all crew roles on a ship, all departments in an office. */
+  const shipPeople = scheme === 'sea' ? { ship: rolesOf(sd, 'ship'), office: rolesOf(sd, 'office') } : { ship: [], office: [] };
   const setAnswer = (qid: string, patch: Partial<Answer>) => {
     if (readOnly && !(findingOpen && Object.keys(patch).every((k) => k === 'finding'))) return;
+    if (remote && !sd.checklistTools && (patch.asked || patch.finding === 'ImprovementNote')) {
+      toast(`${patch.asked ? 'Who was asked' : 'An improvement note'} cannot be saved for signed-in staff yet: it needs the next update of the Green Award service.`, 'error');
+      return;
+    }
     setSavedAt(new Date());
     const next = { ...(audit.answers[qid] ?? {}), ...patch };
     update((d) => ({ ...d, audits: d.audits.map((a) => (a.id !== audit.id ? a : { ...a, status: touched(a.status), answers: { ...a.answers, [qid]: next } })) }));
     if (remote) {
       // A finding is its own record on the server; the answer carries only the value, remark and photos.
       if ('finding' in patch) setFinding(audit.id, qid, patch.finding ?? null).then(() => loadFindings(audit.id)).then((findings) => update((d) => ({ ...d, audits: d.audits.map((a) => (a.id === audit.id ? { ...a, findings } as typeof a : a)) }))).catch((e) => { fail(e); setAnswerLocal(qid, { finding: audit.answers[qid]?.finding ?? null }); });
-      if ('v' in patch || 'remark' in patch || 'photos' in patch) saveAnswer(audit.id, qid, next).then((res) => { if (res) setStatus(res.status); }).catch(fail);
+      if ('v' in patch || 'remark' in patch || 'photos' in patch || 'asked' in patch) saveAnswer(audit.id, qid, next).then((res) => { if (res) setStatus(res.status); }).catch(fail);
     } else if (!online) setQueue((n) => n + 1);
   };
   const setEngines = (engines: Engine[]) => {
@@ -334,11 +340,6 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
       return { ...base, pill: f ? { text: `${f} not met`, tone: 'bad' } : done === n ? { text: '✓ All met', tone: 'good' } : { text: `${n - done} open`, tone: 'neutral' },
         sub: 'Statutory, every one must be met', right: { text: `${r.basic.met} / ${n}` }, bar: { pct: pc(r.basic.met, n), tone: f ? 'bad' : 'good' } };
     }
-    if (p.id === 'ranking' && scheme === 'sea' && showScore && !showTotals) {
-      const below = r.below.length;
-      return { ...base, pill: below ? { text: `${below} below minimum`, tone: 'bad' } : done === n ? { text: '✓ Minimums met', tone: 'good' } : { text: `${n - done} open`, tone: 'neutral' },
-        sub: 'Each section has its own minimum', right: { text: `${done} / ${n} answered` }, bar: { pct: pc(done, n), tone: below ? 'bad' : done === n ? 'good' : 'brand' } };
-    }
     if (p.id === 'ranking' && scheme === 'sea' && showScore) {
       const short = Math.max(0, r.min - r.score);
       return { ...base, pill: r.below.length ? { text: `${r.below.length} below minimum`, tone: 'bad' } : !short && done === n ? { text: '✓ Minimum met', tone: 'good' } : { text: `${n - done} open`, tone: 'neutral' },
@@ -360,6 +361,18 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   const printIcon = <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4 6V2h8v4M4 12H2.5V6.5h11V12H12M4.5 9.5h7V14h-7z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
   const blankIcon = <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4 1.5h5.5L12.5 4.5V14.5h-8.5zM9.5 1.5v3h3M6 8h4.5M6 10.5h4.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
 
+  /* One click for a whole element: marks the person as asked on every question in it, or takes them off again. */
+  const elementPeople = (k: string) => {
+    const qs = secQs.filter((q) => elKey(q) === k);
+    if (qs.length < 2) return null;
+    const asked = (q: Question) => audit.answers[q.id]?.asked ?? [];
+    return (
+      <Interviewees all name={ix.el.get(k)?.code ?? k} options={shipPeople[qs[0].scope]} suggested={ix.el.get(k)?.roles ?? []} locked={false}
+        chosen={shipPeople[qs[0].scope].filter((p) => qs.every((q) => asked(q).includes(p)))}
+        onChange={(p, on) => qs.filter((q) => asked(q).includes(p) !== on).forEach((q) => setAnswer(q.id, { asked: on ? [...asked(q), p] : asked(q).filter((x) => x !== p) }))} />
+    );
+  };
+
   const attentionList = (compact: boolean) => (
     <div className="qlist">
       {listed.length ? needEls.map((k) => {
@@ -368,7 +381,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
         return (
           <div key={k} className="el">
             <ElementHead el={el} score={showScore && qs[0].type === 'ranking' ? elScore.get(k) : undefined} compact={compact} items={elItems(k)} />
-            {qs.map((q) => <ItemCard key={q.id} S={S} q={q} a={audit.answers[q.id]} locked={readOnly} findingOpen={findingOpen} compact={compact} onChange={(patch) => setAnswer(q.id, patch)} onLocate={() => locate(q)} roles={ix.el.get(k)?.roles} />)}
+            {qs.map((q) => <ItemCard key={q.id} S={S} q={q} a={audit.answers[q.id]} locked={readOnly} findingOpen={findingOpen} compact={compact} onChange={(patch) => setAnswer(q.id, patch)} onLocate={() => locate(q)} roles={ix.el.get(k)?.roles} people={shipPeople[q.scope]} />)}
           </div>
         );
       }) : <div className="empty card">{listEmpty}</div>}
@@ -384,8 +397,9 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
           return (
             <div key={k} id={`el-${k}`} className={`el${focus?.el === k ? ' focus' : ''}`}>
               <ElementHead el={el} score={showScore && part === 'ranking' ? elScore.get(k) : undefined} compact={compact} items={elItems(k)} />
+              {scheme === 'sea' && !readOnly ? elementPeople(k) : null}
               {secQs.filter((q) => elKey(q) === k).map((q) => (
-                <ItemCard key={q.id} S={S} q={q} a={audit.answers[q.id]} locked={readOnly} findingOpen={findingOpen} focused={focus?.q === q.id} compact={compact} onChange={(patch) => setAnswer(q.id, patch)} roles={ix.el.get(k)?.roles} />
+                <ItemCard key={q.id} S={S} q={q} a={audit.answers[q.id]} locked={readOnly} findingOpen={findingOpen} focused={focus?.q === q.id} compact={compact} onChange={(patch) => setAnswer(q.id, patch)} roles={ix.el.get(k)?.roles} people={shipPeople[q.scope]} />
               ))}
             </div>
           );
@@ -490,7 +504,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
           <div className="status-banner bad" role="status">
             <span className="sb-ico" aria-hidden="true"><i>!</i></span>
             <span className="sb-msg">
-              <b>Finding{focusAnswer?.finding ? ` · ${focusAnswer.finding}` : focusScore ? ' · Major' : ''}:</b>{' '}
+              <b>Finding{focusAnswer?.finding ? ` · ${severityLabel(focusAnswer.finding)}` : focusScore ? ' · Major' : ''}:</b>{' '}
               {focusQuestion ? <><span className="mono">{focusQuestion.code}</span> {focusQuestion.text}</> : <><span className="mono">{focusElement?.code}</span> {focusElement?.name}{showScore && focusScore ? `: ${focusScore.score} of ${focusScore.min} minimum points` : ''}</>}
             </span>
             <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -538,7 +552,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
               ) : <span className="sheet-bar-score num muted" aria-label="Answered">{r.answered}/{r.total} answered</span>}
             </div>
           </div>
-          {showScore ? <div ref={scoreRef} className="score-wrap"><ScorePanel S={S} r={r} ix={ix} onJump={jump} answers={audit.answers} mode={reviewMode ? 'review' : 'fill'} onNextOpen={!readOnly && !complete ? goNextOpen : undefined} onLocate={locate} totals={showTotals} current={!attention && part === 'ranking' ? curSec ?? undefined : undefined} /></div> : null}
+          {showScore ? <div ref={scoreRef} className="score-wrap"><ScorePanel S={S} r={r} ix={ix} onJump={jump} answers={audit.answers} mode={reviewMode ? 'review' : 'fill'} onNextOpen={!readOnly && !complete ? goNextOpen : undefined} onLocate={locate} current={!attention && part === 'ranking' ? curSec ?? undefined : undefined} /></div> : null}
         </div>
       ) : (
         <div className="phone-stage">
@@ -553,7 +567,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
             <div className="app-head">
               <div className="app-head-row"><span className="t">{vessel.name}</span>
                 <span className="app-ico"><button aria-label="Print or save as PDF" title="Print or save as PDF" onClick={() => printSheet(false)}>{printIcon}</button><button aria-label="Print a blank copy" title="Print a blank copy" onClick={() => printSheet(true)}>{blankIcon}</button></span></div>
-              <span className="s">{atName(S, audit.auditType)} · <b>{r.answered}</b> / {r.total} · <b>{unanswered} left</b>{showTotals && scheme === 'sea' ? <> · total {r.score} / {r.max} · min {r.min}</> : null}</span>
+              <span className="s">{atName(S, audit.auditType)} · <b>{r.answered}</b> / {r.total} · <b>{unanswered} left</b>{showScore && scheme === 'sea' ? <> · total {r.score} / {r.max} · min {r.min}</> : null}</span>
             </div>
             <div className="app-cats">
               {parts.map((p) => <button key={p.id} className={`chip${!attention && part === p.id ? ' on' : ''}`} onClick={() => { setAttention(false); choosePart(p.id); }}>{p.name}</button>)}
@@ -578,7 +592,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
           <div className="phone-note">
             <h2>Same {S.audit.toLowerCase()}, same checklist, on the phone</h2>
             <p className="muted">This is the field app view of {audit.ref}. It loads the same pinned checklist and the same answers as the laptop view, and scores them with the same code.</p>
-            {showScore ? <ScorePanel S={S} r={r} ix={ix} onJump={jump} answers={audit.answers} mode={reviewMode ? 'review' : 'fill'} onNextOpen={!readOnly && !complete ? goNextOpen : undefined} onLocate={locate} totals={showTotals} /> : null}
+            {showScore ? <ScorePanel S={S} r={r} ix={ix} onJump={jump} answers={audit.answers} mode={reviewMode ? 'review' : 'fill'} onNextOpen={!readOnly && !complete ? goNextOpen : undefined} onLocate={locate} /> : null}
           </div>
         </div>
       )}

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { levelText, type SchemeKey } from '@gaf/checklist-schema';
+import { severityLabel, levelText, type SchemeKey } from '@gaf/checklist-schema';
 import { AuditLogService } from '../../audit-log/audit-log.service';
 import type { Actor } from '../../auth/actor';
 import { assertInScheme } from '../../auth/scheme-access';
@@ -142,7 +142,7 @@ export class ReportsService {
       [],
       ['Findings'],
       ['Audit', 'Severity', 'Finding', 'Status', 'Due', 'Closed'],
-      ...h.audits.flatMap((a) => a.findings.map((f) => [a.ref, f.severity, f.text, f.status, f.due, f.closed])),
+      ...h.audits.flatMap((a) => a.findings.map((f) => [a.ref, severityLabel(f.severity), f.text, f.status, f.due, f.closed])),
       [],
       ['Certificates'],
       ['Number', 'Scope', 'Level', 'Issued', 'Expires', 'Extended to', 'Revoked', 'Version'],

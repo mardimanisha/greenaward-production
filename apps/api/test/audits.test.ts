@@ -102,7 +102,11 @@ describe('audits', { timeout: 90_000 }, () => {
     const cl = await a.t.prisma.checklistItem.findMany({ where: { checklist: { audits: { some: { id: auditId } } } }, include: { question: true }, orderBy: { position: 'asc' } });
     keys = cl.map((i) => i.question.key);
     const first = cl[0];
-    const ok = await http().put(`/v1/audits/${auditId}/answers`).set('Authorization', await as(SURVEYOR)).send({ answers: [{ question: first.question.key, value: first.type === 'visual' ? 'ok' : 'yes', remark: 'Checked' }] }).expect(200);
+    const ok = await http().put(`/v1/audits/${auditId}/answers`).set('Authorization', await as(SURVEYOR)).send({ answers: [{ question: first.question.key, value: first.type === 'visual' ? 'ok' : 'yes', remark: 'Checked', asked: ['Master', 'Chief Officer'] }] }).expect(200);
+    expect(ok.body.answers[first.question.key].asked).toEqual(['Master', 'Chief Officer']);
+    const note = (severity: string | null) => as(SURVEYOR).then((t) => http().put(`/v1/audits/${auditId}/findings/${encodeURIComponent(first.question.key)}`).set('Authorization', t).send({ severity }).expect(200));
+    expect((await note('ImprovementNote')).body.finding.severity).toBe('ImprovementNote');
+    await note(null);
     expect(ok.body.status).toBe('In progress');
     expect(ok.body.answers[first.question.key]).toMatchObject({ remark: 'Checked', version: 1 });
     await http().put(`/v1/audits/${auditId}/answers`).set('Authorization', await as(SURVEYOR)).send({ answers: [{ question: first.question.key, value: first.type === 'visual' ? 'nok' : 'no', version: 5 }] }).expect(409);
@@ -213,5 +217,18 @@ describe('audits', { timeout: 90_000 }, () => {
     // Without a date, or with today, it replaces the old version at once.
     const now = (await call('post', '/v1/sea/checklists', { ...body, startsOn: day(0) })).body.id;
     expect(await inUse()).toBe(now);
+
+    // The versions share a key and say who published them. Deleting one deletes the checklist: it leaves the matrix, audits keep it.
+    const mine = async () => (await call('get', '/v1/sea/checklists')).body.filter((c: { key: string }) => c.key === made.body.key) as { id: string; by: string | null; startsOn: string | null; removed: { on: string; by: string } | null }[];
+    expect((await mine()).find((c) => c.id === now)).toMatchObject({ by: 'Ada Beheer', from: old, startsOn: day(0), removed: null });
+    await call('post', '/v1/sea/checklists', { ...body, startsOn: day(20) });
+    expect((await http().delete(`/v1/sea/checklists/${now}`).set('Authorization', await as(SURVEYOR))).status).toBe(403);
+    expect((await http().delete(`/v1/sea/checklists/${now}`).set('Authorization', await as(ADMIN))).status).toBe(200);
+    expect(await inUse()).toBeNull();
+    expect((await matrix()).scheduled).toEqual([]);
+    expect((await mine()).every((c) => c.removed?.by === 'Ada Beheer')).toBe(true);
+    expect((await call('put', '/v1/sea/matrix', { shipType: shipType.code, auditType: auditType(), checklistId: now })).status).toBe(409);
+    expect((await http().delete(`/v1/sea/checklists/${now}`).set('Authorization', await as(ADMIN))).status).toBe(409);
+    expect((await call('get', `/v1/audits/${auditId}`)).body.checklistId).toBeTruthy();
   });
 });

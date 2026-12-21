@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { RequirePermission } from '../../auth/access.decorators';
 import { CurrentActor, type Actor } from '../../auth/actor';
@@ -30,6 +30,10 @@ export class BankController {
   /** Moves the date a version starts, or calls it off. */
   @Put('checklists/:id/start') @RequirePermission('checklists.manage')
   moveStart(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey, @Param('id', ParseUUIDPipe) id: string, @Body() dto: MoveChecklistStartDto) { return this.audits.moveChecklistStart(a, scheme, id, dto); }
+
+  /** Deletes a checklist with all its versions: out of use, kept with its history and for the audits that use it. */
+  @Delete('checklists/:id') @RequirePermission('checklists.manage')
+  retire(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey, @Param('id', ParseUUIDPipe) id: string) { return this.audits.retireChecklist(a, scheme, id); }
 
   /** The matrix: sets or empties one cell. */
   @Put('matrix') @RequirePermission('checklists.manage')

@@ -91,6 +91,8 @@ enum Severity {
   Major
   Minor
   Observation
+  /// Advice that is not a shortcoming.
+  ImprovementNote
 
   @@schema("gaf")
 }
@@ -545,6 +547,8 @@ model Answer {
   pts         Int?
   remark      String?
   photos      Int           @default(0)
+  /// Seagoing: the crew roles or departments the question was asked to.
+  asked       String[]      @default([])
   version     Int           @default(1)
   updatedBy   String?       @map("updated_by") @db.Uuid
   updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz

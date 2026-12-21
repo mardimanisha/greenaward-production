@@ -1,4 +1,4 @@
-import type { Audit, BankIndex, Severity, Vessel } from '@gaf/checklist-schema';
+import { questionIn, type Audit, type BankIndex, type Severity, type Vessel } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { personFor, type SchemeConfig } from './schemes';
 import type { StoredFinding } from './api-data';
@@ -29,19 +29,19 @@ export function allFindings(S: SchemeConfig, sd: SchemeData, ix: BankIndex, opts
     const vessel = S.vessels.find((v) => v.id === audit.vesselId);
     if (!vessel) continue;
     const stored = (audit as { findings?: StoredFinding[] }).findings ?? [];
+    const cl = sd.checklists.find((c) => c.id === audit.checklistId);
     const kind = `Raised by ${personFor(S, audit.auditType).toLowerCase()}`;
     for (const [qid, ans] of Object.entries(audit.answers ?? {})) {
       if (!ans?.finding) continue;
-      const q = ix.q.get(qid);
+      const q = questionIn(ix, cl, qid);
       rows.push({ audit, vessel, title: q?.text ?? qid, code: q?.code ?? '', severity: ans.finding, kind, qid, stored: stored.find((f) => f.question === qid && f.status !== 'Closed') });
     }
     if (opts.closed) {
       for (const f of stored.filter((x) => x.status === 'Closed')) {
-        const q = f.question ? ix.q.get(f.question) : undefined;
+        const q = f.question ? questionIn(ix, cl, f.question) : undefined;
         rows.push({ audit, vessel, title: q?.text ?? f.text, code: q?.code ?? '', severity: f.severity, kind, qid: f.question ?? undefined, stored: f });
       }
     }
-    const cl = sd.checklists.find((c) => c.id === audit.checklistId);
     if (!cl) continue;
     for (const e of scoreAudit(S.key, ix, cl, audit, vessel).below) {
       const el = ix.el.get(e.key);

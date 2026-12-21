@@ -107,7 +107,7 @@ export function Audits() {
   );
 }
 
-const sevPill = (f: Finding) => f.severity === 'major' ? <Pill tone="bad">Major</Pill> : f.severity === 'minor' ? <Pill tone="warn">Minor</Pill> : <Pill tone="neutral">Observation</Pill>;
+const sevPill = (f: Finding) => f.severity === 'major' ? <Pill tone="bad">Major</Pill> : f.severity === 'minor' ? <Pill tone="warn">Minor</Pill> : f.severity === 'improvement' ? <Pill tone="neutral">Improvement note</Pill> : <Pill tone="neutral">Observation</Pill>;
 
 function FindingList({ items, onRespond, compact }: { items: Finding[]; onRespond?: (f: Finding) => void; compact?: boolean }) {
   const { W, d } = usePortal();

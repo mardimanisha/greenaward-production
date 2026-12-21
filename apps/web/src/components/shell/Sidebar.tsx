@@ -11,6 +11,7 @@ import { allFindings, countGaps } from '@/lib/findings';
 import { isOpen } from '@/lib/applications';
 import { routes, type PageId } from '@/lib/routes';
 import { canOpen, PAGE_SCHEME, seesAudit, visibleAudits } from '@/lib/access';
+import { families } from '@/lib/checklists';
 import { certificates, certStatus, invoices } from '@/lib/operations';
 import { extensions } from '@/lib/extensions';
 import { useOps } from '@/lib/ops-store';
@@ -81,7 +82,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
     { label: t('nav.checklistAdmin'), items: [
       { id: 'questions' as PageId, label: t('nav.questions'), icon: 'book' as IconName, href: routes.questions(scheme), badge: sd.questions.filter((x) => !x.inactive).length, counts: 'requirements' },
       { id: 'builder' as PageId, label: t('nav.builder'), icon: 'layers' as IconName, href: routes.builder(scheme) },
-      { id: 'checklists' as PageId, label: t('nav.checklists'), icon: 'list' as IconName, href: routes.checklists(scheme), badge: sd.checklists.length, counts: 'checklists' },
+      { id: 'checklists' as PageId, label: t('nav.checklists'), icon: 'list' as IconName, href: routes.checklists(scheme), badge: families(sd.checklists).filter((f) => !f.removed).length, counts: 'checklists' },
       { id: 'matrix' as PageId, label: t('nav.matrix'), icon: 'table' as IconName, href: routes.matrix(scheme), badge: gaps || '', counts: `${S.unit.toLowerCase()} and ${S.audit.toLowerCase()} types without a checklist`, tone: 'warn' },
     ] }, { label: t('nav.administration'), items: [
       { id: 'users' as PageId, label: t('nav.users'), icon: 'users' as IconName, href: routes.users(scheme), badge: requests || '', counts: 'access requests', tone: 'warn' },

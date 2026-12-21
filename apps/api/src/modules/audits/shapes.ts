@@ -38,7 +38,7 @@ export const checklistShape = (c: ChecklistRow): ChecklistShape & { key: string;
   shipTypes: [...new Set([...c.assignments, ...c.starts].map((a) => a.shipType.code))],
   items: c.items.map((i) => i.question.key),
   limits: Object.fromEntries(c.limits.map((l) => [elKey({ scope: l.element.scope, type: l.element.type, element: l.element.code }), { max: l.maxPoints, min: l.minPoints }])),
-  engine: c.engines || undefined, published: day(c.publishedAt) ?? '', source: c.source ?? undefined,
+  engine: c.engines || undefined, published: day(c.publishedAt) ?? '', source: c.source ?? undefined, startsOn: day(c.starts[0]?.startsOn),
 });
 
 export const AUDIT_INCLUDE = {
@@ -51,7 +51,7 @@ export const AUDIT_INCLUDE = {
 export type AuditRow = Prisma.AuditGetPayload<{ include: typeof AUDIT_INCLUDE }>;
 
 export const answersShape = (rows: AuditRow['answers']): Record<string, Answer & { version: number }> =>
-  Object.fromEntries(rows.map((a) => [a.item.question.key, { v: a.value ?? undefined, pts: a.pts ?? undefined, remark: a.remark ?? undefined, photos: a.photos || undefined, version: a.version }]));
+  Object.fromEntries(rows.map((a) => [a.item.question.key, { v: a.value ?? undefined, pts: a.pts ?? undefined, remark: a.remark ?? undefined, photos: a.photos || undefined, asked: a.asked.length ? a.asked : undefined, version: a.version }]));
 
 export const enginesShape = (rows: AuditRow['engines']): Engine[] => rows.map((e) => ({
   name: e.name, app: e.application, fuel: e.fuel, after: e.afterTreatment, nox: e.nox === 'CCR1' ? 'CCR 1' : e.nox === 'CCR2' ? 'CCR 2' : e.nox === 'EUStageV' ? 'EU Stage V' : e.nox,

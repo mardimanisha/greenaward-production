@@ -83,12 +83,16 @@ export const UI = {
   'sev.Major': { en: 'Major', de: 'Schwer', fr: 'Majeure' },
   'sev.Minor': { en: 'Minor', de: 'Gering', fr: 'Mineure' },
   'sev.Observation': { en: 'Observation', de: 'Beobachtung', fr: 'Observation' },
+  'sev.ImprovementNote': { en: 'Improvement note', de: 'Verbesserungshinweis', fr: 'Note d’amélioration' },
   // Element status
   'el.pass': { en: 'Minimum met', de: 'Minimum erreicht', fr: 'Minimum atteint' },
   'el.below': { en: 'Below minimum', de: 'Unter Minimum', fr: 'Sous le minimum' },
   'el.open': { en: 'In progress', de: 'In Bearbeitung', fr: 'En cours' },
   'el.na': { en: 'Not applicable', de: 'Nicht zutreffend', fr: 'Non applicable' },
   'el.interview': { en: 'Interview:', de: 'Gesprächspartner:', fr: 'Entretien :' },
+  'el.asked': { en: 'Asked to:', de: 'Gefragt an:', fr: 'Posée à :' },
+  'el.askedAll': { en: 'Whole element asked to:', de: 'Ganzes Element gefragt an:', fr: 'Tout l’élément posé à :' },
+  'el.suggested': { en: 'Suggested by the checklist', de: 'Von der Checkliste vorgeschlagen', fr: 'Proposé par la checklist' },
 
   // Audit sheet: toolbar and banners
   'sheet.laptop': { en: 'Laptop view', de: 'Laptop-Ansicht', fr: 'Vue ordinateur' },

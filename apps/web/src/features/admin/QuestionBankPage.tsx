@@ -9,7 +9,9 @@ import { UnsavedNotice } from '@/components/UnsavedNotice';
 import { useWorkspace } from '@/lib/platform';
 import type { Scope } from '@gaf/checklist-schema';
 import { typeName } from '@/lib/schemes';
-import { created, edited, setInactive } from './bank';
+import { fmtDate } from '@/lib/format';
+import { applyQuestionEdit, familyOf, type QuestionUpdate } from '@/lib/checklists';
+import { addQuestion, edited, setInactive } from './bank';
 import { BankLists } from './BankLists';
 import { QuestionForm } from './QuestionForm';
 import { QuestionHistory } from './QuestionHistory';
@@ -40,9 +42,10 @@ export function QuestionBankPage({ scheme }: { scheme: SchemeKey }) {
   const [lists, setLists] = useState(false);
 
   const usedIn = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const c of sd.checklists) for (const id of c.items) m.set(id, (m.get(id) ?? 0) + 1);
-    return m;
+    /* Checklists, not versions: one checklist with three versions counts once. */
+    const m = new Map<string, Set<string>>();
+    for (const c of sd.checklists) if (!c.removed) for (const id of c.items) m.set(id, (m.get(id) ?? new Set()).add(familyOf(c)));
+    return new Map([...m].map(([id, s]) => [id, s.size]));
   }, [sd.checklists]);
   const sectionOptions = sea ? sd.sections.filter((s) => s.scope === scope && (part === 'all' || s.type === part)) : sd.elements;
   const rows = sd.questions.filter((x) =>
@@ -56,20 +59,20 @@ export function QuestionBankPage({ scheme }: { scheme: SchemeKey }) {
   const inactiveCount = sd.questions.filter((x) => x.inactive).length;
   const filter = (fn: () => void) => { fn(); setLimit(PAGE); };
 
-  const save = (nq: Question, extra: { element?: Element | null; section?: Section | null }) => {
+  const save = (nq: Question, extra: { element?: Element | null; section?: Section | null; checklists?: QuestionUpdate | null }) => {
     if (editing) {
       const next = edited(editing, nq, user.name, S);
       setEditing(null);
       if (next === editing) return toast(`Nothing changed in ${nq.code}.`);
-      update((d) => ({ ...d, questions: d.questions.map((x) => (x.id === nq.id ? next : x)) }));
-      toast(`Saved ${nq.code}. Published checklists keep their version; new checklists use this wording.${until}`);
+      const plan = extra.checklists ?? null;
+      const { made } = applyQuestionEdit(scheme, sd, next, plan, user.name);
+      update((d) => applyQuestionEdit(scheme, d, next, plan, user.name).sd);
+      toast(made.length
+        ? `Saved ${nq.code}. Updated: ${made.map((m) => `${m.list.name} v${m.list.version}, used from ${fmtDate(m.at)}`).join('; ')}. ${S.audits} already planned keep their version.`
+        : `Saved ${nq.code}. Published checklists keep the wording they have; new versions use this one.${until}`);
       return;
     }
-    update((d) => ({
-      ...d, questions: [...d.questions, created(nq, user.name)],
-      elements: extra.element ? [...d.elements, extra.element] : d.elements,
-      sections: extra.section ? [...d.sections, extra.section] : d.sections,
-    }));
+    update((d) => addQuestion(d, nq, extra, user.name));
     setOpen(false);
     toast(`Added ${nq.code}${extra.section ? ` in the new section ${extra.section.code}` : extra.element ? ` in the new ${sea ? 'element' : 'section'} ${extra.element.code}` : ''}. Pick it in the checklist builder; published checklists stay unchanged.${until}`);
   };

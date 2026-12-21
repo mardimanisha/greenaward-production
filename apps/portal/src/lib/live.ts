@@ -29,7 +29,7 @@ interface ApiWorkspace {
     confirmation: 'Proposed' | 'Confirmed' | 'ChangeRequested'; request: { date: string; note: string | null } | null; person: string | null;
   }[];
   findings: {
-    id: string; auditRef: string; vesselId: string; severity: 'Critical' | 'Major' | 'Minor' | 'Observation'; text: string; due: string | null;
+    id: string; auditRef: string; vesselId: string; severity: 'Critical' | 'Major' | 'Minor' | 'Observation' | 'ImprovementNote'; text: string; due: string | null;
     status: 'Open' | 'Responded' | 'Closed'; closedNote: string | null; response: { text: string; date: string; files: string[] } | null;
   }[];
   certificates: { id: string; number: string; scope: 'office' | 'ship'; vesselId: string | null; issued: string; expires: string; nextSurvey: string | null; withdrawn: boolean }[];
@@ -54,7 +54,7 @@ const OPEN = ['Submitted', 'InProgress', 'ActionNeeded'];
 const APP_STATUS: Record<ApiWorkspace['applications'][number]['status'], AppStatus> = {
   Submitted: 'in-progress', InProgress: 'in-progress', ActionNeeded: 'action', Certified: 'certified', Withdrawn: 'closed', Declined: 'closed',
 };
-const SEVERITY = { Critical: 'major', Major: 'major', Minor: 'minor', Observation: 'observation' } as const;
+const SEVERITY = { Critical: 'major', Major: 'major', Minor: 'minor', Observation: 'observation', ImprovementNote: 'improvement' } as const;
 const FINDING: Record<ApiWorkspace['findings'][number]['status'], FindingStatus> = { Open: 'open', Responded: 'submitted', Closed: 'closed' };
 
 /** 2026-Q3 → Q3 2026, 2026-H1 → H1 2026; a year stays a year. */

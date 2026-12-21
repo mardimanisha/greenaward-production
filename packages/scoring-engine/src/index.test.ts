@@ -36,6 +36,12 @@ describe('limitsFor', () => {
 });
 
 describe('scoreAudit (seagoing)', () => {
+  it('scores a published version with the points it had, not the ones changed later in the bank', () => {
+    const later = makeIndex({ ...bank, questions: bank.questions.map((x) => (x.id === 'R4' ? { ...x, points: 5 } : x)) });
+    const old = { ...cl, was: { R4: bank.questions.find((x) => x.id === 'R4')! } };
+    const score = (c: Checklist) => scoreAudit('sea', later, c, { answers: { R4: { v: 'yes' } }, engines: [] }, oil).score;
+    expect([score(old), score(cl)]).toEqual([20, 5]);
+  });
   it('fails when a basic requirement is not met', () => {
     const r = scoreAudit('sea', ix, cl, { answers: { B1: { v: 'no' } }, engines: [] }, oil);
     expect(r.result).toBe('1 basic requirement not met');

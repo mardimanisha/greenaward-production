@@ -1,8 +1,8 @@
 import { Type } from 'class-transformer';
+import { SEVERITIES } from '@gaf/checklist-schema';
 import { ArrayMaxSize, ArrayMinSize, ValidateIf, IsArray, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateNested, IsBoolean } from 'class-validator';
 
 export const ANSWER_VALUES = ['yes', 'no', 'na', 'ok', 'nok', 'pts'] as const;
-export const SEVERITIES = ['Critical', 'Major', 'Minor', 'Observation'] as const;
 export const LEVELS = ['Unknown', 'CCR 1', 'CCR 2', 'EU Stage V', 'Zero'] as const;
 
 /** A checklist made in the builder: published at once, and put into the matrix cells it covers. */
@@ -64,6 +64,8 @@ export class AnswerDto {
   @IsOptional() @IsInt() @Min(0) @Max(1000) pts?: number | null;
   @IsOptional() @IsString() @Length(0, 4000) remark?: string;
   @IsOptional() @IsInt() @Min(0) @Max(100) photos?: number;
+  /** Seagoing: the crew roles or departments the question was asked to. */
+  @IsOptional() @IsArray() @ArrayMaxSize(40) @IsString({ each: true }) @Length(1, 80, { each: true }) asked?: string[];
   /** The answer's version the screen last saw. A different one means somebody else saved first (409). */
   @IsOptional() @IsInt() @Min(1) version?: number;
 }

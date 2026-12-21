@@ -1,5 +1,5 @@
 /** Question bank helpers: the change history of a requirement, and the tag and interview lists. */
-import type { Question, QuestionChange, Scope } from '@gaf/checklist-schema';
+import type { Element, Question, QuestionChange, Scope, Section } from '@gaf/checklist-schema';
 import { shipList, type SchemeConfig } from '@/lib/schemes';
 import type { SchemeData } from '@/lib/seed';
 
@@ -42,9 +42,19 @@ const log = (q: Question, by: string, entry: Omit<QuestionChange, 'at' | 'by'>):
 
 export const created = (q: Question, by: string): Question => log(q, by, { action: 'added' });
 
+/** What differs between two wordings of a requirement, field by field. */
+export const changesBetween = (a: Question, b: Question, S: SchemeConfig) => FIELDS.map((f) => ({ field: f.label, from: f.of(a, S), to: f.of(b, S) })).filter((c) => c.from !== c.to);
+
+/** Adds a requirement, with its new element or section if it has one. */
+export const addQuestion = (d: SchemeData, q: Question, extra: { element?: Element | null; section?: Section | null }, by: string): SchemeData => ({
+  ...d, questions: [...d.questions, created(q, by)],
+  elements: extra.element ? [...d.elements, extra.element] : d.elements,
+  sections: extra.section ? [...d.sections, extra.section] : d.sections,
+});
+
 /** The edited requirement with what changed added to its history. Returns `before` itself when nothing changed. */
 export function edited(before: Question, after: Question, by: string, S: SchemeConfig): Question {
-  const changes = FIELDS.map((f) => ({ field: f.label, from: f.of(before, S), to: f.of(after, S) })).filter((c) => c.from !== c.to);
+  const changes = changesBetween(before, after, S);
   return changes.length ? log(after, by, { action: 'changed', changes }) : before;
 }
 

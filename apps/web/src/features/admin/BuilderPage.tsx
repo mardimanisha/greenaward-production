@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { publishChecklist } from '@/lib/api-data';
 import { applies, elKey, secKey, type Checklist, type Question, type RequirementType, type SchemeKey } from '@gaf/checklist-schema';
 import { getEngineConfig, limitsFor } from '@gaf/scoring-engine';
+import { familyOf, fullOrder, nextId, nextVersion as versionAfter, putBefore } from '@/lib/checklists';
 import { Icon } from '@/components/Icon';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PageHead } from '@/components/PageHead';
@@ -13,6 +14,8 @@ import { fmtDate, TODAY } from '@/lib/format';
 import { assignFrom, checklistOn } from '@/lib/assignments';
 import { routes } from '@/lib/routes';
 import { atName, atScope, typeName } from '@/lib/schemes';
+import { addQuestion } from './bank';
+import { QuestionForm } from './QuestionForm';
 
 /** Checkbox that shows "some selected" as indeterminate. */
 function TriCheck({ ids, selected, onSet, label }: { ids: string[]; selected: Set<string>; onSet: (ids: string[], on: boolean) => void; label: string }) {
@@ -25,20 +28,40 @@ function TriCheck({ ids, selected, onSet, label }: { ids: string[]; selected: Se
   );
 }
 
+/** Up and down buttons that move a section, element or question past its neighbour. */
+function Move({ name, up, down }: { name: string; up?: () => void; down?: () => void }) {
+  return (
+    <span className="bmove" onClick={(e) => e.stopPropagation()}>
+      <button type="button" aria-label={`Move ${name} up`} title="Move up" disabled={!up} onClick={(e) => { e.preventDefault(); up?.(); }}>↑</button>
+      <button type="button" aria-label={`Move ${name} down`} title="Move down" disabled={!down} onClick={(e) => { e.preventDefault(); down?.(); }}>↓</button>
+    </span>
+  );
+}
+
 interface TreeSection { key: string; code: string; name: string; elements: Map<string, { key: string; code: string; name: string; qs: Question[] }> }
 
 export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
-  const { S, sd, ix, update, toast, remote } = useWorkspace(scheme);
+  const ws = useWorkspace(scheme);
+  const { S, sd, ix, user, update, toast, remote } = ws;
   const router = useRouter();
   const sea = scheme === 'sea';
   const fromId = useSearchParams().get('from');
   const base = sd.checklists.find((c) => c.id === fromId);
   const [name, setName] = useState(base?.name ?? '');
-  const [ats, setAts] = useState<string[]>(base?.auditTypes ?? []);
+  /* A checklist is for one audit type. An older version can cover several: then the person chooses which one this is for. */
+  const [at, setAt] = useState<string | null>(base?.auditTypes.length === 1 ? base.auditTypes[0] : null);
+  const ats = useMemo(() => (at ? [at] : []), [at]);
   const [sts, setSts] = useState<string[]>(base?.shipTypes ?? []);
   const [sel, setSel] = useState<Set<string>>(() => new Set((base?.items ?? []).filter((id) => !ix.q.get(id)?.inactive)));
   /* Requirements of the previous version that were set to inactive since: they are not carried over. */
   const dropped = (base?.items ?? []).filter((id) => ix.q.get(id)?.inactive).length;
+  const inBase = useMemo(() => new Set(base?.items ?? []), [base]);
+  /* The order of the questions: the previous version's, or the question bank's, until something is moved. */
+  const [order, setOrder] = useState<string[]>(base?.items ?? []);
+  const ordered = useMemo(() => fullOrder(order, sd.questions), [order, sd.questions]);
+  const [moved, setMoved] = useState(false);
+  const [show, setShow] = useState<'all' | 'in' | 'out'>('all');
+  const [adding, setAdding] = useState(false);
   const [openSec, setOpenSec] = useState<string | null>(null);
   const [openEl, setOpenEl] = useState<string | null>(null);
   const [part, setPart] = useState<RequirementType>(sea ? 'basic' : 'ranking');
@@ -49,22 +72,24 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
   /* The live API may be older than the start dates; it would replace the old version at once. */
   const canSchedule = !remote || !!sd.scheduled;
 
-  const scopes = [...new Set(ats.map((a) => atScope(S, a)))];
-  const scope = scopes.length === 1 ? scopes[0] : sea ? null : 'ship';
+  const baseScopes = [...new Set((base?.auditTypes ?? []).map((a) => atScope(S, a)))];
+  const scope = at ? atScope(S, at) : !sea ? 'ship' : baseScopes.length === 1 ? baseScopes[0] : null;
   const toggle = (setter: React.Dispatch<React.SetStateAction<string[]>>, v: string) => setter((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]));
   const setMany = (ids: string[], on: boolean) => setSel((prev) => { const n = new Set(prev); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n; });
-  const pool = sd.questions.filter((q) => !q.inactive && (!scope || q.scope === scope));
+  const pool = ordered.map((id) => ix.q.get(id)).filter((q): q is Question => !!q && !q.inactive && (!scope || q.scope === scope));
+  /* What this version will hold, in its order. Questions of the other kind of audit, ticked before the type was chosen, do not count. */
+  const selected = pool.filter((q) => sel.has(q.id));
+  const items = selected.map((q) => q.id);
   const relevant = (q: Question) => !sts.length || applies(q, sts);
-  const limits = useMemo(() => limitsFor(ix, [...sel]), [ix, sel]);
+  const limits = limitsFor(ix, items);
+  const newOnes = base ? pool.filter((q) => !inBase.has(q.id)) : [];
+  const move = (first: string[], second: string[]) => { setOrder(putBefore(ordered, first, second)); setMoved(true); };
   const totals = Object.values(limits).reduce((a, l) => ({ max: a.max + l.max, min: a.min + l.min }), { max: 0, min: 0 });
-  const selected = sd.questions.filter((q) => sel.has(q.id));
   const cells = ats.flatMap((a) => sts.map((t) => ({ a, t, current: sd.checklists.find((c) => c.id === checklistOn(sd, `${t}|${a}`, later ? from : TODAY)) })));
-  /* One higher than the last version of this checklist, also one that has not started yet. */
-  const nextVersion = `2026.${1 + Math.max(0, ...sd.checklists.filter((c) => c.id === base?.id || (base && c.name === base.name)).map((c) => Number(/^2026\.(\d+)$/.exec(c.version)?.[1] ?? 0)))}`;
+  const nextVersion = versionAfter(sd.checklists, base && familyOf(base));
 
   const preselect = () => {
-    if (!ats.length || !sts.length) return setError(`Pick at least one ${S.audit.toLowerCase()} type and one ${S.unit.toLowerCase()} type first.`);
-    if (sea && scopes.length > 1) return setError('An office audit and a ship survey need separate checklists.');
+    if (!at || !sts.length) return setError(`Pick the ${S.audit.toLowerCase()} type and at least one ${S.unit.toLowerCase()} type first.`);
     const hit = pool.filter(relevant).map((q) => q.id);
     if (!hit.length) return setError(`No requirements are tagged for ${sts.map((t) => typeName(S, t)).join(', ')} yet. Tick requirements by hand, or import GAF’s checklist for that type first.`);
     setError('');
@@ -76,10 +101,9 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
   /** Checks the form, then asks before publishing: a published version cannot be changed. */
   const check = () => {
     if (!name.trim()) return setError('Give the checklist a name.');
-    if (!ats.length) return setError(`Pick at least one ${S.audit.toLowerCase()} type.`);
-    if (sea && scopes.length > 1) return setError('An office audit and a ship survey need separate checklists.');
+    if (!at) return setError(`Pick the ${S.audit.toLowerCase()} type this checklist is for.`);
     if (!sts.length) return setError(`Pick at least one ${S.unit.toLowerCase()} type.`);
-    if (!sel.size) return setError('Select at least one requirement.');
+    if (!items.length) return setError('Select at least one requirement.');
     if (!from) return setError('Choose the date this version starts.');
     if (from < TODAY) return setError('The start date cannot be in the past. Choose today or a later date.');
     if (later && !canSchedule) return setError('A later start date is not available for signed-in staff yet: it needs the next update of the Green Award service. Until then a version can only start today.');
@@ -87,13 +111,8 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
     setConfirming(true);
   };
   const publish = async () => {
-    const prefix = sea ? 'CLS' : 'CLI';
-    let n = sd.checklists.length + 1;
-    while (sd.checklists.some((c) => c.id === `${prefix}${String(n).padStart(2, '0')}`)) n++;
-    const id = `${prefix}${String(n).padStart(2, '0')}`;
-    const order = new Map(sd.questions.map((q, i) => [q.id, i]));
-    const items = [...sel].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
-    let created: Checklist = { id, name: name.trim(), version: nextVersion, auditTypes: ats, shipTypes: sts, items, limits: limitsFor(ix, items), engine: !sea, published: TODAY };
+    const id = nextId(sd.checklists, scheme);
+    let created: Checklist = { id, key: base ? familyOf(base) : id, from: base?.id, by: user.name, startsOn: from, name: name.trim(), version: nextVersion, auditTypes: ats, shipTypes: sts, items, limits: limitsFor(ix, items), engine: !sea, published: TODAY };
     if (remote) {
       // Saved in the Green Award API, so planning an audit finds this checklist and its questions.
       if (saving) return;
@@ -109,12 +128,20 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
     }
     update((d) => ({ ...assignFrom(d, cells.map((c) => `${c.t}|${c.a}`), created.id, from), checklists: [...d.checklists, created] }));
     toast(`Published ${name.trim()} v${created.version}. ${later ? `It starts on ${fmtDate(from)}` : 'It is used from today'} for ${cells.length} ${S.unit.toLowerCase()} and ${S.audit.toLowerCase()} type pair${cells.length > 1 ? 's' : ''}. ${S.audits} already planned keep their version.`);
-    router.push(routes.matrix(scheme));
+    router.push(routes.checklists(scheme));
+  };
+  /* A requirement that is not in the question bank yet: added there and ticked here at once. */
+  const add = (q: Question, extra: Parameters<typeof addQuestion>[2]) => {
+    update((d) => addQuestion(d, q, extra, user.name));
+    setMany([q.id], true);
+    setAdding(false);
+    setPart(q.type); setOpenSec(sea ? secKey(q) : elKey(q)); setOpenEl(elKey(q));
+    toast(`Added ${q.code} to the question bank and ticked it for this checklist.`);
   };
 
   /* tree for the current part: sections → elements → requirements */
   const tree: TreeSection[] = [];
-  for (const q of pool.filter((x) => x.type === part)) {
+  for (const q of pool.filter((x) => x.type === part && (show === 'all' || inBase.has(x.id) === (show === 'in')))) {
     const sk = sea ? secKey(q) : elKey(q);
     let s = tree.find((x) => x.key === sk);
     if (!s) {
@@ -132,7 +159,8 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
       <PageHead icon="layers" title={base ? `New version of ${base.name}` : 'Checklist builder'} sub="Choose where the checklist is used, then pick sections, elements or single requirements from the question bank. Publishing creates a fixed version, which replaces the old one on the date you choose." />
       <div className="card" style={{ padding: 18, display: 'grid', gap: 14 }}>
         <div className="field" style={{ maxWidth: 460 }}><label htmlFor="bn">Checklist name</label><input className="input" id="bn" placeholder={sea ? 'e.g. Chemical tanker · Ship survey' : 'e.g. Inland navigation · Push boats'} value={name} onChange={(e) => setName(e.target.value)} /></div>
-        <div className="field"><span className="flabel" id="b-ats">{S.audit} types</span><div className="chips" role="group" aria-labelledby="b-ats">{S.auditTypes.map((t) => <button key={t.id} aria-pressed={ats.includes(t.id)} className={`chip${ats.includes(t.id) ? ' on' : ''}`} onClick={() => toggle(setAts, t.id)}>{t.name}</button>)}</div></div>
+        <div className="field"><span className="flabel" id="b-ats">{S.audit} type (one)</span><div className="chips" role="radiogroup" aria-labelledby="b-ats">{S.auditTypes.map((t) => <button key={t.id} role="radio" aria-checked={at === t.id} className={`chip${at === t.id ? ' on' : ''}`} onClick={() => setAt(t.id)}>{t.name}</button>)}</div>
+          {base && base.auditTypes.length > 1 ? <span className="hint">v{base.version} is used for {base.auditTypes.map((a) => atName(S, a)).join(', ')}. A new version is for one {S.audit.toLowerCase()} type: pick it here. The others keep the version they have.</span> : <span className="hint">A checklist is for one {S.audit.toLowerCase()} type. Picking another one replaces your choice.</span>}</div>
         <div className="field"><span className="flabel" id="b-sts">{S.unit} types</span><div className="chips" role="group" aria-labelledby="b-sts">{S.shipTypes.map((t) => <button key={t.id} aria-pressed={sts.includes(t.id)} className={`chip${sts.includes(t.id) ? ' on' : ''}`} onClick={() => toggle(setSts, t.id)}>{t.name}</button>)}</div></div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <button className="btn" onClick={preselect}>Pre-select requirements that apply</button>
@@ -151,15 +179,25 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
                   <button key={p.id} className={`part${part === p.id ? ' on' : ''}`} onClick={() => { setPart(p.id as RequirementType); setOpenSec(null); }}>{p.name} <span className="mono small muted">{ids.filter((id) => sel.has(id)).length}/{ids.length}</span></button>
                 ); })}
               </div>
-              {!scope ? <div className="notice small">{scopes.length > 1 ? 'An office audit and a ship survey need separate checklists. Pick audit types of one kind.' : 'Showing office and ship requirements. Pick an audit type to narrow it down.'}</div> : null}
+              {!scope ? <div className="notice small">Showing office and ship requirements. Pick an audit type to narrow it down.</div> : null}
             </>
           ) : (
             <div className="card" style={{ padding: '12px 16px', display: 'flex', gap: 10, alignItems: 'center' }}>
               <span className="ico"><Icon n="engine" s={16} /></span><div><b>A. Engine performance</b><div className="small muted">Fixed module, always included. Up to {getEngineConfig().max} points.</div></div>
             </div>
           )}
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            {base ? (
+              <div className="seg" role="group" aria-label="Show requirements">
+                {([['all', 'All'], ['in', `In v${base.version}`], ['out', `Not in v${base.version} (${newOnes.length})`]] as const).map(([k, l]) => <button key={k} className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>)}
+              </div>
+            ) : null}
+            {!remote ? <button className="btn" onClick={() => setAdding(true)}><Icon n="plus" s={16} />Add a new requirement or element</button> : null}
+            <span className="hint">Open a section and use ↑ ↓ to change the order. {moved ? <button className="btn ghost sm" onClick={() => { setOrder(base?.items ?? []); setMoved(false); }}>Undo the new order</button> : null}</span>
+          </div>
           <div className="card">
-            {tree.map((s) => {
+            {tree.map((s, si) => {
+              const secIds = (x?: TreeSection) => (x ? [...x.elements.values()].flatMap((e) => e.qs.map((q) => q.id)) : []);
               const ids = [...s.elements.values()].flatMap((e) => e.qs.map((q) => q.id));
               const isOpen = openSec === s.key;
               const dim = !ids.some((id) => { const q = ix.q.get(id); return !!q && relevant(q); });
@@ -170,10 +208,15 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
                       <TriCheck ids={ids} selected={sel} onSet={setMany} label={`Select section ${s.code}`} />
                       <button type="button" className="row-toggle" aria-expanded={isOpen}><span className="mono muted">{s.code}</span> <b>{s.name}</b></button>
                     </span>
-                    <span className="small muted num">{ids.filter((id) => sel.has(id)).length} of {ids.length} <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span></span>
+                    <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center', flex: 'none' }}>
+                      <span className="small muted num">{ids.filter((id) => sel.has(id)).length} of {ids.length}</span>
+                      <Move name={`section ${s.code}`} up={tree[si - 1] && (() => move(ids, secIds(tree[si - 1])))} down={tree[si + 1] && (() => move(secIds(tree[si + 1]), ids))} />
+                      <span className="small muted" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                    </span>
                   </div>
-                  {isOpen ? [...s.elements.values()].map((e) => {
+                  {isOpen ? [...s.elements.values()].map((e, ei, els) => {
                     const eids = e.qs.map((q) => q.id);
+                    const elIds = (x: (typeof els)[number]) => x.qs.map((q) => q.id);
                     const eo = openEl === e.key;
                     const lim = limits[e.key];
                     return (
@@ -182,11 +225,15 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
                           <TriCheck ids={eids} selected={sel} onSet={setMany} label={`Select element ${e.code}`} />
                           <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                             <button type="button" className="row-toggle" aria-expanded={eo}><span className="mono muted">{e.code}</span> {e.name} <span className="small muted">· {eids.length} requirement{eids.length > 1 ? 's' : ''}</span></button>
-                            <span className="small muted num" style={{ flex: 'none' }}>{part === 'ranking' && lim ? `${lim.max} pts · min ${lim.min}` : ''} <span aria-hidden="true">{eo ? '▾' : '▸'}</span></span>
+                            <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center', flex: 'none' }}>
+                              <span className="small muted num">{part === 'ranking' && lim ? `${lim.max} pts · min ${lim.min}` : ''}</span>
+                              {els.length > 1 ? <Move name={`element ${e.code}`} up={els[ei - 1] && (() => move(eids, elIds(els[ei - 1])))} down={els[ei + 1] && (() => move(elIds(els[ei + 1]), eids))} /> : null}
+                              <span className="small muted" aria-hidden="true">{eo ? '▾' : '▸'}</span>
+                            </span>
                           </span>
                         </div>
-                        {eo ? e.qs.map((q) => (
-                          <label key={q.id} className="bq" style={{ paddingLeft: 52 }}>
+                        {eo ? e.qs.map((q, qi) => (
+                          <label key={q.id} className="bq withmove" style={{ paddingLeft: 52 }}>
                             <input type="checkbox" id={`b-${q.id}`} checked={sel.has(q.id)} onChange={() => setMany([q.id], !sel.has(q.id))} />
                             <span>
                               <span>{q.text}</span>
@@ -195,8 +242,10 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
                                 {q.type === 'ranking' ? <span className="tag ranking">{q.points} pts</span> : null}
                                 {q.alt ? <span className="tag">Alternative</span> : null}
                                 {q.added ? <span className="tag">Added</span> : null}
+                                {base && !inBase.has(q.id) ? <span className="pill brand">Not in v{base.version}</span> : null}
                               </span>
                             </span>
+                            <Move name={q.code} up={e.qs[qi - 1] && (() => move([q.id], [e.qs[qi - 1].id]))} down={e.qs[qi + 1] && (() => move([e.qs[qi + 1].id], [q.id]))} />
                           </label>
                         )) : null}
                       </div>
@@ -205,14 +254,15 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
                 </div>
               );
             })}
-            {!tree.length ? <div className="empty">No requirements in this part.</div> : null}
+            {!tree.length ? <div className="empty">{show === 'out' ? `Every requirement of this part is already in v${base?.version}.` : 'No requirements in this part.'}</div> : null}
           </div>
         </div>
 
         <div className="card sticky" style={{ display: 'grid' }}>
           <div className="card-h"><h2>Summary</h2><span className="mono small muted">v{nextVersion}</span></div>
           <div style={{ padding: '14px 20px', display: 'grid', gap: 8, borderBottom: '1px solid var(--line-2)' }}>
-            <div className="kv"><span>Requirements selected</span><b className="num">{sel.size}</b></div>
+            <div className="kv"><span>Requirements selected</span><b className="num">{items.length}</b></div>
+            {base ? <div className="kv small"><span className="muted">Compared with v{base.version}</span><span className="num">{items.filter((id) => !inBase.has(id)).length} added · {base.items.filter((id) => !items.includes(id)).length} left out{moved ? ' · new order' : ''}</span></div> : null}
             {sea ? S.parts.map((p) => <div key={p.id} className="kv small"><span className="muted">{p.name}</span><span className="num">{selected.filter((q) => q.type === p.id).length}</span></div>)
               : <div className="kv small"><span className="muted">A. Engine performance</span><span>Included</span></div>}
             <div className="kv small"><span className="muted">{sea ? 'Ranking elements' : 'Sections of part B'}</span><span className="num">{Object.keys(limits).length}</span></div>
@@ -235,6 +285,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
           </div>
         </div>
       </div>
+      {adding ? <QuestionForm ws={ws} onClose={() => setAdding(false)} onSave={add} /> : null}
       {confirming ? (
         <ConfirmDialog title={`Publish ${name.trim()} v${nextVersion}?`} confirm="Publish" onClose={() => setConfirming(false)} onConfirm={() => void publish()}>
           {later ? `${S.audits} dated ${fmtDate(from)} or later use this version. Until then the current version stays in use.` : `New ${S.audits.toLowerCase()} use this version from today, in place of the current one.`} It is for: {cells.map((c) => `${typeName(S, c.t)} × ${atName(S, c.a)}`).join(', ')}. {S.audits} already planned keep their version. A published version cannot be changed.

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo } from 'react';
-import { INLAND_LEVELS, PLATINUM_LABELS, type SchemeKey, type Severity } from '@gaf/checklist-schema';
+import { SEVERITIES, severityLabel, INLAND_LEVELS, PLATINUM_LABELS, type SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { Kpi } from '@/components/charts';
 import { PageHead } from '@/components/PageHead';
@@ -15,7 +15,6 @@ import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
 
-const SEV: Severity[] = ['Critical', 'Major', 'Minor', 'Observation'];
 
 function Bars({ rows }: { rows: [string, number][] }) {
   const max = Math.max(1, ...rows.map((r) => r[1]));
@@ -54,7 +53,7 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
   const byLevel = scheme === 'inland'
     ? [...INLAND_LEVELS.map((l) => count(l, (c) => c.level === l)), ...PLATINUM_LABELS.map((p) => count(`Platinum ${p}`, (c) => !!c.platinum?.includes(p)))]
     : [count('Ship', (c) => c.kind === 'Ship'), count('Office', (c) => c.kind === 'Office')];
-  const bySev = SEV.map((s) => [s, findings.filter((f) => f.severity === s).length] as [string, number]);
+  const bySev = SEVERITIES.map((s) => [severityLabel(s), findings.filter((f) => f.severity === s).length] as [string, number]);
 
   /* Company level: each company's certified ships, their latest scores and how the company compares with the fleet. */
   const byCompany = useMemo(() => {

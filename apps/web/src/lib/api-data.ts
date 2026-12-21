@@ -170,6 +170,8 @@ export async function loadApiScheme(scheme: SchemeKey): Promise<ApiScheme> {
   if (b) Object.assign(patch, { questions: b.questions, elements: b.elements, sections: b.sections });
   const c = ok(checklists);
   if (c) patch.checklists = c;
+  // An API from before these came sends no `by`.
+  patch.checklistTools = !!c?.some((x) => 'by' in x);
   const m = ok(matrix);
   if (m) patch.assignments = Object.fromEntries(m.cells.map((x) => [`${x.shipType}|${x.auditType}`, x.checklistId]));
   // Never the sample ones. An API from before the start dates sends no list: then a version can only start today.
@@ -200,6 +202,9 @@ export const publishChecklist = (scheme: SchemeKey, body: { name: string; from?:
 /** Moves the date a published version starts, or calls it off (null). */
 export const moveChecklistStart = (scheme: SchemeKey, id: string, startsOn: string | null) =>
   api<{ checklistId: string; startsOn: string | null }>(`/${scheme}/checklists/${id}/start`, { method: 'PUT', body: { startsOn } });
+
+/** Deletes a checklist (all its versions): no longer used or chosen; audits that use it keep it. */
+export const deleteChecklist = (scheme: SchemeKey, id: string) => api<{ removed: string[] }>(`/${scheme}/checklists/${id}`, { method: 'DELETE' });
 
 /** Sets or empties one assignment-matrix cell in the API. */
 export const assignChecklist = (scheme: SchemeKey, body: { shipType: string; auditType: string; checklistId: string | null }) =>
@@ -233,7 +238,7 @@ function enqueue<T>(auditId: string, job: () => Promise<T>): Promise<T> {
  * connection never loses work: they wait (and survive a reload) until the connection is back. A change the server
  * refuses because the answer was changed elsewhere is shown to the person, never forced through.
  */
-interface AnswerPayload { question: string; value: Answer['v'] | null; pts?: number | null; remark: string; photos: number }
+interface AnswerPayload { question: string; value: Answer['v'] | null; pts?: number | null; remark: string; photos: number; asked?: string[] }
 function outcome(e: unknown): SendResult {
   if (e instanceof ApiError) {
     if (e.status === 409) return { outcome: 'conflict', message: e.message };
@@ -266,7 +271,7 @@ export const outbox = (): Outbox => (box ??= createOutbox(localStorageStore(), s
 /** Saves one answer: to the device first, then to the server. Resolves with the audit's status once the server has it, or null while it waits for a connection. */
 export async function saveAnswer(auditId: string, question: string, a: Answer): Promise<Pick<ApiAudit, 'status'> | null> {
   const o = outbox();
-  o.add({ key: `answer:${auditId}:${question}`, group: auditId, kind: 'answer', payload: { question, value: a.v ?? null, pts: a.v === 'pts' ? a.pts ?? 0 : null, remark: a.remark ?? '', photos: a.photos ?? 0 } satisfies AnswerPayload });
+  o.add({ key: `answer:${auditId}:${question}`, group: auditId, kind: 'answer', payload: { question, value: a.v ?? null, pts: a.v === 'pts' ? a.pts ?? 0 : null, remark: a.remark ?? '', photos: a.photos ?? 0, ...(a.asked ? { asked: a.asked } : {}) } satisfies AnswerPayload });
   const s = await o.flush();
   return s.pending === 0 ? { status: 'In progress' } : null;
 }
@@ -289,7 +294,7 @@ function withPending(audits: ApiAudit[]): ApiAudit[] {
     if (!mine.length) return a;
     const next = { ...a, answers: { ...a.answers } } as ApiAudit;
     for (const o of mine) {
-      if (o.kind === 'answer') { const p = o.payload as AnswerPayload; next.answers[p.question] = { ...(next.answers[p.question] ?? {}), v: p.value ?? undefined, pts: p.pts ?? undefined, remark: p.remark, photos: p.photos }; }
+      if (o.kind === 'answer') { const p = o.payload as AnswerPayload; next.answers[p.question] = { ...(next.answers[p.question] ?? {}), v: p.value ?? undefined, pts: p.pts ?? undefined, remark: p.remark, photos: p.photos, ...(p.asked ? { asked: p.asked } : {}) }; }
       else next.engines = (o.payload as { engines: Engine[] }).engines;
     }
     return next;

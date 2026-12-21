@@ -43,7 +43,7 @@ export interface Audit {
 
 export type FindingStatus = 'open' | 'submitted' | 'closed';
 export interface Finding {
-  id: string; key?: string; auditId: string; vesselId: string | null; part: string; severity: 'major' | 'minor' | 'observation';
+  id: string; key?: string; auditId: string; vesselId: string | null; part: string; severity: 'major' | 'minor' | 'observation' | 'improvement';
   text: string; due: string; status: FindingStatus; response?: { text: string; files: string[]; date: string }; closedNote?: string;
 }
 

@@ -1,5 +1,5 @@
 import { isShipWaste, SHIP_WASTE } from '../modules/applications/programmes';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import { severityLabel, type SchemeKey } from '@gaf/checklist-schema';
 import type { MailAttachment, MailMessage } from './mail.types';
 
 /*
@@ -188,7 +188,7 @@ export const auditResult = (p: { to: string[]; name?: string; scheme?: SchemeKey
     `The ${p.type.toLowerCase()} of ${p.vessel} on ${p.date} has been reviewed and approved by Green Award.`,
     { table: [['', ''], ['Result', p.result], ['Score', `${p.pct}%`], ['Findings', p.findings.length]] },
     ...(p.findings.length ? [
-      { title: 'Findings to address', table: [['Severity', 'Finding', 'Due'], ...p.findings.map((f) => [f.severity, f.text, f.due ?? `Before the next ${p.scheme === 'inland' ? 'inspection' : 'survey'}`])] } as Block,
+      { title: 'Findings to address', table: [['Severity', 'Finding', 'Due'], ...p.findings.map((f) => [severityLabel(f.severity), f.text, f.due ?? `Before the next ${p.scheme === 'inland' ? 'inspection' : 'survey'}`])] } as Block,
       'Please reply to this email with the corrective actions and evidence (photos, records) for each finding before its due date.',
     ] : ['There are no findings to address.']),
     REPLY,
@@ -199,7 +199,7 @@ export const findingClosed = (p: { to: string[]; name?: string; scheme?: SchemeK
   build('finding.closed', p.to, `${p.vessel}: finding closed (${p.audit})`, [
     dear(p.name),
     `Green Award has closed the finding below from ${p.audit} of ${p.vessel}.`,
-    { table: [['', ''], [p.scheme === 'inland' ? 'Inspection' : 'Audit', p.audit], ['Severity', p.severity], ['Finding', p.text], ['Closed on', p.closedOn], ['Note from Green Award', p.note]] },
+    { table: [['', ''], [p.scheme === 'inland' ? 'Inspection' : 'Audit', p.audit], ['Severity', severityLabel(p.severity)], ['Finding', p.text], ['Closed on', p.closedOn], ['Note from Green Award', p.note]] },
     p.open ? `${p.open} other finding${p.open === 1 ? ' is' : 's are'} still open for ${p.vessel}.` : `There are no open findings left for ${p.vessel}.`,
     REPLY,
   ], { scheme: p.scheme });

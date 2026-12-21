@@ -1,27 +1,26 @@
 'use client';
 
 import { useRef, useState, type KeyboardEvent } from 'react';
-import type { Answer, Question, Severity } from '@gaf/checklist-schema';
+import { SEVERITIES, type Answer, type Question, type Severity } from '@gaf/checklist-schema';
 import { inlandPoints } from '@gaf/scoring-engine';
 import { answerSet, NEGATIVE } from '@/lib/format';
 import type { SchemeConfig } from '@/lib/schemes';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { questionText, type UiKey } from '@gaf/translations';
 import { useLang, useT } from '@/lib/i18n';
+import { Interviewees } from './Interviewees';
 
 /* On the phone the answers sit in one row, so they use the short words. */
 const SHORT: Record<string, string> = { Complied: 'Yes', 'Not complied': 'No', Satisfactory: 'OK', 'Not satisfactory': 'Not OK' };
 
 const ANSWER_KEY: Record<string, UiKey> = { Yes: 'ans.yes', No: 'ans.no', 'N/A': 'ans.na', Complied: 'ans.complied', 'Not complied': 'ans.notComplied', Satisfactory: 'ans.ok', 'Not satisfactory': 'ans.nok' };
 
-const SEVERITIES: Severity[] = ['Critical', 'Major', 'Minor', 'Observation'];
-
 /**
  * One requirement on the audit sheet: answer buttons with the Remark and Finding icons on the same row, the points the
  * answer earns, and the remark and finding below when used. Keys C / N / A (or Y, 1, 2, 3) answer the requirement that has
  * the focus and move on to the next open one.
  */
-export function ItemCard({ S, q, a, locked, findingOpen, onChange, focused, onLocate, compact, roles }: { S: SchemeConfig; q: Question; a?: Answer; locked: boolean; /** A reviewer can still raise findings on a submitted sheet. */ findingOpen?: boolean; onChange: (patch: Partial<Answer>) => void; focused?: boolean; onLocate?: () => void; /** Field-app view: short answer words. */ compact?: boolean; /** Who to interview, from the element when the requirement has none of its own. */ roles?: string[] }) {
+export function ItemCard({ S, q, a, locked, findingOpen, onChange, focused, onLocate, compact, roles, people = [] }: { S: SchemeConfig; q: Question; a?: Answer; locked: boolean; /** A reviewer can still raise findings on a submitted sheet. */ findingOpen?: boolean; onChange: (patch: Partial<Answer>) => void; focused?: boolean; onLocate?: () => void; /** Field-app view: short answer words. */ compact?: boolean; /** Who to interview, from the element when the requirement has none of its own. */ roles?: string[]; /** Everyone who can be interviewed (seagoing). */ people?: string[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const findingLocked = locked && !findingOpen;
   const [showRemark, setShowRemark] = useState(!!a?.remark);
@@ -92,7 +91,8 @@ export function ItemCard({ S, q, a, locked, findingOpen, onChange, focused, onLo
       <div className="q-text" lang={shown.text === q.text ? 'en' : lang}>{shown.text}</div>
       {q.guidance ? <div className="q-guid"><b>{t('q.focus')}</b> {q.guidance}</div> : null}
       {q.interpretation ? <div className="q-guid" style={{ whiteSpace: 'pre-line' }}><b>{t('q.interpretation')}</b> {q.interpretation}</div> : null}
-      {(q.interview?.length ? q.interview : roles ?? []).length ? <div className="roles"><span className="small muted">{t('el.interview')}</span>{(q.interview?.length ? q.interview : roles!).map((r) => <span key={r} className="role">{r}</span>)}</div> : null}
+      {!inland ? <Interviewees name={q.code} options={people} suggested={q.interview?.length ? q.interview : roles ?? []} chosen={a?.asked ?? []} locked={locked}
+        onChange={(r, on) => onChange({ asked: on ? [...(a?.asked ?? []), r] : (a?.asked ?? []).filter((x) => x !== r) })} /> : null}
       {inland ? (
         <div className="score-row" role="group" aria-label={`Points for ${q.code}`}>
           <label className="score-in" htmlFor={`pt-${q.id}`}>

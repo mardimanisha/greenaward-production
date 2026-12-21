@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMemo } from 'react';
-import { levelText, type SchemeKey } from '@gaf/checklist-schema';
+import { severityLabel, levelText, type SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { PageHead } from '@/components/PageHead';
 import { UnsavedNotice } from '@/components/UnsavedNotice';
@@ -107,7 +107,7 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
             {findings.length ? (
               <table className="doc-tbl">
                 <thead><tr><th>No.</th><th>Requirement</th><th>Finding</th><th>Severity</th></tr></thead>
-                <tbody>{findings.map((f, i) => <tr key={i}><td>{i + 1}</td><td className="mono">{f.code}</td><td>{f.title}</td><td>{f.severity}</td></tr>)}</tbody>
+                <tbody>{findings.map((f, i) => <tr key={i}><td>{i + 1}</td><td className="mono">{f.code}</td><td>{f.title}</td><td>{severityLabel(f.severity)}</td></tr>)}</tbody>
               </table>
             ) : <p>No findings were raised.</p>}
             {kind === 'note'

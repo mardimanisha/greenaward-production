@@ -4,6 +4,8 @@ import { useState, type FormEvent } from 'react';
 import { elementCode as codeInSection, elKey, isElementNumber, nextLetterCode, nextRequirementCode, sectionNumberError, type Element, type Question, type RequirementType, type Scope, type Section } from '@gaf/checklist-schema';
 import { useDialog } from '@/components/use-dialog';
 import type { WorkspaceProps } from '@/lib/platform';
+import { checklistsUsing, type QuestionUpdate } from '@/lib/checklists';
+import { TODAY } from '@/lib/format';
 import { rolesOf, tagsOf } from './bank';
 
 /** Free tags on a requirement (hardware, documentation …): pick suggestions or type your own. */
@@ -73,9 +75,9 @@ function SubElementField({ id, value, onChange, options, newName, onNewName }: {
 /** Drawer form to add a requirement to the question bank, or edit an existing one. */
 export function QuestionForm({ ws, editing, onClose, onSave }: {
   ws: WorkspaceProps; editing?: Question; onClose: () => void;
-  onSave: (q: Question, extra: { element?: Element | null; section?: Section | null }) => void;
+  onSave: (q: Question, extra: { element?: Element | null; section?: Section | null; checklists?: QuestionUpdate | null }) => void;
 }) {
-  const { S, sd, ix } = ws;
+  const { S, sd, ix, remote } = ws;
   const box = useDialog<HTMLFormElement>(onClose);
   const sea = S.key === 'sea';
   const [scope, setScope] = useState<Scope>(editing?.scope ?? 'ship');
@@ -98,6 +100,12 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
   const [tags, setTags] = useState<string[]>(editing?.tags ?? []);
   const [interview, setInterview] = useState<string[]>(editing?.interview ?? []);
   const [error, setError] = useState('');
+  /* The checklists in use with this question. Each gets a new version with the new wording, unless it is unticked.
+     Signed in, question changes are not stored yet, so there is nothing to publish. */
+  const using = editing && !remote ? checklistsUsing(sd, editing.id) : [];
+  const [skip, setSkip] = useState<string[]>([]);
+  const [from, setFrom] = useState('');
+  const updating = using.filter((f) => !skip.includes(f.key));
 
   /* Sea: sections hold elements. Inland: a section is itself the element (B10, B20 …). */
   const sections = sea ? sd.sections.filter((s) => s.scope === scope && s.type === type) : sd.elements;
@@ -133,12 +141,14 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
     const chosenSub = sea ? undefined : subEl === '__new' ? newSubEl.trim() : subEl;
     if (!sea && subEl === '__new' && !chosenSub) return setError('Give the new element a name.');
     if (editing) {
+      if (updating.length && !from) return setError('Choose the date the updated checklists replace the old version, or untick them.');
+      if (updating.length && from < TODAY) return setError('The start date cannot be in the past. Choose today or a later date.');
       return onSave({
         ...editing, text: text.trim(), points: t === 'ranking' ? Number(points) || 0 : undefined,
         guidance: t === 'visual' ? guidance : editing.guidance, interpretation: interpretation.trim() || undefined, ship: all ? 'all' : ships, tags: tags.length ? tags : undefined,
         interview: sea && interview.length ? interview : undefined,
         subElement: sea ? editing.subElement : chosenSub || undefined,
-      }, {});
+      }, { checklists: updating.length ? { families: updating.map((f) => f.key), from } : null });
     }
     let secCode = sectionCode;
     let newSec: Section | null = null;
@@ -182,7 +192,7 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
       <form className={`drawer ws-${S.key}`} onSubmit={submit} role="dialog" aria-modal="true" aria-label={title} ref={box}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2>{title}</h2><button type="button" className="btn sm ghost" onClick={onClose}>Close</button></div>
         {editing ? (
-          <div className="notice small">Section and element stay as they are, so the code does not change. Published checklists keep the wording they were published with; new checklists use this version.</div>
+          <div className="notice small">Section and element stay as they are, so the code does not change. {using.length ? 'A published version keeps its wording; the checklists below get a new version with your change.' : 'Published checklists keep the wording they were published with; new checklists use this version.'}</div>
         ) : null}
         {sea && !editing ? (
           <>
@@ -245,6 +255,18 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
         </div>
         {sea ? <InterviewPicker value={interview} onChange={setInterview} known={knownRoles} inherited={inheritedRoles} office={qScope === 'office'} /> : null}
         <TagPicker value={tags} onChange={setTags} known={knownTags} />
+        {using.length ? (
+          <fieldset className="upd-cl">
+            <legend>Update the checklists with this question</legend>
+            {using.map((f) => (
+              <label key={f.key}><input type="checkbox" checked={!skip.includes(f.key)} onChange={() => setSkip((p) => (p.includes(f.key) ? p.filter((k) => k !== f.key) : [...p, f.key]))} /><span>{f.latest.name} <span className="mono small muted">v{f.latest.version}</span></span></label>
+            ))}
+            {updating.length ? (
+              <div className="field"><label htmlFor="fq-from">New version replaces the old one on</label><input className="input" type="date" id="fq-from" min={TODAY} value={from} onChange={(e) => { setFrom(e.target.value); setError(''); }} />
+                <span className="hint">Until that date the old version stays in use. {S.audits} already planned keep their version. Several changes for the same date go into one new version.</span></div>
+            ) : <span className="hint">The checklists keep the old wording. The next version you make in the checklist builder uses the new one.</span>}
+          </fieldset>
+        ) : null}
         {error ? <div className="pill bad" role="alert" style={{ justifySelf: 'start' }}>{error}</div> : null}
         <div style={{ display: 'flex', gap: 8 }}><button type="submit" className="btn primary">{editing ? 'Save changes' : 'Add to question bank'}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
       </form>

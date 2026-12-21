@@ -43,7 +43,7 @@ export function MatrixPage({ scheme }: { scheme: SchemeKey }) {
       catch (e) { return e instanceof Error ? e.message : 'The date was not changed. Check the connection and try again.'; }
     }
     update((d) => {
-      const rest = { ...d, scheduled: (d.scheduled ?? []).filter((c) => !(c.checklistId === moving.checklistId && c.from > TODAY)) };
+      const rest = { ...d, checklists: d.checklists.map((c) => (c.id === moving.checklistId ? { ...c, startsOn: from } : c)), scheduled: (d.scheduled ?? []).filter((c) => !(c.checklistId === moving.checklistId && c.from > TODAY)) };
       return from ? assignFrom(rest, keys, moving.checklistId, from) : rest;
     });
     toast(from ? `${movingList.name} v${movingList.version} starts on ${fmtDate(from)}.` : `${movingList.name} v${movingList.version} will not replace the current version.`);
@@ -72,7 +72,7 @@ export function MatrixPage({ scheme }: { scheme: SchemeKey }) {
                       {edit === key ? (
                         <select className="input" id={`m-${key}`} aria-label={`Checklist for ${t.name}, ${a.name}`} autoFocus value={cl?.id ?? ''} onChange={(e) => setCell(key, e.target.value)} onBlur={() => setEdit(null)}>
                           <option value="">Not assigned</option>
-                          {sd.checklists.filter((c) => !c.auditTypes.length || c.auditTypes.includes(a.id)).map((c) => <option key={c.id} value={c.id}>{c.name} v{c.version}</option>)}
+                          {sd.checklists.filter((c) => !c.removed).filter((c) => !c.auditTypes.length || c.auditTypes.includes(a.id)).map((c) => <option key={c.id} value={c.id}>{c.name} v{c.version}</option>)}
                         </select>
                       ) : (
                         <button className={`cell${cl ? '' : ' gap'}`} aria-label={`${t.name}, ${a.name}: ${cl ? `${cl.name} v${cl.version}` : 'not assigned'}. Change`} onClick={() => setEdit(key)}>

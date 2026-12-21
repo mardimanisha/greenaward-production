@@ -13,6 +13,7 @@
 import {
   applies,
   elKey,
+  questionIn,
   type Audit,
   type BankIndex,
   type Checklist,
@@ -175,7 +176,7 @@ export interface AuditScore {
 }
 
 export function scoreAudit(scheme: SchemeKey, ix: BankIndex, cl: Checklist | undefined, audit: Pick<Audit, 'answers' | 'engines'>, vessel: Pick<Vessel, 'type'>): AuditScore {
-  const qs = cl ? cl.items.map((id) => ix.q.get(id)).filter((q): q is Question => !!q && applies(q, [vessel.type])) : [];
+  const qs = cl ? cl.items.map((id) => questionIn(ix, cl, id)).filter((q): q is Question => !!q && applies(q, [vessel.type])) : [];
   const A = audit.answers ?? {};
   const basic = { total: 0, met: 0, failed: 0, open: 0 };
   const visual = { total: 0, ok: 0, nok: 0, open: 0 };

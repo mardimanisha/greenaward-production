@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, type MouseEvent } from 'react';
-import type { SchemeKey, Severity } from '@gaf/checklist-schema';
+import { SEVERITIES, severityLabel, type SchemeKey, type Severity } from '@gaf/checklist-schema';
 import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
 import { useWorkspace } from '@/lib/platform';
@@ -12,8 +12,8 @@ import { routes } from '@/lib/routes';
 import { can, seesAudit } from '@/lib/access';
 import { closeFinding, loadFindings } from '@/lib/api-data';
 
-const ORDER: Record<Severity, number> = { Critical: 0, Major: 1, Minor: 2, Observation: 3 };
-const TONE: Record<Severity, string> = { Critical: 'bad', Major: 'bad', Minor: 'warn', Observation: 'neutral' };
+const ORDER: Record<Severity, number> = { Critical: 0, Major: 1, Minor: 2, Observation: 3, ImprovementNote: 4 };
+const TONE: Record<Severity, string> = { Critical: 'bad', Major: 'bad', Minor: 'warn', Observation: 'neutral', ImprovementNote: 'brand' };
 
 export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, ix, user, update, toast, remote } = useWorkspace(scheme);
@@ -34,7 +34,7 @@ export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
   const shown = rows
     .filter((r) => (sev === 'all' || r.severity === sev) && (state === 'all' || r.stored?.status !== 'Closed')
       && (!shipId || r.vessel.id === shipId) && (!auditId || r.audit.id === auditId)
-      && (!needle || [r.title, r.code, r.vessel.name, r.audit.ref, r.severity, r.kind, r.stored?.response, r.stored?.closedNote].filter(Boolean).join(' ').toLowerCase().includes(needle)))
+      && (!needle || [r.title, r.code, r.vessel.name, r.audit.ref, severityLabel(r.severity), r.kind, r.stored?.response, r.stored?.closedNote].filter(Boolean).join(' ').toLowerCase().includes(needle)))
     .sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
   const filtered = !!(shipId || auditId || needle || sev !== 'all');
   const clear = () => { setShipId(''); setAuditId(''); setQ(''); setSev('all'); };
@@ -65,7 +65,7 @@ export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
       <PageHead icon="alert" title="Findings" sub={`${can(user, 'audits.viewAll') ? '' : `Findings on ${S.audits.toLowerCase()} assigned to you. `}Raised by hand from a requirement, or automatically when a ranking element ends below its minimum score.`} />
       <div className="toolbar">
         <div className="seg" role="group" aria-label="Severity">
-          {(['all', 'Critical', 'Major', 'Minor', 'Observation'] as const).map((s) => <button key={s} className={sev === s ? 'on' : ''} onClick={() => setSev(s)}>{s === 'all' ? 'All' : s}</button>)}
+          {(['all', ...SEVERITIES] as const).map((s) => <button key={s} className={sev === s ? 'on' : ''} onClick={() => setSev(s)}>{s === 'all' ? 'All' : severityLabel(s)}</button>)}
         </div>
         {remote ? <div className="seg" role="group" aria-label="Status">{([['open', 'Open'], ['all', 'Including closed']] as const).map(([k, l]) => <button key={k} className={state === k ? 'on' : ''} onClick={() => setState(k)}>{l}</button>)}</div> : null}
         <span className="small muted">{shown.length} finding{shown.length === 1 ? '' : 's'}</span>
@@ -110,7 +110,7 @@ export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
                 <td className="small">{r.kind}</td>
                 <td>{r.vessel.name}</td>
                 <td className="mono small">{r.audit.ref}</td>
-                <td><span className={`pill ${TONE[r.severity]}`}>{r.severity}</span></td>
+                <td><span className={`pill ${TONE[r.severity]}`}>{severityLabel(r.severity)}</span></td>
                 {remote ? <td>{r.stored ? <span className={`pill ${r.stored.status === 'Closed' ? 'good' : r.stored.status === 'Responded' ? 'brand' : 'neutral'}`}>{r.stored.status}</span> : <span className="muted small" title="Based on the score. It is not recorded as a finding yet.">Calculated from the score</span>}</td> : null}
                 <td className="num small">{fmtDate(r.audit.date)}</td>
                 {canClose ? <td onClick={stop}>{r.stored && r.stored.status !== 'Closed' && closing !== r.stored.id ? <button className="btn sm" onClick={() => { setClosing(r.stored!.id); setNote(''); }}>Close</button> : null}</td> : null}
