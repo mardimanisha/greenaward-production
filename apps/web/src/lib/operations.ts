@@ -32,6 +32,8 @@ export interface Certificate {
   vesselId?: string;
   /** Office certificates belong to the ship manager, not a ship. */
   company: string;
+  /** API mode: which company, as two may share a name. */
+  companyId?: string;
   kind: 'Ship' | 'Office';
   /** Inland: Bronze, Silver or Gold; empty while it still has to be chosen. */
   level: string;
@@ -245,7 +247,7 @@ export function dueList(S: SchemeConfig, sd: SchemeData, ops?: OpsState): DueRow
 /* ───────────── Invoices ───────────── */
 
 export interface Invoice {
-  id: string; no: string; company: string; vesselId?: string; what: string; date: string; net: number; vat: number; status: 'To raise' | 'Raised' | 'Exported to finance' | 'Paid';
+  id: string; no: string; company: string; companyId?: string; vesselId?: string; what: string; date: string; net: number; vat: number; status: 'To raise' | 'Raised' | 'Exported to finance' | 'Paid';
   /** API mode: what a "To raise" row is the fee for, and when the last payment reminder went out. */
   raise?: { auditId?: string; applicationId?: string };
   remindedOn?: string;

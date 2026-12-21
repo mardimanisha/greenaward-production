@@ -12,7 +12,7 @@ import { invoices, isApplicationFee, money } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
 import { routes } from '@/lib/routes';
 import { useLocalRegister } from '@/lib/register-local';
-import { isActive } from '@/lib/api-data';
+import { companyState, isActive } from '@/lib/api-data';
 import { can, seesAudit, visibleAudits } from '@/lib/access';
 import { atName, typeName } from '@/lib/schemes';
 import { useTheme, type ThemeChoice } from '@/lib/theme';
@@ -24,7 +24,7 @@ interface Result { k: string; label: string; meta: string; to: string; s: string
 export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; drawer: boolean; onOpenDrawer: () => void }) {
   const { S, sd, ix, user, remote, companies } = useWorkspace(scheme);
   const local = useLocalRegister(scheme, S.vessels);
-  const companyList = remote ? companies.filter((c) => (c.state ?? 'active') === 'active') : local.companies;
+  const companyList = (remote ? companies : local.companies).filter((c) => companyState(c) === 'active');
   const shipList = S.vessels.filter(isActive);
   const lang = useLang();
   const t = useT();

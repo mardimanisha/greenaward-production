@@ -7,8 +7,9 @@ import type { SchemeKey } from '@gaf/checklist-schema';
 import { Kpi } from '@/components/charts';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
-import { exportInvoices, loadCertificates, loadInvoices, payInvoice, raiseInvoice, remindInvoice } from '@/lib/api-data';
+import { exportInvoices, loadCertificates, loadInvoices, payInvoice, raiseInvoice, remindInvoice, type RegisterVessel } from '@/lib/api-data';
 import { fmtDate, TODAY } from '@/lib/format';
+import { useLocalRegister } from '@/lib/register-local';
 import { invoices, money, type Invoice } from '@/lib/operations';
 import { useOps, type InvoiceStatus } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
@@ -26,6 +27,14 @@ const TONE: Record<InvoiceStatus, string> = { 'To raise': 'warn', Raised: 'brand
  */
 export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user, toast, remote, setInvoices, setCertificates, companies } = useWorkspace(scheme);
+  const local = useLocalRegister(scheme, S.vessels);
+  const companyOf = (i: Invoice) => (remote ? companies.find((c) => (i.companyId ? c.id === i.companyId : c.name === i.company)) : local.companies.find((c) => c.aka === i.company));
+  /** Where an invoice goes: the ship's own invoice addresses when it has them, or else the company's. */
+  const emailsOf = (i: Invoice): string[] => {
+    const own = (S.vessels.find((v) => v.id === i.vesselId) as RegisterVessel | undefined)?.invoiceEmails;
+    const c = companyOf(i);
+    return own?.length ? own : [c?.invoiceEmail, ...(c?.moreInvoiceEmails ?? [])].filter((e): e is string => !!e);
+  };
   const [preview, setPreview] = useState<Invoice | null>(null);
   const [busy, setBusy] = useState(false);
   const { ops, save } = useOps();
@@ -64,7 +73,7 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   const remind = (i: Invoice) => {
     if (remote) { void apply(() => remindInvoice(i.id), `Payment reminder for ${i.no} sent to ${i.company}.`); return; }
     save((o) => ({ ...o, invoiceReminders: { ...o.invoiceReminders, [i.id]: TODAY } }));
-    toast(`Reminder for ${i.no} marked as sent to ${i.company}.`);
+    toast(`Reminder for ${i.no} marked as sent to ${emailsOf(i).join(', ') || i.company}.`);
   };
   const sum = (st: InvoiceStatus) => all.filter((i) => i.status === st).reduce((a, i) => a + i.net + i.vat, 0);
   const vesselName = (i: Invoice) => S.vessels.find((v) => v.id === i.vesselId)?.name;
@@ -140,7 +149,7 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
         <TariffsCard key={scheme} scheme={scheme} />
       </div>
       {preview ? <InvoicePreview invoice={preview} scheme={scheme} onClose={() => setPreview(null)}
-        party={{ company: companies.find((c) => c.name === preview.company), ship: vesselName(preview) }} /> : null}
+        party={{ company: companyOf(preview), ship: vesselName(preview), emails: emailsOf(preview) }} /> : null}
     </>
   );
 }

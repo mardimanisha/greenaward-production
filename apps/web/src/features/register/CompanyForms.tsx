@@ -6,7 +6,8 @@ import { Drawer } from '@/components/Drawer';
 import { Icon } from '@/components/Icon';
 import { countryCode } from '@/lib/flags';
 import { Pager } from './Pager';
-import type { Company, CompanyInput, ContactInfo, ContactInput } from '@/lib/api-data';
+import { companyState, type Company, type ContactInfo, type ContactInput } from '@/lib/api-data';
+import type { Certified } from '@/lib/certified';
 import { VesselContacts } from './VesselContacts';
 
 /** Lets an administrator edit the contacts of each ship from the company panel. */
@@ -14,45 +15,12 @@ export interface ShipContactTools {
   busy: boolean;
   actionsFor: (v: { id: string }) => { onAdd: (c: ContactInput) => void; onUpdate: (id: string, c: Partial<ContactInput>) => void; onRemove: (id: string) => void };
 }
-type FleetVessel = { id: string; name: string; ref?: string; owner?: string; companyId?: string; company: string; contacts?: ContactInfo[]; active?: boolean };
+type FleetVessel = { id: string; name: string; ref?: string; owner?: string; companyId?: string; company: string; contacts?: ContactInfo[]; active?: boolean; type: string; invoiceEmails?: string[] };
+/** What the list and the panel say about certificates. Left out for someone who may not see certificates. */
+export interface CertifiedTools { ship: (v: { id: string }) => Certified; /** Seagoing only: the company's office certificate. */ office?: (c: Company) => Certified }
 
-const FIELDS: [keyof CompanyInput, string][] = [
-  ['country', 'Country'], ['address', 'Address'], ['postalAddress', 'Postal address'], ['invoiceAddress', 'Invoice address'], ['invoiceEmail', 'Invoice email'],
-  ['vat', 'VAT number'], ['registration', 'Registration number'], ['imoNumber', 'IMO company number'], ['website', 'Website'], ['phone', 'Phone'], ['email', 'Email'],
-];
-
-const DETAIL_FIELDS: [keyof Company, string][] = [
-  ['address', 'Address'], ['postalAddress', 'Postal address'], ['invoiceAddress', 'Invoice address'], ['invoiceEmail', 'Invoice email'],
-  ['registration', 'Registration number'], ['imoNumber', 'IMO company number'], ['website', 'Website'], ['phone', 'Phone'], ['email', 'Email'],
-];
-
-/** The fields to add or edit a company; shown in a dialog by the page. Empty fields are left out. */
-export function CompanyForm({ company, busy, onSave, onCancel }: { company?: Company; busy: boolean; onSave: (c: CompanyInput & { name: string }) => void; onCancel: () => void }) {
-  const [v, setV] = useState<Record<string, string>>(() => ({ name: company?.name ?? '', ...Object.fromEntries(FIELDS.map(([k]) => [k, (company?.[k] as string | null) ?? ''])) }));
-  /* Checked here so a mistyped address is corrected before invoices or certificates go to it. Both fields stay optional. */
-  const [tried, setTried] = useState(false);
-  const bad: Record<string, string> = {};
-  for (const k of ['email', 'invoiceEmail']) if (v[k].trim() && !/^\S+@\S+\.\S+$/.test(v[k].trim())) bad[k] = 'Enter an email address like name@company.com.';
-  if (v.vat.trim() && !/^[A-Za-z0-9][A-Za-z0-9 .\-/]{3,19}$/.test(v.vat.trim())) bad.vat = 'Enter the VAT number with letters and digits only, like NL123456789B01.';
-  const submit = () => {
-    if (Object.keys(bad).length) { setTried(true); document.getElementById(`co-${Object.keys(bad)[0]}`)?.focus(); return; }
-    onSave({ name: v.name.trim(), ...Object.fromEntries(FIELDS.map(([k]) => [k, v[k].trim()]).filter(([k, x]) => x || (company && company[k as keyof Company]))) } as CompanyInput & { name: string });
-  };
-  return (
-    <>
-      <div className="grid2">
-        <div className="field"><label htmlFor="co-name">Name (required)</label><input className="input" id="co-name" required value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></div>
-        {FIELDS.map(([k, label]) => (
-          <div className="field" key={k}><label htmlFor={`co-${k}`}>{label}</label><input className="input" id={`co-${k}`} value={v[k]} aria-invalid={tried && !!bad[k]} aria-describedby={tried && bad[k] ? `co-${k}-error` : undefined} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
-            {tried && bad[k] ? <span className="pill bad" role="alert" id={`co-${k}-error`} style={{ justifySelf: 'start' }}>{bad[k]}</span> : null}</div>
-        ))}
-      </div>
-      <div style={{ display: 'flex', gap: 8 }}><button className="btn" onClick={onCancel}>Cancel</button><button className="btn primary" disabled={busy || v.name.trim().length < 2} onClick={submit}>{company ? 'Save changes' : 'Add company'}</button>{v.name.trim().length < 2 ? <span className="hint" style={{ alignSelf: 'center' }}>Enter the company name to save.</span> : null}</div>
-    </>
-  );
-}
-
-const STATE_LABEL = { active: 'Active', inactive: 'Inactive', withdrawn: 'Withdrawn' } as const;
+const STATE_LABEL = { active: 'Active', inactive: 'Inactive' } as const;
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 
 /** The country's flag as a small image (emoji flags do not show on Windows). Nothing is shown for a name that is not a country. */
 function Flag({ country }: { country: string }) {
@@ -62,15 +30,21 @@ function Flag({ country }: { country: string }) {
   return <img src={`https://flagcdn.com/w40/${code}.png`} srcSet={`https://flagcdn.com/w80/${code}.png 2x`} width={20} height={15} alt="" className="co-flag" onError={() => setFailed(true)} />;
 }
 
-/** A company's standing as a solid badge: green active, red inactive, amber withdrawn. */
-export function StatusBadge({ state }: { state: 'active' | 'inactive' | 'withdrawn' }) {
+/** A company's or ship's standing as a solid badge: green active, red inactive. */
+export function StatusBadge({ state }: { state: 'active' | 'inactive' }) {
   return <span className={`co-badge ${state}`}>{STATE_LABEL[state]}</span>;
 }
-type Row = Company & { active?: boolean; state?: 'active' | 'inactive' | 'withdrawn' };
+/** Certified or not, with the date it ends or why not. */
+export function CertifiedBadge({ is }: { is: Certified }) {
+  return <div className="co-cert"><span className={`co-badge ${is.tone}`}>{is.label}</span>{is.detail ? <span className="small muted">{is.detail}</span> : null}</div>;
+}
+type Row = Company;
 
 /** The company register: one fixed-height row per company, paged. "Details" opens the company in a side panel. */
-export function CompaniesTable({ companies, lookup, unit, vessels = [], showInactive = true, openId, resetKey, empty, onEdit, onSetAccess, shipContacts }: {
+export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf, typeName, certified, showInactive = true, openId, resetKey, empty, onEdit, onSetAccess, shipContacts }: {
   companies: Row[]; unit: string; vessels?: FleetVessel[];
+  /** The ship types of a company, by id: the ones it is registered for and those of its ships. */
+  typesOf: (c: Company) => string[]; typeName: (id: string) => string; certified?: CertifiedTools;
   /** Every company that may be opened, including ones the current filter or search hides. Defaults to `companies`. */
   lookup?: Row[];
   /** When false, ships that are no longer certified are left out of each company's list. */
@@ -103,9 +77,9 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], showInac
   const pages = Math.max(1, Math.ceil(companies.length / size));
   const at = Math.min(page, pages - 1);
   const rows = companies.slice(at * size, at * size + size);
-  const showStatus = companies.some((c) => c.state);
+  const typesText = (c: Company) => typesOf(c).map(typeName).join(', ');
   const shownCompany = (lookup ?? companies).find((c) => c.id === open);
-  const fleetOf = (c: Company) => vessels.filter((v) => (v.companyId ? v.companyId === c.id : v.company === c.name) && (showInactive || v.active !== false));
+  const fleetOf = (c: Company) => vessels.filter((v) => (v.companyId ? v.companyId === c.id : v.company === c.name) && (showInactive || v.active !== false)).sort(byName);
   const ownersOf = (fleet: FleetVessel[]) => {
     const count = new Map<string, number>();
     for (const v of fleet) if (v.owner) count.set(v.owner, (count.get(v.owner) ?? 0) + 1);
@@ -117,10 +91,10 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], showInac
       <div className="tablewrap">
         <table className="co-table">
           <colgroup>
-            <col style={{ width: showStatus ? '24%' : '27%' }} /><col style={{ width: '11%' }} /><col style={{ width: showStatus ? '21%' : '24%' }} /><col style={{ width: showStatus ? '20%' : '22%' }} />
-            {showStatus ? <col style={{ width: 118 }} /> : null}<col style={{ width: '6%' }} /><col style={{ width: 112 }} />
+            <col style={{ width: '24%' }} /><col style={{ width: 112 }} />{certified ? <col style={{ width: 172 }} /> : null}
+            <col style={{ width: '10%' }} /><col style={{ width: '18%' }} /><col style={{ width: '15%' }} /><col style={{ width: 84 }} /><col style={{ width: 112 }} />
           </colgroup>
-          <thead><tr><th>Company</th><th>Country</th><th>Contact</th><th>Owner</th>{showStatus ? <th>Status</th> : null}<th className="num">{unit}</th><th className="act"><span className="sr-only">Details</span></th></tr></thead>
+          <thead><tr><th>Company</th><th>Status</th>{certified ? <th>{certified.office ? 'Office certificate' : 'Certified'}</th> : null}<th>Country</th><th>Contact</th><th>Owner</th><th className="num">{unit}</th><th className="act"><span className="sr-only">Details</span></th></tr></thead>
           <tbody>
             {rows.map((c) => {
               const main = c.contacts?.find((x) => x.main) ?? c.contacts?.[0];
@@ -128,19 +102,20 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], showInac
               const owners = ownersOf(fleet);
               return (
                 <tr key={c.id} id={`co-row-${c.id}`}>
-                  <td><div className="co-one co-name" title={c.name}>{c.name}</div></td>
+                  <td><div className="co-cell" title={[c.name, typesText(c)].filter(Boolean).join(' · ')}><span className="p">{c.name}</span><span className="s">{typesText(c) || 'No type recorded'}</span></div></td>
+                  <td><StatusBadge state={companyState(c)} /></td>
+                  {certified ? <td>{certified.office ? <CertifiedBadge is={certified.office(c)} /> : <CertifiedCount fleet={fleet} of={certified.ship} />}</td> : null}
                   <td><div className="co-one" title={c.country ?? ''}>{c.country ?? '–'}</div></td>
                   <td>{main ? <div className="co-cell" title={`${main.name} ${main.email}`}><span>{main.name}</span><span className="s">{main.email || main.phone || ''}</span></div> : <span className="muted">–</span>}</td>
                   <td>{owners.length ? (
                     <div className="co-owner"><span className="co-one" title={owners.join(', ')}>{owners[0]}</span>{owners.length > 1 ? <span className="tag" title={owners.join(', ')}>+{owners.length - 1}</span> : null}</div>
                   ) : <span className="muted">–</span>}</td>
-                  {showStatus ? <td>{c.state ? <StatusBadge state={c.state} /> : null}</td> : null}
                   <td className="num">{fleet.length}</td>
                   <td className="act"><button className="btn sm" onClick={() => setOpen(c.id)} aria-label={`Details of ${c.name}`}>Details <Icon n="caretR" s={14} /></button></td>
                 </tr>
               );
             })}
-            {!companies.length && empty ? <tr><td colSpan={showStatus ? 7 : 6} className="empty" style={{ height: 80, textAlign: 'center' }}>{empty}</td></tr> : null}
+            {!companies.length && empty ? <tr><td colSpan={certified ? 8 : 7} className="empty" style={{ height: 80, textAlign: 'center' }}>{empty}</td></tr> : null}
           </tbody>
         </table>
       </div>
@@ -148,23 +123,30 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], showInac
       <Pager total={companies.length} size={size} page={at} onSize={setSize} onPage={setPage} label="Companies per page" />
 
       {shownCompany ? (
-        <CompanyDrawer company={shownCompany} unit={unit} fleet={fleetOf(shownCompany)} onClose={() => setOpen(null)}
+        <CompanyDrawer company={shownCompany} types={typesOf(shownCompany).map(typeName)} typeName={typeName} certified={certified} unit={unit} fleet={fleetOf(shownCompany)} onClose={() => setOpen(null)}
           onEdit={onEdit ? () => { setOpen(null); onEdit(shownCompany); } : undefined} onSetAccess={onSetAccess} shipContacts={shipContacts} />
       ) : null}
     </>
   );
 }
 
+/** How many of a company's ships are certified now. */
+function CertifiedCount({ fleet, of }: { fleet: FleetVessel[]; of: CertifiedTools['ship'] }) {
+  if (!fleet.length) return <span className="muted">–</span>;
+  const n = fleet.filter((v) => of(v).yes).length;
+  return <span className={`co-badge ${n === fleet.length ? 'good' : n ? 'warn' : 'neutral'}`}>{n} of {fleet.length} certified</span>;
+}
+
 /** One company in a panel from the right: overview, addresses, contacts and ships. */
-function CompanyDrawer({ company: c, unit, fleet, onClose, onEdit, onSetAccess, shipContacts }: {
-  company: Row; unit: string; fleet: FleetVessel[]; onClose: () => void; onEdit?: () => void;
+function CompanyDrawer({ company: c, types, typeName, certified, unit, fleet, onClose, onEdit, onSetAccess, shipContacts }: {
+  company: Row; types: string[]; typeName: (id: string) => string; certified?: CertifiedTools; unit: string; fleet: FleetVessel[]; onClose: () => void; onEdit?: () => void;
   onSetAccess?: (contact: ContactInfo, allVessels: boolean, vesselIds: string[]) => Promise<void>;
   shipContacts?: ShipContactTools;
 }) {
   const [shipOpen, setShipOpen] = useState<string | null>(null);
   const dash = (v: string | null | undefined) => v || '–';
-  const overview: [string, string | null | undefined][] = [['Email', c.email], ['Phone', c.phone], ['Website', c.website], ['VAT number', c.vat], ['Registration number', c.registration], ['IMO company number', c.imoNumber]];
-  const addresses: [string, string | null | undefined][] = [['Address', c.address], ['Postal address', c.postalAddress], ['Invoice address', c.invoiceAddress], ['Invoice email', c.invoiceEmail]];
+  const overview: [string, string | null | undefined][] = [[`${unit.replace(/s$/, '')} types`, types.join(', ')], ['Country', c.country], ['Email', [c.email, ...(c.moreEmails ?? [])].filter(Boolean).join('\n')], ['Phone', c.phone], ['Website', c.website], ['VAT number', c.vat], ['Registration number', c.registration], ['IMO company number', c.imoNumber]];
+  const addresses: [string, string | null | undefined][] = [['Address', c.address], ['Postal address', c.postalAddress || (c.address ? 'Same as the address' : null)], ['Invoice address', c.invoiceAddress || (c.address ? 'Same as the address' : null)], ['Invoice email', [c.invoiceEmail, ...(c.moreInvoiceEmails ?? [])].filter(Boolean).join('\n')]];
   return (
     <Drawer className="co-drawer" label={c.name} onClose={onClose}>
         <div className="co-head">
@@ -173,7 +155,7 @@ function CompanyDrawer({ company: c, unit, fleet, onClose, onEdit, onSetAccess, 
             <h2>{c.name}</h2>
             <div className="meta">
               {c.country ? <span className="co-country"><Flag country={c.country} />{c.country}</span> : null}
-              {c.state ? <StatusBadge state={c.state} /> : null}
+              <StatusBadge state={companyState(c)} />
               <span className="pill neutral">{fleet.length} {fleet.length === 1 ? unit.replace(/s$/, '').toLowerCase() : unit.toLowerCase()}</span>
             </div>
           </div>
@@ -183,6 +165,14 @@ function CompanyDrawer({ company: c, unit, fleet, onClose, onEdit, onSetAccess, 
           </div>
         </div>
 
+        {certified ? (
+          <section className="co-sec"><h3>Certified</h3>
+            <dl className="card co-dl">
+              {certified.office ? <div><dt>Company (office certificate)</dt><dd><CertifiedBadge is={certified.office(c)} /></dd></div> : null}
+              <div><dt>{unit}</dt><dd><CertifiedCount fleet={fleet} of={certified.ship} /></dd></div>
+            </dl>
+          </section>
+        ) : null}
         <section className="co-sec"><h3>Overview</h3>
           <dl className="card co-dl">{overview.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{dash(v)}</dd></div>)}</dl>
         </section>
@@ -208,7 +198,7 @@ function CompanyDrawer({ company: c, unit, fleet, onClose, onEdit, onSetAccess, 
           {fleet.length ? (
             <div className="tablewrap">
               <table>
-                <thead><tr><th>{unit.replace(/s$/, '')}</th><th>Owner</th><th>Contact</th>{shipContacts ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
+                <thead><tr><th>{unit.replace(/s$/, '')}</th>{certified ? <th>Certified</th> : null}<th>Owner</th><th>Contact</th>{shipContacts ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
                 <tbody>
                   {fleet.map((v) => {
                     const k = v.contacts?.find((x) => x.main) ?? v.contacts?.[0];
@@ -216,13 +206,14 @@ function CompanyDrawer({ company: c, unit, fleet, onClose, onEdit, onSetAccess, 
                     return (
                       <Fragment key={v.id}>
                         <tr>
-                          <td><b>{v.name}</b><span className="sub mono">{v.ref}{v.active === false ? ' · withdrawn' : ''}</span></td>
+                          <td><b>{v.name}</b><span className="sub">{typeName(v.type)}</span><span className="sub mono">{v.ref}{v.active === false ? ' · inactive' : ''}</span>{v.invoiceEmails?.length ? <span className="sub">Invoices to {v.invoiceEmails.join(', ')}</span> : null}</td>
+                          {certified ? <td><CertifiedBadge is={certified.ship(v)} /></td> : null}
                           <td>{v.owner ?? '–'}</td>
                           <td>{k ? <>{k.name}<span className="sub">{[k.email, k.phone].filter(Boolean).join(' · ')}</span></> : <span className="muted">Company contact</span>}</td>
                           {shipContacts ? <td><button className="btn sm" aria-label={`${shipOpen === v.id ? 'Hide' : 'Edit'} contacts of ${v.name}`} aria-expanded={shipOpen === v.id} onClick={() => setShipOpen(shipOpen === v.id ? null : v.id)}>{shipOpen === v.id ? 'Hide contacts' : 'Edit contacts'}</button></td> : null}
                         </tr>
                         {shipContacts && shipOpen === v.id ? (
-                          <tr><td colSpan={4}>
+                          <tr><td colSpan={5}>
                             <VesselContacts embedded unit={unit.replace(/s$/, '')} title={v.name} contacts={v.contacts ?? []} fallback={mainContact} canEdit busy={shipContacts.busy} {...shipContacts.actionsFor(v)} />
                           </td></tr>
                         ) : null}

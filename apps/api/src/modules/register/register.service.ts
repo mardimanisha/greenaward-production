@@ -6,7 +6,7 @@ import { assertInScheme } from '../../auth/scheme-access';
 import { DatabaseService } from '../../database/database.service';
 import type { Prisma } from '../../generated/prisma/client';
 import { refProblem } from '../portal/vessel-ref';
-import type { ContactVesselsDto, CreateCompanyDto, CreateVesselContactDto, CreateVesselDto, UpdateCompanyDto, UpdateVesselContactDto, UpdateVesselDto } from './register.dto';
+import type { ContactVesselsDto, CreateCompanyContactDto, CreateCompanyDto, CreateVesselContactDto, CreateVesselDto, UpdateCompanyContactDto, UpdateCompanyDto, UpdateVesselContactDto, UpdateVesselDto } from './register.dto';
 
 const CONTACT_SELECT = { id: true, name: true, role: true, email: true, phone: true, main: true } as const;
 /** A company contact, with the vessels it covers when not all of them. */
@@ -14,7 +14,7 @@ const COMPANY_CONTACT_SELECT = { ...CONTACT_SELECT, access: true, allVessels: tr
 const CONTACT_ORDER = [{ main: 'desc' }, { name: 'asc' }] as const;
 
 export const VESSEL_SELECT = {
-  id: true, scheme: true, name: true, ref: true, flag: true, built: true, homePort: true, details: true, companyId: true, owner: true, active: true,
+  id: true, scheme: true, name: true, ref: true, flag: true, built: true, homePort: true, details: true, companyId: true, owner: true, active: true, invoiceEmails: true,
   shipType: { select: { code: true, name: true } }, company: { select: { id: true, name: true } },
   /** Who to reach about this ship. Empty: use the company's main contact. */
   contacts: { select: CONTACT_SELECT, orderBy: [...CONTACT_ORDER] },
@@ -23,7 +23,8 @@ export const VESSEL_SELECT = {
 const COMPANY_SELECT = {
   id: true, scheme: true, name: true, country: true, address: true, postalAddress: true, invoiceAddress: true, invoiceEmail: true,
   vat: true, registration: true, imoNumber: true, website: true, phone: true, email: true, state: true,
-  /** The company's own contacts, read-only here; the client manages them in the portal. */
+  moreEmails: true, moreInvoiceEmails: true, shipTypes: true,
+  /** The company's own contacts. */
   contacts: { select: COMPANY_CONTACT_SELECT, orderBy: [...CONTACT_ORDER] }, _count: { select: { vessels: true } },
 } satisfies Prisma.CompanySelect;
 
@@ -32,6 +33,17 @@ type ContactRow = CompanyRow['contacts'][number];
 const contactView = ({ vessels, ...c }: ContactRow) => ({ ...c, email: c.email ?? '', vesselIds: c.allVessels ? [] : vessels.map((v) => v.vesselId) });
 const companyView = ({ _count, contacts, ...c }: CompanyRow) => ({ ...c, contacts: contacts.map(contactView), vessels: _count.vessels });
 const clean = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+
+/** Email addresses in lower case, each once. Undefined (not sent) and null (emptied) stay as they are. */
+const low = (e?: string | null) => (e == null ? e : e.trim().toLowerCase());
+const lows = (l?: string[] | null) => (l ? [...new Set(l.map((e) => e.trim().toLowerCase()))] : undefined);
+/** The fields of a company as they are stored. An empty text removes what was there. */
+const companyData = ({ moreEmails, moreInvoiceEmails, shipTypes, state, email, invoiceEmail, ...text }: Omit<UpdateCompanyDto, 'name'>) => clean({
+  ...(Object.fromEntries(Object.entries(text).map(([k, v]) => [k, typeof v === 'string' ? v.trim() || null : v])) as typeof text),
+  email: low(email), invoiceEmail: low(invoiceEmail), moreEmails: lows(moreEmails), moreInvoiceEmails: lows(moreInvoiceEmails),
+  shipTypes: shipTypes ? [...new Set(shipTypes)].sort() : undefined, state: state ?? undefined,
+});
+const isDuplicate = (e: unknown) => (e as { code?: string })?.code === 'P2002';
 
 /** Companies and ships in the register: read for everyone with register.view, changes for register.manage. */
 @Injectable()
@@ -48,11 +60,31 @@ export class RegisterService {
     return this.db.shipType.findMany({ where: { scheme }, select: { code: true, name: true, note: true }, orderBy: { name: 'asc' } });
   }
 
+  /**
+   * A name can be registered a second time only for other ship types, as with a manager that runs its tankers and its
+   * bulk carriers as separate companies. Without ship types it would be impossible to tell the two apart.
+   */
+  private async assertName(scheme: SchemeKey, name: string, shipTypes: string[], exceptId?: string) {
+    const same = await this.db.company.findMany({ where: { scheme, name, ...(exceptId ? { NOT: { id: exceptId } } : {}) }, select: { shipTypes: true, vessels: { where: { active: true }, select: { shipType: { select: { code: true } } } } } });
+    if (!same.length) return;
+    const taken = new Set(same.flatMap((c) => [...c.shipTypes, ...c.vessels.map((v) => v.shipType.code)]));
+    if (!shipTypes.length) throw new ConflictException('A company with this name is already registered in this scheme. If this is another company, choose its ship types to tell them apart.');
+    if (shipTypes.some((t) => taken.has(t))) throw new ConflictException('A company with this name is already registered in this scheme for one of these ship types.');
+  }
+
+  private async assertShipTypes(scheme: SchemeKey, codes?: string[]) {
+    if (!codes?.length) return;
+    const known = new Set((await this.db.shipType.findMany({ where: { scheme }, select: { code: true } })).map((t) => t.code));
+    const bad = codes.find((c) => !known.has(c));
+    if (bad) throw new BadRequestException(`Unknown ship type "${bad}".`);
+  }
+
   async createCompany(actor: Actor, scheme: SchemeKey, dto: CreateCompanyDto) {
     const name = dto.name.trim();
-    if (await this.db.company.findFirst({ where: { scheme, name }, orderBy: { state: 'asc' } })) throw new ConflictException('A company with this name is already registered in this scheme.');
+    await this.assertShipTypes(scheme, dto.shipTypes);
+    await this.assertName(scheme, name, dto.shipTypes ?? []);
     return this.db.$transaction(async (tx) => {
-      const c = await tx.company.create({ data: { ...clean({ ...dto, invoiceEmail: dto.invoiceEmail?.toLowerCase(), email: dto.email?.toLowerCase() }), name, scheme }, select: COMPANY_SELECT });
+      const c = await tx.company.create({ data: { ...companyData(this.withoutName(dto)), name, scheme }, select: COMPANY_SELECT });
       await this.log.record(actor, { action: 'company.create', entity: 'company', entityId: c.id, scheme, after: { name } }, tx);
       return companyView(c);
     });
@@ -61,13 +93,19 @@ export class RegisterService {
   async updateCompany(actor: Actor, id: string, dto: UpdateCompanyDto) {
     const before = assertInScheme(actor, await this.db.company.findUnique({ where: { id }, select: COMPANY_SELECT }));
     const name = dto.name?.trim();
-    if (name && name !== before.name && (await this.db.company.findFirst({ where: { scheme: before.scheme, name }, orderBy: { state: 'asc' } }))) throw new ConflictException('A company with this name is already registered in this scheme.');
+    await this.assertShipTypes(before.scheme, dto.shipTypes);
+    if (name && name !== before.name) await this.assertName(before.scheme, name, dto.shipTypes ?? before.shipTypes, id);
     return this.db.$transaction(async (tx) => {
-      const c = await tx.company.update({ where: { id }, data: clean({ ...dto, name, invoiceEmail: dto.invoiceEmail?.toLowerCase(), email: dto.email?.toLowerCase() }), select: COMPANY_SELECT });
+      const c = await tx.company.update({ where: { id }, data: clean({ ...companyData(this.withoutName(dto)), name }), select: COMPANY_SELECT }).catch((e: unknown) => {
+        if (isDuplicate(e)) throw new ConflictException('A company with this name and these ship types is already registered in this scheme.');
+        throw e;
+      });
       await this.log.record(actor, { action: 'company.update', entity: 'company', entityId: id, scheme: before.scheme, before: companyView(before) as Prisma.InputJsonValue, after: companyView(c) as Prisma.InputJsonValue }, tx);
       return companyView(c);
     });
   }
+
+  private withoutName<T extends { name?: string }>({ name: _name, ...rest }: T) { return rest; }
 
   private async shipType(scheme: SchemeKey, code: string) {
     const t = await this.db.shipType.findUnique({ where: { scheme_code: { scheme, code } } });
@@ -77,25 +115,39 @@ export class RegisterService {
 
   async createVessel(actor: Actor, scheme: SchemeKey, dto: CreateVesselDto) {
     const type = await this.shipType(scheme, dto.type);
-    const ref = dto.ref.trim().toUpperCase();
-    const problem = refProblem(scheme, scheme === 'inland' && dto.type === 'terminal' ? 'terminal' : 'cargo', ref);
-    if (problem) throw new BadRequestException(problem);
+    const ref = await this.freeRef(scheme, dto.type, dto.ref);
     if (!(await this.db.company.findFirst({ where: { id: dto.companyId, scheme } }))) throw new BadRequestException('That company is not in this scheme.');
-    if (await this.db.vessel.findUnique({ where: { scheme_ref: { scheme, ref } } })) throw new ConflictException('A ship or vessel with this number is already registered.');
     return this.db.$transaction(async (tx) => {
-      const v = await tx.vessel.create({ data: { scheme, name: dto.name.trim(), ref, shipTypeId: type.id, companyId: dto.companyId, flag: dto.flag, built: dto.built, homePort: dto.homePort }, select: VESSEL_SELECT });
+      const v = await tx.vessel.create({ data: { scheme, name: dto.name.trim(), ref, shipTypeId: type.id, companyId: dto.companyId, flag: dto.flag, built: dto.built, homePort: dto.homePort, owner: dto.owner?.trim() || null, invoiceEmails: lows(dto.invoiceEmails) ?? [] }, select: VESSEL_SELECT });
       await this.log.record(actor, { action: 'vessel.create', entity: 'vessel', entityId: v.id, scheme, after: { name: v.name, ref, type: dto.type, companyId: dto.companyId } }, tx);
       return v;
     });
+  }
+
+  /** The number as it is stored, once it is well formed and not in use. */
+  private async freeRef(scheme: SchemeKey, type: string, given: string) {
+    const ref = given.trim().toUpperCase();
+    const problem = refProblem(scheme, scheme === 'inland' && type === 'terminal' ? 'terminal' : 'cargo', ref);
+    if (problem) throw new BadRequestException(problem);
+    if (await this.db.vessel.findUnique({ where: { scheme_ref: { scheme, ref } } })) throw new ConflictException('A ship or vessel with this number is already registered.');
+    return ref;
   }
 
   async updateVessel(actor: Actor, id: string, dto: UpdateVesselDto) {
     const before = assertInScheme(actor, await this.db.vessel.findUnique({ where: { id }, select: VESSEL_SELECT }));
     const type = dto.type ? await this.shipType(before.scheme, dto.type) : undefined;
     if (dto.companyId && !(await this.db.company.findFirst({ where: { id: dto.companyId, scheme: before.scheme } }))) throw new BadRequestException('That company is not in this scheme.');
+    const ref = dto.ref && dto.ref.trim().toUpperCase() !== before.ref ? await this.freeRef(before.scheme, dto.type ?? before.shipType.code, dto.ref) : undefined;
+    const logged = (v: typeof before) => ({ name: v.name, ref: v.ref, type: v.shipType.code, companyId: v.companyId, flag: v.flag, built: v.built, homePort: v.homePort, owner: v.owner, active: v.active, invoiceEmails: v.invoiceEmails });
     return this.db.$transaction(async (tx) => {
-      const v = await tx.vessel.update({ where: { id }, data: clean({ name: dto.name?.trim(), shipTypeId: type?.id, companyId: dto.companyId, flag: dto.flag, built: dto.built, homePort: dto.homePort }), select: VESSEL_SELECT });
-      await this.log.record(actor, { action: 'vessel.update', entity: 'vessel', entityId: id, scheme: before.scheme, before: { name: before.name, type: before.shipType.code, companyId: before.companyId, flag: before.flag }, after: { name: v.name, type: v.shipType.code, companyId: v.companyId, flag: v.flag } }, tx);
+      const v = await tx.vessel.update({
+        where: { id }, select: VESSEL_SELECT,
+        data: clean({
+          name: dto.name?.trim(), ref, shipTypeId: type?.id, companyId: dto.companyId ?? undefined, flag: dto.flag, built: dto.built, homePort: dto.homePort,
+          owner: typeof dto.owner === 'string' ? dto.owner.trim() || null : dto.owner, active: dto.active ?? undefined, invoiceEmails: lows(dto.invoiceEmails),
+        }),
+      });
+      await this.log.record(actor, { action: 'vessel.update', entity: 'vessel', entityId: id, scheme: before.scheme, before: logged(before), after: logged(v) }, tx);
       return v;
     });
   }
@@ -123,6 +175,61 @@ export class RegisterService {
       }, tx);
       return contactView(c);
     });
+  }
+
+  async addCompanyContact(actor: Actor, companyId: string, dto: CreateCompanyContactDto) {
+    const company = assertInScheme(actor, await this.db.company.findUnique({ where: { id: companyId }, select: { id: true, scheme: true } }));
+    const email = low(dto.email) || null;
+    if (email && (await this.db.clientContact.findFirst({ where: { companyId, email } }))) throw new ConflictException('This email address is already a contact here.');
+    return this.db.$transaction(async (tx) => {
+      // The first contact of a company is its main contact; naming another one moves the mark.
+      const main = dto.main ?? (await tx.clientContact.count({ where: { companyId } })) === 0;
+      if (main) await tx.clientContact.updateMany({ where: { companyId, main: true }, data: { main: false } });
+      const c = await tx.clientContact.create({ data: { scheme: company.scheme, companyId, name: dto.name.trim(), role: dto.role?.trim() || null, email, phone: dto.phone?.trim() || null, main }, select: COMPANY_CONTACT_SELECT });
+      await this.log.record(actor, { action: 'company.contact.add', entity: 'client_contact', entityId: c.id, scheme: company.scheme, after: { companyId, name: c.name, email } }, tx);
+      return contactView(c);
+    });
+  }
+
+  async updateCompanyContact(actor: Actor, id: string, dto: UpdateCompanyContactDto) {
+    const before = assertInScheme(actor, await this.db.clientContact.findUnique({ where: { id } }));
+    const email = dto.email === undefined ? undefined : low(dto.email) || null;
+    if (email !== undefined && email !== before.email) {
+      // The address is also how this person signs in to the portal.
+      if (before.access !== 'None') throw new ConflictException('This person signs in to the client portal with this email address, so it cannot be changed here.');
+      if (email && (await this.db.clientContact.findFirst({ where: { companyId: before.companyId, email } }))) throw new ConflictException('This email address is already a contact here.');
+    }
+    if (dto.main === false && before.main) throw new BadRequestException('Make another contact the main contact instead.');
+    return this.db.$transaction(async (tx) => {
+      if (dto.main && !before.main) {
+        await tx.clientContact.updateMany({ where: { companyId: before.companyId, main: true }, data: { main: false } });
+        // The main contact covers the whole fleet.
+        await tx.clientContactVessel.deleteMany({ where: { contactId: id } });
+      }
+      const text = (v?: string | null) => (v === undefined ? undefined : v?.trim() || null);
+      const c = await tx.clientContact.update({ where: { id }, data: clean({ name: dto.name?.trim(), role: text(dto.role), email, phone: text(dto.phone), ...(dto.main ? { main: true, allVessels: true } : {}) }), select: COMPANY_CONTACT_SELECT });
+      const logged = (x: { name: string; role: string | null; email: string | null; phone: string | null; main: boolean }) => ({ name: x.name, role: x.role, email: x.email, phone: x.phone, main: x.main });
+      await this.log.record(actor, { action: 'company.contact.update', entity: 'client_contact', entityId: id, scheme: before.scheme, before: logged(before), after: logged(c) }, tx);
+      return contactView(c);
+    });
+  }
+
+  async removeCompanyContact(actor: Actor, id: string) {
+    const before = assertInScheme(actor, await this.db.clientContact.findUnique({ where: { id } }));
+    if (before.access !== 'None') throw new ConflictException('This person has access to the client portal, so the contact cannot be removed here.');
+    await this.db.$transaction(async (tx) => {
+      await tx.clientContact.delete({ where: { id } });
+      // Keep a main contact while any remain; it covers the whole fleet.
+      if (before.main) {
+        const next = await tx.clientContact.findFirst({ where: { companyId: before.companyId }, orderBy: { name: 'asc' } });
+        if (next) {
+          await tx.clientContactVessel.deleteMany({ where: { contactId: next.id } });
+          await tx.clientContact.update({ where: { id: next.id }, data: { main: true, allVessels: true } });
+        }
+      }
+      await this.log.record(actor, { action: 'company.contact.remove', entity: 'client_contact', entityId: id, scheme: before.scheme, before: { companyId: before.companyId, name: before.name, email: before.email } }, tx);
+    });
+    return { ok: true };
   }
 
   private async vesselFor(actor: Actor, id: string) {

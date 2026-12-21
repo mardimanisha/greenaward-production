@@ -10,6 +10,7 @@ import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
 import {
   issueCertificate, labelCertificate, markAmendmentsSent, reviewCertificate, revokeCertificate, sendCertificate,
+  type RegisterVessel,
 } from '@/lib/api-data';
 import { fmtDate, relDays, TODAY } from '@/lib/format';
 import { amendments, awaitingLevel, certificates, certStatus, certStatusLabel, certTone, invoices, portOf, type Certificate } from '@/lib/operations';
@@ -69,6 +70,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const month = TODAY.slice(0, 7);
   const am = amendments(S, month, ops);
   const certPrint = useCertPrint();
+  const companyOf = (c: Certificate) => companies.find((x) => (c.companyId ? x.id === c.companyId : x.name === c.company));
   /** What the certificate shows, from the register and the completed surveys (as on the example certificates). */
   const sheetOf = (c: Certificate): CertSheet => {
     const v = S.vessels.find((x) => x.id === c.vesselId);
@@ -80,8 +82,11 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
     return {
       scheme, cert: c, holder: v?.name ?? c.company, owner: v?.owner ?? v?.company ?? c.company, manager: c.company,
       refLabel: v?.type === 'terminal' ? 'Site ID' : S.idLabel, ref: v?.ref ?? '',
-      address: companies.find((x) => x.name === c.company)?.address ?? undefined,
-      officeTypes: c.kind === 'Office' ? [...new Set(S.vessels.filter((x) => x.company === c.company).map((x) => OFFICE_LABEL[x.type]).filter(Boolean))] : undefined,
+      address: companyOf(c)?.address ?? undefined,
+      officeTypes: c.kind === 'Office' ? [...new Set([
+        ...(companyOf(c)?.shipTypes ?? []),
+        ...(S.vessels as RegisterVessel[]).filter((x) => (c.companyId && x.companyId ? x.companyId === c.companyId : x.company === c.company)).map((x) => x.type),
+      ].map((t) => OFFICE_LABEL[t]).filter(Boolean))] : undefined,
       surveys,
     };
   };

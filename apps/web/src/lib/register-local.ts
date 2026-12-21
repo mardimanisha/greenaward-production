@@ -7,7 +7,9 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Vessel } from '@gaf/checklist-schema';
-import type { Company, CompanyInput, ContactInfo, ContactInput } from './api-data';
+import type { Company, CompanyInput, ContactInfo, ContactInput, RegisterVessel } from './api-data';
+import { addContact, changeContact, removeContact } from './contacts';
+import { SCHEMES, isSchemeKey } from './schemes';
 import { readJson, writeStorage } from './storage';
 
 type Details = Omit<Company, 'id' | 'name' | 'vessels' | 'contacts'>;
@@ -55,18 +57,20 @@ interface Store {
   added: Company[];
   /** Ship id → its contacts, once someone changed them. */
   ships: Record<string, ContactInfo[]>;
+  /** Company id → its contacts, once someone changed them. */
+  people: Record<string, ContactInfo[]>;
 }
 const KEY = 'gaf-register-v1';
 const CHANGED = 'gaf-register-changed';
-const EMPTY: Store = { edits: {}, added: [], ships: {} };
+const EMPTY: Store = { edits: {}, added: [], ships: {}, people: {} };
 const read = (): Store => ({ ...EMPTY, ...(readJson<Partial<Store>>(KEY) ?? {}) });
-const NONE: Details = { country: null, address: null, postalAddress: null, invoiceAddress: null, invoiceEmail: null, vat: null, registration: null, imoNumber: null, website: null, phone: null, email: null };
+const NONE: Details = { country: null, address: null, postalAddress: null, invoiceAddress: null, invoiceEmail: null, vat: null, registration: null, imoNumber: null, website: null, phone: null, email: null, moreEmails: [], moreInvoiceEmails: [], shipTypes: [] };
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 let seq = 0;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}${(seq += 1)}`;
 
 /** One workspace's companies and ship contacts for the preview. `vessels` is the workspace's register. */
-export function useLocalRegister(scheme: string, vessels: Pick<Vessel, 'id' | 'ref' | 'company'>[]) {
+export function useLocalRegister(scheme: string, vessels: Pick<RegisterVessel, 'id' | 'ref' | 'company' | 'companyId'>[]) {
   const [store, setStore] = useState<Store>(EMPTY);
   useEffect(() => {
     const load = () => setStore(read());
@@ -81,44 +85,51 @@ export function useLocalRegister(scheme: string, vessels: Pick<Vessel, 'id' | 'r
     window.dispatchEvent(new Event(CHANGED));
   }, []);
 
+  /** A ship moved in this browser says which company it belongs to; the sample ships only carry its name. */
+  const companyIdOf = useCallback((v: Pick<RegisterVessel, 'company' | 'companyId'>) => v.companyId ?? `local-${scheme}-${slug(v.company)}`, [scheme]);
+
   const companies = useMemo<Company[]>(() => {
-    const names = [...new Set(vessels.map((v) => v.company))];
+    const samples = isSchemeKey(scheme) ? SCHEMES[scheme].vessels : [];
+    const names = [...new Set([...samples, ...vessels.filter((v) => !v.companyId)].map((v) => v.company))];
+    const count = (id: string) => vessels.filter((v) => companyIdOf(v) === id).length;
     const base = names.map((name): Company => {
       const id = `local-${scheme}-${slug(name)}`;
       const s = SAMPLE_COMPANIES[name];
       return {
-        ...NONE, ...s?.details, ...store.edits[id], id, name: store.edits[id]?.name ?? name, contacts: s?.contacts ?? [], vessels: vessels.filter((v) => v.company === name).length,
+        ...NONE, ...s?.details, ...store.edits[id], id, name: store.edits[id]?.name ?? name, aka: name, state: store.edits[id]?.state ?? 'active', contacts: store.people[id] ?? s?.contacts ?? [], vessels: count(id),
       };
     });
-    const added = store.added.filter((a) => a.id.startsWith(`local-${scheme}-`)).map((a) => ({ ...a, ...store.edits[a.id], vessels: vessels.filter((v) => v.company === (store.edits[a.id]?.name ?? a.name)).length }));
+    const added = store.added.filter((a) => a.id.startsWith(`local-${scheme}-`)).map((a) => ({
+      // The sample certificates know companies by name only: a second company with the same name has none of them.
+      ...a, ...store.edits[a.id], aka: names.includes(a.name) || store.added.some((x) => x !== a && x.name === a.name) ? '' : a.name,
+      contacts: store.people[a.id] ?? [], vessels: count(a.id) }));
     return [...base, ...added].sort((a, b) => a.name.localeCompare(b.name));
-  }, [scheme, vessels, store]);
+  }, [scheme, vessels, store, companyIdOf]);
+  const people = (s: Store, id: string) => s.people[id] ?? companies.find((x) => x.id === id)?.contacts ?? [];
 
   const shipContacts = useCallback((v: Pick<Vessel, 'id' | 'ref'>): ContactInfo[] => store.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], [store.ships]);
 
   return {
     companies,
+    companyIdOf,
     shipContacts,
+    addCompanyContact: (id: string, input: ContactInput) => save((s) => ({ ...s, people: { ...s.people, [id]: addContact(people(s, id), newId('cc'), input) } })),
+    updateCompanyContact: (id: string, contactId: string, input: Partial<ContactInput>) => save((s) => ({ ...s, people: { ...s.people, [id]: changeContact(people(s, id), contactId, input) } })),
+    removeCompanyContact: (id: string, contactId: string) => save((s) => ({ ...s, people: { ...s.people, [id]: removeContact(people(s, id), contactId) } })),
     saveCompany: (id: string | null, input: CompanyInput & { name: string }): Company => {
       if (id) { save((s) => ({ ...s, edits: { ...s.edits, [id]: { ...s.edits[id], ...input } } })); return companies.find((x) => x.id === id)!; }
-      const created: Company = { ...NONE, ...input, id: `local-${scheme}-${newId('new')}`, vessels: 0, contacts: [] };
+      const created: Company = { ...NONE, state: 'active', ...input, id: `local-${scheme}-${newId('new')}`, vessels: 0, contacts: [] };
       save((s) => ({ ...s, added: [...s.added, created] }));
       return created;
     },
     addShipContact: (v: Pick<Vessel, 'id' | 'ref'>, input: ContactInput) => save((s) => {
-      const list = s.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [];
-      const main = input.main ?? list.length === 0;
-      const next = list.map((x) => (main ? { ...x, main: false } : x));
-      return { ...s, ships: { ...s.ships, [v.id]: [...next, { id: newId('vc'), name: input.name, role: input.role ?? null, email: input.email.toLowerCase(), phone: input.phone ?? null, main }] } };
+      return { ...s, ships: { ...s.ships, [v.id]: addContact(s.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], newId('vc'), input) } };
     }),
     updateShipContact: (v: Pick<Vessel, 'id' | 'ref'>, id: string, input: Partial<ContactInput>) => save((s) => {
-      const list = s.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [];
-      return { ...s, ships: { ...s.ships, [v.id]: list.map((x) => (x.id === id ? { ...x, ...input, email: input.email?.toLowerCase() ?? x.email, role: input.role ?? x.role, phone: input.phone ?? x.phone, main: input.main ?? x.main } : input.main ? { ...x, main: false } : x)) } };
+      return { ...s, ships: { ...s.ships, [v.id]: changeContact(s.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], id, input) } };
     }),
     removeShipContact: (v: Pick<Vessel, 'id' | 'ref'>, id: string) => save((s) => {
-      const list = (s.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? []).filter((x) => x.id !== id);
-      if (list.length && !list.some((x) => x.main)) list[0] = { ...list[0], main: true };
-      return { ...s, ships: { ...s.ships, [v.id]: list } };
+      return { ...s, ships: { ...s.ships, [v.id]: removeContact(s.ships[v.id] ?? SAMPLE_SHIP_CONTACTS[v.ref] ?? [], id) } };
     }),
   };
 }

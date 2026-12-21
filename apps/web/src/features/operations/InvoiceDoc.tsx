@@ -7,14 +7,14 @@ import { fmtDate } from '@/lib/format';
 import { money, type Invoice } from '@/lib/operations';
 import type { Company } from '@/lib/api-data';
 
-export interface InvoiceParty { company: Company | undefined; ship?: string }
+export interface InvoiceParty { company: Company | undefined; ship?: string; /** Where this invoice goes: the ship's own invoice addresses, or the company's. */ emails?: string[] }
 
 const dueOn = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 30 * 864e5).toISOString().slice(0, 10);
 
 /** The invoice as a page: used for the preview on screen and for the PDF (the browser's "Save as PDF"). */
 function InvoicePage({ i, party, scheme }: { i: Invoice; party: InvoiceParty; scheme: 'sea' | 'inland' }) {
   const c = party.company;
-  const address = (c?.invoiceAddress || c?.address || '').split(/\n|,\s*/).filter(Boolean);
+  const address = (c?.invoiceAddress || c?.address || '').split(/\n/.test(c?.invoiceAddress || c?.address || '') ? /\n/ : /,\s*/).filter(Boolean);
   return (
     <div className="inv-doc">
       <header className="inv-head">
@@ -22,7 +22,7 @@ function InvoicePage({ i, party, scheme }: { i: Invoice; party: InvoiceParty; sc
         <div className="inv-title">INVOICE<div className="mono small">{i.no === '–' ? 'Not numbered yet' : i.no}</div></div>
       </header>
       <section className="inv-to">
-        <div><div className="small muted">Invoice to</div><b>{i.company}</b>{address.map((l) => <div key={l}>{l}</div>)}{c?.vat ? <div className="small">VAT {c.vat}</div> : null}{c?.invoiceEmail ? <div className="small">{c.invoiceEmail}</div> : null}</div>
+        <div><div className="small muted">Invoice to</div><b>{i.company}</b>{address.map((l) => <div key={l}>{l}</div>)}{c?.vat ? <div className="small">VAT {c.vat}</div> : null}{party.emails?.map((e) => <div className="small" key={e}>{e}</div>)}</div>
         <dl className="inv-dl">
           <div><dt>Invoice date</dt><dd>{fmtDate(i.date)}</dd></div>
           <div><dt>Payment due</dt><dd>{fmtDate(dueOn(i.date))}</dd></div>

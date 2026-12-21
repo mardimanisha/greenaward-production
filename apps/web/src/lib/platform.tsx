@@ -213,15 +213,16 @@ const withTypes = (scheme: SchemeKey, e: { shipTypes?: SchemeConfig['shipTypes']
 export function useWorkspace(scheme: SchemeKey): WorkspaceProps {
   const { data, remote, setRegister, setCertificates, setInvoices, indexes, user, update, toast } = usePlatform();
   const registered = data[scheme].registered;
+  const shipEdits = data[scheme].shipEdits;
   const typeEdits = { shipTypes: data[scheme].shipTypes, auditTypes: data[scheme].auditTypes };
   const api = remote?.[scheme];
   // The register is the starting list plus ships accepted from applications; with the API on, the API's register.
   const S = useMemo(
     () => (api
       ? { ...SCHEMES[scheme], ...withTypes(scheme, { ...typeEdits, shipTypes: typeEdits.shipTypes ?? api.shipTypes }), vessels: api.vessels, people: api.auditors.map((a) => a.name), certs: api.certs, amendmentsSent: api.amendmentsSent, invs: api.invs }
-      : { ...SCHEMES[scheme], ...withTypes(scheme, typeEdits), vessels: [...SCHEMES[scheme].vessels, ...registered] }),
+      : { ...SCHEMES[scheme], ...withTypes(scheme, typeEdits), vessels: [...SCHEMES[scheme].vessels, ...registered].map((v) => (shipEdits?.[v.id] ? { ...v, ...shipEdits[v.id] } : v)) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scheme, registered, api, typeEdits.shipTypes, typeEdits.auditTypes],
+    [scheme, registered, shipEdits, api, typeEdits.shipTypes, typeEdits.auditTypes],
   );
   // Checklist versions whose start date has come count as assigned.
   const own = data[scheme];

@@ -14,25 +14,29 @@ export interface Recipient { email: string; name: string; role: string; main: bo
 export async function vesselRecipients(db: PrismaClient, vesselId: string): Promise<Recipient[]> {
   const v = await db.vessel.findUnique({
     where: { id: vesselId },
-    select: { contacts: true, company: { select: { name: true, email: true, invoiceEmail: true, contacts: { where: { OR: [{ allVessels: true }, { vessels: { some: { vesselId } } }] } } } } },
+    select: { contacts: true, company: { select: { name: true, email: true, moreEmails: true, contacts: { where: { OR: [{ allVessels: true }, { vessels: { some: { vesselId } } }] } } } } },
   });
   if (!v) return [];
   const list = [
     ...v.contacts.map((c) => ({ email: c.email, name: c.name, role: c.role ? `Vessel: ${c.role}` : 'Vessel contact', main: c.main })),
     ...v.company.contacts.map((c) => ({ email: c.email, name: c.name, role: c.role ?? (c.main ? 'Main contact' : 'Company contact'), main: c.main })),
-    ...(v.company.email ? [{ email: v.company.email, name: v.company.name, role: 'Company address', main: false }] : []),
+    ...[v.company.email, ...v.company.moreEmails].map((email) => ({ email, name: v.company.name, role: 'Company address', main: false })),
   ];
   return dedupe(list);
 }
 
-/** People for a company-level email: contacts who cover all of the company's vessels. For invoices, the invoice address alone when the company has one. */
-export async function companyRecipients(db: PrismaClient, companyId: string, opts: { invoice?: boolean } = {}): Promise<Recipient[]> {
-  const c = await db.company.findUnique({ where: { id: companyId }, select: { name: true, email: true, invoiceEmail: true, contacts: { where: { allVessels: true } } } });
+/** People for a company-level email: contacts who cover all of the company's vessels. For invoices, the ship's own invoice addresses, or else the company's, when there are any. */
+export async function companyRecipients(db: PrismaClient, companyId: string, opts: { invoice?: boolean; vesselId?: string | null } = {}): Promise<Recipient[]> {
+  const c = await db.company.findUnique({ where: { id: companyId }, select: { name: true, email: true, moreEmails: true, invoiceEmail: true, moreInvoiceEmails: true, contacts: { where: { allVessels: true } } } });
   if (!c) return [];
-  if (opts.invoice && c.invoiceEmail) return [{ email: c.invoiceEmail.trim().toLowerCase(), name: `${c.name} (accounts)`, role: 'Invoice address', main: true }];
+  if (opts.invoice) {
+    const ship = opts.vesselId ? await db.vessel.findFirst({ where: { id: opts.vesselId, companyId }, select: { invoiceEmails: true } }) : null;
+    const own = ship?.invoiceEmails.length ? ship.invoiceEmails : [c.invoiceEmail, ...c.moreInvoiceEmails].filter((e): e is string => !!e);
+    if (own.length) return dedupe(own.map((email) => ({ email, name: `${c.name} (accounts)`, role: 'Invoice address', main: true })));
+  }
   return dedupe([
     ...c.contacts.map((x) => ({ email: x.email, name: x.name, role: x.role ?? (x.main ? 'Main contact' : 'Company contact'), main: x.main })),
-    ...(c.email ? [{ email: c.email, name: c.name, role: 'Company address', main: false }] : []),
+    ...[c.email, ...c.moreEmails].map((email) => ({ email, name: c.name, role: 'Company address', main: false })),
   ]);
 }
 

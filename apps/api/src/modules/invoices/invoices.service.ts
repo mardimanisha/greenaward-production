@@ -160,7 +160,7 @@ export class InvoicesService {
     }, { remindedAt: new Date() }).then(async (v) => {
       const overdue = Math.floor((Date.now() - Date.parse(`${v.due}T00:00:00Z`)) / 86_400_000);
       const emailedTo = await this.mail.send(invoiceReminder({
-        to: defaultTo(await companyRecipients(this.db, v.company.id, { invoice: true })), scheme: v.scheme, number: v.number, company: v.company.name, description: v.description,
+        to: defaultTo(await companyRecipients(this.db, v.company.id, { invoice: true, vesselId: v.vessel?.id })), scheme: v.scheme, number: v.number, company: v.company.name, description: v.description,
         amount: new Intl.NumberFormat('en-GB', { style: 'currency', currency: v.currency }).format(v.amount), issued: v.date!, due: v.due!, overdueDays: Math.max(0, overdue),
       }));
       return { ...v, emailedTo };

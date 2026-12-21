@@ -13,7 +13,8 @@ import type { WasteAction } from './ship-waste';
 
 export interface Auditor { userId: string; name: string }
 /** A ship in the register, with what the audit screens do not need. */
-export type RegisterVessel = Vessel & { companyId?: string; built?: number | null; homePort?: string | null; contacts?: ContactInfo[]; /** False once the ship has left the programme. */ active?: boolean };
+export type RegisterVessel = Vessel & { companyId?: string; built?: number | null; homePort?: string | null; contacts?: ContactInfo[]; /** False once the ship has left the programme. */ active?: boolean;
+  /** Where this ship's invoices go instead of the company's invoice address. Missing in an API from before it. */ invoiceEmails?: string[] };
 /** Still in the programme. Planning, searches and counts leave the others out. */
 export const isActive = (v: Vessel) => (v as RegisterVessel).active !== false;
 export type CompanyState = 'active' | 'inactive' | 'withdrawn';
@@ -23,17 +24,25 @@ export interface ContactInfo {
   /** Company contacts: covers every vessel of the company, or only vesselIds (company-to-vessel access). */
   allVessels?: boolean; vesselIds?: string[]; access?: 'None' | 'Invited' | 'Active' | 'Suspended';
 }
-export type ContactInput = { name: string; role?: string; email: string; phone?: string; main?: boolean };
+export type ContactInput = { name: string; role?: string; email?: string; phone?: string; main?: boolean };
 export interface Company {
   /** Its standing in the register. Not set on the sample companies of the preview. */
   state?: CompanyState;
   id: string; name: string; country: string | null; address: string | null; postalAddress: string | null; invoiceAddress: string | null;
   invoiceEmail: string | null; vat: string | null; registration: string | null; imoNumber: string | null; website: string | null;
   phone: string | null; email: string | null; vessels: number;
-  /** The company's own contacts. Read-only in the register; the client keeps them in the portal. */
+  /** More general and invoice addresses, and the ship types the company is registered for. Missing in an API from before them. */
+  moreEmails?: string[]; moreInvoiceEmails?: string[]; shipTypes?: string[];
+  /** The company's own contacts. */
   contacts?: ContactInfo[];
+  /** Role preview: the name on the sample certificates, when the company was renamed here. */
+  aka?: string;
 }
-export type CompanyInput = Partial<Omit<Company, 'id' | 'vessels' | 'contacts' | 'state'>>;
+export type CompanyInput = Partial<Omit<Company, 'id' | 'vessels' | 'contacts' | 'state' | 'aka'>> & { state?: 'active' | 'inactive' };
+/** Inactive and withdrawn mean the same here: not taking part any more. */
+export const companyState = (c: Pick<Company, 'state'>): 'active' | 'inactive' => ((c.state ?? 'active') === 'active' ? 'active' : 'inactive');
+/** An API from before the company details came sends no `moreEmails`; the fields that came with them are then left out. */
+export const registerTools = (companies: Company[]) => !companies.length || companies.some((c) => Array.isArray(c.moreEmails));
 export interface ApiScheme { patch: Partial<SchemeData>; vessels: RegisterVessel[]; auditors: Auditor[]; companies: Company[]; shipTypes?: ShipType[]; certs: Certificate[]; amendmentsSent: Record<string, string>; invs: Invoice[] }
 
 /** An audit as the API sends it: the console's shape plus the sign-in user id and answer versions. */
@@ -57,7 +66,7 @@ export type ApiAudit = Audit & {
   documents?: { agenda: string | null; note: string | null; report: string | null; letter: string | null; notes: string | null };
 };
 
-interface ApiVessel { id: string; name: string; ref: string; flag: string | null; built?: number | null; homePort?: string | null; owner?: string | null; active?: boolean; companyId?: string; contacts?: ContactInfo[]; shipType: { code: string }; company: { name: string } }
+interface ApiVessel { id: string; name: string; ref: string; flag: string | null; built?: number | null; homePort?: string | null; owner?: string | null; active?: boolean; companyId?: string; contacts?: ContactInfo[]; invoiceEmails?: string[]; shipType: { code: string }; company: { name: string } }
 interface ApiApplication {
   id: string; ref: string; programme: string; status: string; stage: number; received: string; contact: string | null; note: string | null;
   company: { name: string; email: string | null };
@@ -81,7 +90,7 @@ interface ApiMatrix {
   scheduled?: { shipType: string; auditType: string; checklistId: string; from: string }[];
 }
 
-export const toVessel = (v: ApiVessel): RegisterVessel => ({ id: v.id, name: v.name, type: v.shipType.code, ref: v.ref, company: v.company.name, flag: v.flag ?? '', companyId: v.companyId, built: v.built, homePort: v.homePort, owner: v.owner ?? undefined, active: v.active, contacts: v.contacts });
+export const toVessel = (v: ApiVessel): RegisterVessel => ({ id: v.id, name: v.name, type: v.shipType.code, ref: v.ref, company: v.company.name, flag: v.flag ?? '', companyId: v.companyId, built: v.built, homePort: v.homePort, owner: v.owner ?? undefined, active: v.active, contacts: v.contacts, invoiceEmails: v.invoiceEmails });
 
 /**
  * The API's application as the console's inbox shows it. Green Award's first review is "Under review"; once it has been
@@ -111,7 +120,7 @@ export function toCertificate(c: ApiCertificate): Certificate {
   const change = [...c.events].reverse().find((e) => e.kind === 'Date change');
   const old = splitLevel(c.level);
   return {
-    id: c.id, no: c.number, vesselId: c.vessel?.id, company: c.company.name, kind: c.scope === 'office' ? 'Office' : 'Ship', level: old.level, platinum: c.platinum ?? old.platinum,
+    id: c.id, no: c.number, vesselId: c.vessel?.id, company: c.company.name, companyId: c.company.id, kind: c.scope === 'office' ? 'Office' : 'Ship', level: old.level, platinum: c.platinum ?? old.platinum,
     issued: c.issued, expires: c.expires, version: c.version, intermediate: c.intermediate, ghg: c.ghgLabel ?? undefined,
     // An end date set later by a date change wins over an older extension.
     extendedTo: c.extendedTo && c.extendedTo > c.expires ? c.extendedTo : undefined,
@@ -335,13 +344,19 @@ export const createCompany = (scheme: SchemeKey, body: CompanyInput & { name: st
 export const setContactVessels = (contactId: string, allVessels: boolean, vesselIds: string[] = []) =>
   api<ContactInfo>(`/company-contacts/${contactId}/vessels`, { method: 'PUT', body: allVessels ? { allVessels } : { allVessels, vesselIds } });
 export const updateCompany = (id: string, body: CompanyInput) => api<Company>(`/companies/${id}`, { method: 'PATCH', body });
-export interface VesselInput { name: string; ref: string; type: string; companyId: string; flag?: string; built?: number; homePort?: string }
+export const addCompanyContact = (companyId: string, body: ContactInput) => api<ContactInfo>(`/companies/${companyId}/contacts`, { method: 'POST', body });
+export const updateCompanyContact = (id: string, body: Partial<ContactInput>) => api<ContactInfo>(`/company-contacts/${id}`, { method: 'PATCH', body });
+export const removeCompanyContact = (id: string) => api<{ ok: true }>(`/company-contacts/${id}`, { method: 'DELETE' });
+export interface VesselInput {
+  name: string; ref: string; type: string; companyId: string; flag?: string | null; built?: number | null; homePort?: string | null;
+  owner?: string | null; active?: boolean; invoiceEmails?: string[];
+}
 export const createVessel = (scheme: SchemeKey, body: VesselInput) => api<ApiVessel>(`/${scheme}/vessels`, { method: 'POST', body }).then(toVessel);
 export const addVesselContact = (vesselId: string, body: ContactInput) => api<ContactInfo>(`/vessels/${vesselId}/contacts`, { method: 'POST', body });
 export const updateVesselContact = (id: string, body: Partial<ContactInput>) => api<ContactInfo>(`/vessel-contacts/${id}`, { method: 'PATCH', body });
 export const removeVesselContact = (id: string) => api<{ ok: true }>(`/vessel-contacts/${id}`, { method: 'DELETE' });
 export const getVessel = (id: string) => api<ApiVessel>(`/vessels/${id}`).then(toVessel);
-export const updateVessel = (id: string, body: Partial<Omit<VesselInput, 'ref'>>) => api<ApiVessel>(`/vessels/${id}`, { method: 'PATCH', body }).then(toVessel);
+export const updateVessel = (id: string, body: Partial<VesselInput>) => api<ApiVessel>(`/vessels/${id}`, { method: 'PATCH', body }).then(toVessel);
 
 /* ---------- ship waste (sea) ---------- */
 /** An API from before the verification steps leaves `na` out. */
@@ -383,16 +398,16 @@ interface ApiInvoice {
 }
 interface ApiInvoices {
   invoices: ApiInvoice[];
-  toRaise: { key: string; auditId: string | null; applicationId: string | null; company: { name: string }; vessel: { id: string; name: string } | null; what: string; date: string; net: number; vat: number }[];
+  toRaise: { key: string; auditId: string | null; applicationId: string | null; company: { id?: string; name: string }; vessel: { id: string; name: string } | null; what: string; date: string; net: number; vat: number }[];
 }
 const toInvoice = (i: ApiInvoice): Invoice => ({
-  id: i.id, no: i.number, company: i.company.name, vesselId: i.vessel?.id, what: i.description, date: i.date, net: i.net, vat: i.vat, status: i.status, remindedOn: i.remindedOn ?? undefined,
+  id: i.id, no: i.number, company: i.company.name, companyId: i.company.id, vesselId: i.vessel?.id, what: i.description, date: i.date, net: i.net, vat: i.vat, status: i.status, remindedOn: i.remindedOn ?? undefined,
 });
 /** Invoices waiting to be raised come first as "To raise"; the raised, exported and paid ones follow. */
 function toInvoices(r: ApiInvoices | undefined): Invoice[] {
   if (!r) return [];
   const waiting: Invoice[] = r.toRaise.map((w) => ({
-    id: `raise-${w.key}`, no: '–', company: w.company.name, vesselId: w.vessel?.id, what: w.what, date: w.date, net: w.net, vat: w.vat, status: 'To raise',
+    id: `raise-${w.key}`, no: '–', company: w.company.name, companyId: w.company.id, vesselId: w.vessel?.id, what: w.what, date: w.date, net: w.net, vat: w.vat, status: 'To raise',
     raise: w.auditId ? { auditId: w.auditId } : { applicationId: w.applicationId ?? undefined },
   }));
   return [...waiting, ...r.invoices.map(toInvoice)];

@@ -16,7 +16,7 @@ import { certificates, certStatus, invoices } from '@/lib/operations';
 import { extensions } from '@/lib/extensions';
 import { useOps } from '@/lib/ops-store';
 import { useLocalRegister } from '@/lib/register-local';
-import { isActive } from '@/lib/api-data';
+import { companyState, isActive } from '@/lib/api-data';
 import { SCHEMES } from '@/lib/schemes';
 import { clearOfflineAccount, useStaff } from '@/lib/staff';
 import { clearSnapshots } from '@/lib/snapshots';
@@ -31,7 +31,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
 }) {
   const { S, sd, ix, user, remote, companies } = useWorkspace(scheme);
   const local = useLocalRegister(scheme, S.vessels);
-  const companyCount = (remote ? companies.filter((c) => (c.state ?? 'active') === 'active') : local.companies).length;
+  const companyCount = (remote ? companies : local.companies).filter((c) => companyState(c) === 'active').length;
   const { reset } = usePlatform();
   const [menu, setMenu] = useState(false);
   const label = scheme === 'sea' ? 'Seagoing' : 'Inland';
@@ -88,6 +88,11 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       { id: 'users' as PageId, label: t('nav.users'), icon: 'users' as IconName, href: routes.users(scheme), badge: requests || '', counts: 'access requests', tone: 'warn' },
     ] },
   ];
+  // Certification works from the companies and ships all day: for those roles the register comes right after the overview.
+  if (user.roles.some((r) => r === 'cert-manager' || r === 'cert-officer')) {
+    const at = allGroups.findIndex((g) => g.items.some((it) => it.id === 'companies'));
+    allGroups.splice(1, 0, ...allGroups.splice(at, 1));
+  }
   // Each person only sees the pages their roles include; empty groups disappear.
   const groups = allGroups.map((g) => ({ ...g, items: g.items.filter((it) => canOpen(user, it.id) && (!PAGE_SCHEME[it.id] || PAGE_SCHEME[it.id] === scheme)) })).filter((g) => g.items.length);
 

@@ -5,6 +5,7 @@
 import { applies, makeIndex, type Answer, type Audit, type AuditStatus, type BankIndex, type Checklist, type ChecklistData, type Element, type Engine, type Question, type SchemeKey, type Scope, type Section, type Vessel, type WasteRecord } from '@gaf/checklist-schema';
 import { limitsFor, type EngineConfig } from '@gaf/scoring-engine';
 import { sampleApplications, type Application } from './applications';
+import type { RegisterVessel } from './api-data';
 import type { ScheduledChecklist } from './assignments';
 import { SCHEMES, type AuditType, type ShipType } from './schemes';
 
@@ -25,6 +26,8 @@ export interface SchemeData {
   waste?: WasteRecord[];
   /** Ships added by accepting an application. */
   registered: Vessel[];
+  /** Role preview: ship details changed on the Ships page, by ship id. */
+  shipEdits?: Record<string, Partial<RegisterVessel>>;
   seq: number;
   /** Inland: the engine table's points and option lists, as edited in the question bank (undefined = GAF defaults). */
   engineCfg?: EngineConfig;

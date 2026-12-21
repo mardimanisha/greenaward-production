@@ -212,6 +212,12 @@ model Company {
   website        String?
   phone          String?
   email          String?
+  /// More general addresses next to `email`, and more invoice addresses next to `invoice_email`.
+  moreEmails     String[]        @default([]) @map("more_emails")
+  moreInvoiceEmails String[]     @default([]) @map("more_invoice_emails")
+  /// Ship type codes this company is registered for. Two companies may share a name when these differ.
+  shipTypes      String[]        @default([]) @map("ship_types")
+  /// The console shows inactive and withdrawn as one status, Inactive; the import still keeps what the source said.
   state          CompanyState    @default(active)
   /// Id in the register Green Award exported, for records that came from it. Makes the import safe to repeat.
   externalRef    String?         @map("external_ref")
@@ -226,8 +232,8 @@ model Company {
   documents      Document[]
   wasteChecks    ShipWasteVerification[]
 
-  /// Names are unique among companies added here (partial index in the migration). Imported ones may repeat:
-  /// the source register has several offices under one name.
+  /// Name and ship types together are unique among companies added here (partial index in the migration). Imported ones
+  /// may repeat: the source register has several offices under one name.
   @@unique([scheme, externalRef])
   @@index([scheme, name])
   @@map("companies")
@@ -285,6 +291,8 @@ model Vessel {
   details      Json?
   /// Registered owner, when it is not the company that manages the ship.
   owner        String?
+  /// Where this ship's invoices go, when that is not the company's invoice address.
+  invoiceEmails String[]     @default([]) @map("invoice_emails")
   /// False once the ship has left the programme.
   active       Boolean       @default(true)
   externalRef  String?       @map("external_ref")
