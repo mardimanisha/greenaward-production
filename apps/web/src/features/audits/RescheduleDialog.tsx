@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Modal } from '@/components/Modal';
+import { realToday } from '@/lib/format';
 import { rescheduleAudit, type ApiAudit } from '@/lib/api-data';
 import { personFor, type SchemeConfig } from '@/lib/schemes';
 import { PlaceField, type PlaceValue } from '@/components/PlaceField';
@@ -22,6 +23,8 @@ export function RescheduleDialog({ S, audit, onClose, onSaved }: {
   const [notify, setNotify] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /* An audit whose date has passed keeps it until it is moved; it cannot be moved to a past date. */
+  const past = date !== audit.date && date < realToday();
   const changed = date !== audit.date || place !== (audit.place ?? '') || days !== (audit.days ?? 1);
 
   const save = async () => {
@@ -41,7 +44,8 @@ export function RescheduleDialog({ S, audit, onClose, onSaved }: {
   return (
     <Modal title="Change date, place or length" onClose={onClose}>
       <div style={{ display: 'grid', gap: 12 }}>
-        <div className="field"><label htmlFor="rs-date">Date</label><input id="rs-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div className="field"><label htmlFor="rs-date">Date</label><input id="rs-date" type="date" min={realToday()} value={date} onChange={(e) => setDate(e.target.value)} />
+          {date && past ? <span className="hint" role="alert" style={{ color: 'var(--warn)' }}>This date is in the past. Choose today or a later date.</span> : null}</div>
         <PlaceField id="rs-place" value={where} onChange={setWhere} />
         <div className="field"><label htmlFor="rs-days">Length in days</label><input id="rs-days" type="number" min={1} max={30} value={days} onChange={(e) => setDays(Math.max(1, Math.min(30, Number(e.target.value) || 1)))} /></div>
         <label className={`af-check${notify ? ' on' : ''}`}>
@@ -51,7 +55,7 @@ export function RescheduleDialog({ S, audit, onClose, onSaved }: {
         {error ? <p className="status-banner warn" role="alert">{error}</p> : null}
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={busy || !date || !changed || !placeOk} onClick={() => void save()}>{notify ? 'Save and email client' : 'Save change'}</button>
+          <button className="btn primary" disabled={busy || !date || past || !changed || !placeOk} onClick={() => void save()}>{notify ? 'Save and email client' : 'Save change'}</button>
         </div>
       </div>
     </Modal>

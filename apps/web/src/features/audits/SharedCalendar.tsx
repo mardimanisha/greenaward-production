@@ -64,12 +64,12 @@ function useVisits(scheme: SchemeKey, from: string, to: string) {
 
 /**
  * The shared calendar: every surveyor, inspector and auditor sees who attends which ship, and when.
- * `date` marks a day and opens its month (used while planning).
+ * `date` marks a day and opens its month, and `today` is the real date (used while planning; the sample data has its own).
  */
-export function SharedCalendar({ scheme, date }: { scheme: SchemeKey; date?: string }) {
+export function SharedCalendar({ scheme, date, today = TODAY }: { scheme: SchemeKey; date?: string; today?: string }) {
   const { S, user } = useWorkspace(scheme);
   const { data } = usePlatform();
-  const [month, setMonth] = useState((date || TODAY).slice(0, 7));
+  const [month, setMonth] = useState((date || today).slice(0, 7));
   const [seen, setSeen] = useState(date);
   if (seen !== date) { setSeen(date); if (date) setMonth(date.slice(0, 7)); }
   const [who, setWho] = useState('');
@@ -98,7 +98,7 @@ export function SharedCalendar({ scheme, date }: { scheme: SchemeKey; date?: str
             <option value="">Everyone</option>{people.map((p) => <option key={p} value={p}>{p}{p === user.name ? ' (you)' : ''}</option>)}
           </select>
           <button type="button" className="btn sm" onClick={() => shift(-1)}>Previous</button>
-          <button type="button" className="btn sm" onClick={() => setMonth(TODAY.slice(0, 7))}>This month</button>
+          <button type="button" className="btn sm" onClick={() => setMonth(today.slice(0, 7))}>This month</button>
           <button type="button" className="btn sm" onClick={() => shift(1)}>Next</button>
         </div>
       </div>
@@ -110,8 +110,8 @@ export function SharedCalendar({ scheme, date }: { scheme: SchemeKey; date?: str
         {days.map((d) => {
           const list = shown.filter((v) => v.date <= d && lastDay(v) >= d).sort((a, b) => person(a).localeCompare(person(b)));
           return (
-            <li key={d} className={`sc-day${d.slice(0, 7) === month ? '' : ' out'}${d === TODAY ? ' today' : ''}${d === date ? ' picked' : ''}${list.length ? '' : ' none'}`}>
-              <span className="sc-date"><span className="sc-wd">{weekday(d)} </span>{Number(d.slice(8))}{d === TODAY ? <span className="sc-today"> Today</span> : null}</span>
+            <li key={d} className={`sc-day${d.slice(0, 7) === month ? '' : ' out'}${d === today ? ' today' : ''}${d === date ? ' picked' : ''}${list.length ? '' : ' none'}`}>
+              <span className="sc-date"><span className="sc-wd">{weekday(d)} </span>{Number(d.slice(8))}{d === today ? <span className="sc-today"> Today</span> : null}</span>
               {list.map((v) => (
                 <button type="button" key={v.id} className={`sc-v${v.person === user.name ? ' me' : ''}${['Submitted', 'Approved', 'Visited'].includes(v.status) ? ' done' : ''}`} onClick={() => setOpen(v)}
                   aria-label={`${person(v)}, ${v.vessel}, ${kindOf(v)}, ${fmtDate(v.date)}`}>

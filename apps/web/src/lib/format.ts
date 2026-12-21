@@ -4,7 +4,12 @@ import type { SchemeConfig } from './schemes';
 /** Prototype "today"; replace with the real date once data comes from the API. */
 /** "Today" for the console. A fixed sample date for the sample data; the real date once data comes from the API (setLiveToday). */
 export let TODAY = '2026-11-24';
-export function setLiveToday() { TODAY = new Date().toISOString().slice(0, 10); }
+export function setLiveToday() { TODAY = realToday(); }
+/** The real date where the person is, also with the sample data: nothing is planned in the past. */
+export function realToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export function fmtDate(d?: string): string {
   if (!d) return '–';

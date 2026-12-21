@@ -11,7 +11,7 @@ import { can } from '@/lib/access';
 import { routes } from '@/lib/routes';
 import { atName, personFor, typeName } from '@/lib/schemes';
 import { availabilityOn } from '@/lib/availability';
-import { fmtDate, TODAY } from '@/lib/format';
+import { fmtDate, realToday } from '@/lib/format';
 import { engineScore } from '@gaf/scoring-engine';
 import { checklistOn, inMatrix, upcoming } from '@/lib/assignments';
 import { useOps } from '@/lib/ops-store';
@@ -46,7 +46,10 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const [vid, setVid] = useState<string | null>(preVessel);
   const [at, setAt] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [date, setDate] = useState(qs.get('date') ?? TODAY);
+  /* Planning starts on today's date; a past date (also from a link) is never used. */
+  const today = realToday();
+  const [date, setDate] = useState(() => { const d = qs.get('date'); return d && d >= today ? d : today; });
+  const past = !!date && date < today;
   const [picked, setPicked] = useState(qs.get('person') ?? '');
   const [notify, setNotify] = useState(true);
   const vessel = S.vessels.find((v) => v.id === vid);
@@ -61,7 +64,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const resolve = (atId: string) => {
     if (!vessel) return null;
     const key = `${vessel.type}|${atId}`;
-    const on = date || TODAY;
+    const on = date || today;
     const now = checklistOn(sd, key, on);
     const next = upcoming(sd, key, on)[0];
     const cl = sd.checklists.find((c) => c.id === (now ?? next?.checklistId));
@@ -81,7 +84,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const who = at ? personFor(S, at) : S.person;
   const planning = useRef(false);
   const create = async () => {
-    if (!vessel || !at || !res || !person || !placeOk || res.startsLater || planning.current) return;
+    if (!vessel || !at || !res || !person || !placeOk || past || res.startsLater || planning.current) return;
     if (remote) {
       planning.current = true;
       // Saved in the Green Award API, which pins the checklist from the matrix and gives the reference.
@@ -170,8 +173,8 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             <h2>Plan</h2>
             {/* One field under the other, with the same space between each. */}
             <div style={{ display: 'grid', gap: 14 }}>
-            <div className="field"><label htmlFor="dt">Date</label><input className="input" type="date" id="dt" value={date} onChange={(e) => setDate(e.target.value)} />
-              {res.startsLater ? <span className="hint" role="alert" style={{ color: 'var(--warn)' }}>This checklist starts on {fmtDate(res.startsLater)}. Choose that date or later.</span> : null}</div>
+            <div className="field"><label htmlFor="dt">Date</label><input className="input" type="date" id="dt" min={today} value={date} onChange={(e) => setDate(e.target.value)} />
+              {past ? <span className="hint" role="alert" style={{ color: 'var(--warn)' }}>This date is in the past. Choose today or a later date.</span> : res.startsLater ? <span className="hint" role="alert" style={{ color: 'var(--warn)' }}>This checklist starts on {fmtDate(res.startsLater)}. Choose that date or later.</span> : null}</div>
             <div className="field">
               <label htmlFor="per">{who}</label>
               <select className="input" id="per" value={person} disabled={!date || !free.length} onChange={(e) => setPicked(e.target.value)}>
@@ -186,7 +189,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
                 <span><b>Email the date to the client</b><br /><span className="small muted">To the main contacts of the {S.unit.toLowerCase()} and its company, asking them to confirm.</span></span>
               </label>
             ) : null}
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><button className="btn" onClick={() => setStep(2)}>Back</button><button className="btn primary" disabled={!person || !placeOk || !!res.startsLater} onClick={create}>{remote && notify ? 'Plan and email client' : `Plan ${S.audit.toLowerCase()}`}</button></div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><button className="btn" onClick={() => setStep(2)}>Back</button><button className="btn primary" disabled={!person || !placeOk || past || !!res.startsLater} onClick={create}>{remote && notify ? 'Plan and email client' : `Plan ${S.audit.toLowerCase()}`}</button></div>
           </div>
           <div className="card" style={{ padding: 18, display: 'grid', gap: 10, alignContent: 'start' }}>
             <h2>Summary</h2>
@@ -220,7 +223,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             })()}
           </div>
         </div>
-        <SharedCalendar scheme={scheme} date={date || undefined} />
+        <SharedCalendar scheme={scheme} date={date || undefined} today={today} />
       </>) : null}
     </>
   );

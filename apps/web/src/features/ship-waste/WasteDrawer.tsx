@@ -9,7 +9,7 @@ import { Drawer } from '@/components/Drawer';
 import { Icon } from '@/components/Icon';
 import { Modal } from '@/components/Modal';
 import { can } from '@/lib/access';
-import { fmtDate, TODAY } from '@/lib/format';
+import { fmtDate, realToday, TODAY } from '@/lib/format';
 import { routes } from '@/lib/routes';
 import type { User } from '@/lib/schemes';
 import { canDecideWaste, canTake, STEP_INFO, type WasteAction } from '@/lib/ship-waste';
@@ -215,13 +215,13 @@ function NextStep({ ship, step, criteria, user, remote, surveyors, onAct }: {
 }
 
 function PlanForm({ ship, surveyors, busy, onSave, onBack }: { ship: WasteRecord; surveyors: { userId: string; name: string }[]; busy: boolean; onSave: (a: WasteAction) => void; onBack: () => void }) {
-  const [visitOn, setVisitOn] = useState(ship.visitOn ?? '');
+  const [visitOn, setVisitOn] = useState(ship.visitOn ?? realToday());
   const [port, setPort] = useState(ship.port ?? '');
   const [verifierId, setVerifierId] = useState(ship.verifierId ?? '');
   return (
     <form className="ww-form" onSubmit={(e) => { e.preventDefault(); onSave({ kind: 'plan', visitOn, port: port.trim(), verifierId, verifier: surveyors.find((s) => s.userId === verifierId)?.name ?? '' }); }}>
       <div className="ww-fields">
-        <div className="field"><label htmlFor="ww-visit">Date of the visit</label><input className="input" type="date" id="ww-visit" required value={visitOn} onChange={(e) => setVisitOn(e.target.value)} /></div>
+        <div className="field"><label htmlFor="ww-visit">Date of the visit</label><input className="input" type="date" id="ww-visit" required min={visitOn === ship.visitOn ? undefined : realToday()} value={visitOn} onChange={(e) => setVisitOn(e.target.value)} /></div>
         <div className="field"><label htmlFor="ww-port">Port</label><input className="input" id="ww-port" maxLength={120} value={port} onChange={(e) => setPort(e.target.value)} /></div>
         <div className="field"><label htmlFor="ww-surveyor">Surveyor</label>
           <select className="input" id="ww-surveyor" value={verifierId} onChange={(e) => setVerifierId(e.target.value)}>
