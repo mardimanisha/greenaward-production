@@ -79,7 +79,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       { id: 'co2', label: t('nav.co2'), icon: 'leaf', href: routes.co2(scheme) },
     ] },
     { label: t('nav.checklistAdmin'), items: [
-      { id: 'questions' as PageId, label: t('nav.questions'), icon: 'book' as IconName, href: routes.questions(scheme), badge: sd.questions.length, counts: 'requirements' },
+      { id: 'questions' as PageId, label: t('nav.questions'), icon: 'book' as IconName, href: routes.questions(scheme), badge: sd.questions.filter((x) => !x.inactive).length, counts: 'requirements' },
       { id: 'builder' as PageId, label: t('nav.builder'), icon: 'layers' as IconName, href: routes.builder(scheme) },
       { id: 'checklists' as PageId, label: t('nav.checklists'), icon: 'list' as IconName, href: routes.checklists(scheme), badge: sd.checklists.length, counts: 'checklists' },
       { id: 'matrix' as PageId, label: t('nav.matrix'), icon: 'table' as IconName, href: routes.matrix(scheme), badge: gaps || '', counts: `${S.unit.toLowerCase()} and ${S.audit.toLowerCase()} types without a checklist`, tone: 'warn' },

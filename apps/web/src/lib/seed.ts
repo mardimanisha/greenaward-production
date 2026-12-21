@@ -2,7 +2,7 @@
  * Starting data for the front end until the API exists.
  * Checklist content is GAF's real data (public/data/gaf-checklists.json); ships, people and answers are samples.
  */
-import { applies, makeIndex, type Answer, type Audit, type AuditStatus, type BankIndex, type Checklist, type ChecklistData, type Element, type Engine, type Question, type SchemeKey, type Section, type Vessel, type WasteRecord } from '@gaf/checklist-schema';
+import { applies, makeIndex, type Answer, type Audit, type AuditStatus, type BankIndex, type Checklist, type ChecklistData, type Element, type Engine, type Question, type SchemeKey, type Scope, type Section, type Vessel, type WasteRecord } from '@gaf/checklist-schema';
 import { limitsFor, type EngineConfig } from '@gaf/scoring-engine';
 import { sampleApplications, type Application } from './applications';
 import { SCHEMES, type AuditType, type ShipType } from './schemes';
@@ -26,6 +26,9 @@ export interface SchemeData {
   /** Vessel and inspection types edited on the Types page (undefined = the built-in list). */
   shipTypes?: ShipType[];
   auditTypes?: AuditType[];
+  /** Tags and interview roles edited under Edit lists in the question bank (undefined = the starting list). */
+  tagList?: string[];
+  roleList?: Partial<Record<Scope, string[]>>;
 }
 export type PlatformData = Record<SchemeKey, SchemeData>;
 

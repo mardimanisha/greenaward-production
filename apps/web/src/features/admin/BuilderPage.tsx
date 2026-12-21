@@ -35,7 +35,9 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
   const [name, setName] = useState(base?.name ?? '');
   const [ats, setAts] = useState<string[]>(base?.auditTypes ?? []);
   const [sts, setSts] = useState<string[]>(base?.shipTypes ?? []);
-  const [sel, setSel] = useState<Set<string>>(() => new Set(base?.items ?? []));
+  const [sel, setSel] = useState<Set<string>>(() => new Set((base?.items ?? []).filter((id) => !ix.q.get(id)?.inactive)));
+  /* Requirements of the previous version that were set to inactive since: they are not carried over. */
+  const dropped = (base?.items ?? []).filter((id) => ix.q.get(id)?.inactive).length;
   const [openSec, setOpenSec] = useState<string | null>(null);
   const [openEl, setOpenEl] = useState<string | null>(null);
   const [part, setPart] = useState<RequirementType>(sea ? 'basic' : 'ranking');
@@ -45,7 +47,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
   const scope = scopes.length === 1 ? scopes[0] : sea ? null : 'ship';
   const toggle = (setter: React.Dispatch<React.SetStateAction<string[]>>, v: string) => setter((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]));
   const setMany = (ids: string[], on: boolean) => setSel((prev) => { const n = new Set(prev); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n; });
-  const pool = sd.questions.filter((q) => !scope || q.scope === scope);
+  const pool = sd.questions.filter((q) => !q.inactive && (!scope || q.scope === scope));
   const relevant = (q: Question) => !sts.length || applies(q, sts);
   const limits = useMemo(() => limitsFor(ix, [...sel]), [ix, sel]);
   const totals = Object.values(limits).reduce((a, l) => ({ max: a.max + l.max, min: a.min + l.min }), { max: 0, min: 0 });
@@ -130,6 +132,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
           <button className="btn" onClick={preselect}>Pre-select requirements that apply</button>
           <span className="hint">{sea ? 'Selects every requirement of the chosen scope (office or ship) tagged for these ship types.' : 'Selects every additional requirement (part B). Part A, engine performance, is always part of an Inland checklist.'}</span>
         </div>
+        {dropped ? <div className="notice small">{dropped} requirement{dropped === 1 ? '' : 's'} of v{base?.version} {dropped === 1 ? 'is' : 'are'} inactive now and left out of this version.</div> : null}
         {error ? <div className="pill bad" style={{ justifySelf: 'start' }}>{error}</div> : null}
       </div>
 

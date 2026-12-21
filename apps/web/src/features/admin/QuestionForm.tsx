@@ -1,23 +1,22 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { elKey, type Element, type Question, type RequirementType, type Scope, type Section } from '@gaf/checklist-schema';
+import { elementCode as codeInSection, elKey, isElementNumber, nextLetterCode, nextRequirementCode, sectionNumberError, type Element, type Question, type RequirementType, type Scope, type Section } from '@gaf/checklist-schema';
 import { useDialog } from '@/components/use-dialog';
 import type { WorkspaceProps } from '@/lib/platform';
-
-export const DEFAULT_TAGS = ['Hardware', 'Documentation', 'Procedure', 'Crew', 'Environment', 'Safety'];
+import { rolesOf, tagsOf } from './bank';
 
 /** Free tags on a requirement (hardware, documentation …): pick suggestions or type your own. */
 export function TagPicker({ value, onChange, known }: { value: string[]; onChange: (v: string[]) => void; known: string[] }) {
   const [nv, setNv] = useState('');
   const has = (t: string) => value.some((x) => x.toLowerCase() === t.toLowerCase());
   const add = (t: string) => { const v = t.trim(); if (v && !has(v)) onChange([...value, v]); setNv(''); };
-  const suggestions = [...new Set([...DEFAULT_TAGS, ...known])].filter((t) => !has(t));
+  const suggestions = known.filter((t) => !has(t));
   return (
     <div className="field"><label htmlFor="ftag">Tags</label>
       <div className="chips">
         {value.map((t) => <button type="button" key={t} className="chip on" aria-label={`Remove tag ${t}`} onClick={() => onChange(value.filter((x) => x !== t))}>{t} ×</button>)}
-        {suggestions.slice(0, 10).map((t) => <button type="button" key={t} className="chip" onClick={() => add(t)}>+ {t}</button>)}
+        {suggestions.slice(0, 20).map((t) => <button type="button" key={t} className="chip" onClick={() => add(t)}>+ {t}</button>)}
       </div>
       <div style={{ display: 'flex', gap: 6 }}>
         <input className="input" id="ftag" placeholder="Add your own tag" value={nv} onChange={(e) => setNv(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(nv); } }} />
@@ -93,6 +92,7 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
   const [text, setText] = useState(editing?.text ?? '');
   const [points, setPoints] = useState(String(editing?.points ?? 5));
   const [guidance, setGuidance] = useState(editing?.guidance ?? '');
+  const [interpretation, setInterpretation] = useState(editing?.interpretation ?? '');
   const [all, setAll] = useState(editing ? editing.ship === 'all' : !sea);
   const [ships, setShips] = useState<string[]>(editing && editing.ship !== 'all' ? editing.ship : sea ? ['oil'] : []);
   const [tags, setTags] = useState<string[]>(editing?.tags ?? []);
@@ -107,15 +107,23 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
   const elementCode = sea ? (newSection ? '__new' : element || elements[0]?.code || '__new') : sectionCode;
   const reset = (fn: () => void) => { fn(); setSection(''); setElement(''); };
   const subElements = !sea ? [...new Set(sd.questions.filter((q) => q.element === elementCode && q.subElement).map((q) => q.subElement as string))] : [];
-  const knownTags = [...new Set(sd.questions.flatMap((q) => q.tags ?? []))];
+  const knownTags = tagsOf(sd);
   /* Who can be interviewed: every role named on an element or question of this scope, most used first. */
   const qScope = editing?.scope ?? scope;
-  const knownRoles = (() => {
-    const n = new Map<string, number>();
-    for (const r of [...sd.elements.filter((e) => e.scope === qScope).flatMap((e) => e.roles ?? []), ...sd.questions.filter((q) => q.scope === qScope).flatMap((q) => q.interview ?? [])]) n.set(r, (n.get(r) ?? 0) + 1);
-    return [...n].sort((a, b) => b[1] - a[1]).map(([r]) => r);
-  })();
+  const knownRoles = rolesOf(sd, qScope);
   const inheritedRoles = editing ? ix.el.get(elKey(editing))?.roles ?? [] : elements.find((x) => x.code === elementCode)?.roles ?? [];
+
+  /* The code the requirement will get, shown while the form is filled in. */
+  const secNo = newSection ? newSecCode.trim() : sectionCode;
+  const elNo = newCode.trim();
+  const secError = sea && newSection && secNo ? sectionNumberError(type, secNo) : null;
+  const elCodeNow = !sea ? (newSection ? secNo.toUpperCase() : sectionCode)
+    : elementCode !== '__new' ? elementCode : secNo && !secError && isElementNumber(elNo) ? codeInSection(secNo, elNo) : '';
+  const codeIn = (el: string) => {
+    const codes = sd.questions.filter((x) => x.element === el && (!sea || (x.scope === scope && x.type === type))).map((x) => x.code);
+    return sea ? nextRequirementCode(el, codes) : nextLetterCode(el, codes);
+  };
+  const codeNow = elCodeNow ? codeIn(elCodeNow) : '';
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -127,7 +135,7 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
     if (editing) {
       return onSave({
         ...editing, text: text.trim(), points: t === 'ranking' ? Number(points) || 0 : undefined,
-        guidance: t === 'visual' ? guidance : editing.guidance, ship: all ? 'all' : ships, tags: tags.length ? tags : undefined,
+        guidance: t === 'visual' ? guidance : editing.guidance, interpretation: interpretation.trim() || undefined, ship: all ? 'all' : ships, tags: tags.length ? tags : undefined,
         interview: sea && interview.length ? interview : undefined,
         subElement: sea ? editing.subElement : chosenSub || undefined,
       }, {});
@@ -137,8 +145,10 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
     let elCode = elementCode;
     let newEl: Element | null = null;
     if (sea && newSection) {
-      if (!/^\d+$/.test(newSecCode) || !newSecName.trim()) return setError('Give the new section a number code and a name.');
-      secCode = newSecCode;
+      const wrong = sectionNumberError(type, secNo);
+      if (wrong) return setError(wrong);
+      if (!newSecName.trim()) return setError('Give the new section a name.');
+      secCode = secNo;
       newSec = { key: `${scope}|${type}|${secCode}`, code: secCode, name: newSecName.trim(), scope, type };
       if (ix.sec.has(newSec.key)) return setError(`Section ${secCode} already exists.`);
     }
@@ -150,25 +160,17 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
       if (ix.el.has(newEl.key)) return setError(`Section ${code} already exists.`);
     }
     if (sea && elementCode === '__new') {
-      if (!/^\d+$/.test(newCode) || !newName.trim()) return setError('Give the new element a number code and a name.');
-      elCode = newCode;
+      if (!isElementNumber(elNo) || !newName.trim()) return setError('Give the new element a number and a name.');
+      if (elements.some((x) => x.code === elNo)) return setError(`Section ${secCode} already has element ${elNo}.`);
+      elCode = codeInSection(secCode, elNo);
       newEl = { key: `${scope}|${type}|${elCode}`, code: elCode, name: newName.trim(), section: secCode, roles: [], scope, type };
-      if (ix.el.has(newEl.key)) return setError(`Element ${elCode} already exists.`);
+      if (ix.el.has(newEl.key)) return setError(`Section ${secCode} already has element ${elNo}.`);
     }
-    let code: string, id: string;
-    if (sea) {
-      const n = sd.questions.filter((x) => x.scope === scope && x.type === type && x.element === elCode).length + 1;
-      code = `${elCode}.${n + 100}`;
-      id = `${scope[0].toUpperCase()}${type[0].toUpperCase()}-${code}`;
-    } else {
-      const used = sd.questions.filter((x) => x.element === elCode).map((x) => x.code.split(' ')[1]);
-      const letter = 'abcdefghijklmnopqrstuvwxyz'.split('').find((l) => !used.includes(l)) ?? 'z';
-      code = `${elCode} ${letter}`;
-      id = `IB-${elCode}${letter}`;
-    }
+    const code = codeIn(elCode);
+    const id = sea ? `${scope[0].toUpperCase()}${type[0].toUpperCase()}-${code}` : `IB-${code.replace(' ', '')}`;
     onSave({
       id, code, scope: sea ? scope : 'ship', type: t, section: sea ? secCode : elCode, element: elCode, text: text.trim(),
-      points: t === 'ranking' ? Number(points) || 0 : undefined, guidance: t === 'visual' ? guidance : undefined,
+      points: t === 'ranking' ? Number(points) || 0 : undefined, guidance: t === 'visual' ? guidance : undefined, interpretation: interpretation.trim() || undefined,
       ship: all ? 'all' : ships, added: true, tags: tags.length ? tags : undefined, subElement: chosenSub || undefined,
       interview: sea && interview.length ? interview : undefined,
     }, { element: newEl, section: newSec });
@@ -202,8 +204,9 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
             </div>
             {sectionCode === '__new' ? (
               <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 8 }}>
-                <div className="field"><label htmlFor="fnsc">Code</label><input className="input" id="fnsc" value={newSecCode} onChange={(e) => setNewSecCode(e.target.value)} placeholder={sea ? 'e.g. 1900' : 'e.g. B80'} /></div>
+                <div className="field"><label htmlFor="fnsc">Code</label><input className="input" id="fnsc" value={newSecCode} onChange={(e) => setNewSecCode(e.target.value)} placeholder={!sea ? 'e.g. B80' : type === 'basic' ? 'e.g. 600' : type === 'visual' ? 'e.g. 8600' : 'e.g. 1900'} aria-invalid={!!secError} /></div>
                 <div className="field"><label htmlFor="fnsn">Section name</label><input className="input" id="fnsn" value={newSecName} onChange={(e) => setNewSecName(e.target.value)} /></div>
+                {sea && type !== 'visual' ? <span className="hint" style={{ gridColumn: '1 / -1', color: secError ? 'var(--bad)' : undefined }}>{secError ?? (type === 'basic' ? 'Basic sections use a number up to 999.' : 'Ranking sections use a number from 1000.')}</span> : null}
               </div>
             ) : null}
             {!sea && !newSection ? <SubElementField id="fsub" value={subEl} onChange={setSubEl} options={subElements} newName={newSubEl} onNewName={setNewSubEl} /> : null}
@@ -216,26 +219,30 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
                 </div>
                 {elementCode === '__new' ? (
                   <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 8 }}>
-                    <div className="field"><label htmlFor="fnc">Code</label><input className="input" id="fnc" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="e.g. 1810" /></div>
+                    <div className="field"><label htmlFor="fnc">Number</label><input className="input" id="fnc" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="e.g. 2" /></div>
                     <div className="field"><label htmlFor="fnn">Element name</label><input className="input" id="fnn" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
+                    <span className="hint" style={{ gridColumn: '1 / -1' }}>The number counts inside this section only: other sections can use the same one.</span>
                   </div>
                 ) : null}
               </>
             ) : null}
           </>
         ) : null}
+        {!editing ? (
+          <div className="notice small" aria-live="polite">{codeNow ? <>Code: <b className="mono">{codeNow}</b>. </> : null}{sea ? 'Section, then element, then requirement: 600.2.1 is section 600, element 2, requirement 1. Elements from GAF’s own checklists keep their code, such as 1200.' : 'The section and its next free letter.'}</div>
+        ) : null}
         {editing && !sea ? <SubElementField id="fsub" value={subEl} onChange={setSubEl} options={subElements} newName={newSubEl} onNewName={setNewSubEl} /> : null}
         <div className="field"><label htmlFor="ft">Requirement (required)</label><textarea className="input" id="ft" value={text} onChange={(e) => setText(e.target.value)} /></div>
+        <div className="field"><label htmlFor="fint">Question interpretation</label><textarea className="input" id="fint" value={interpretation} onChange={(e) => setInterpretation(e.target.value)} aria-describedby="fint-h" />
+          <span className="hint" id="fint-h">What the {qScope === 'office' ? 'auditor' : S.person.toLowerCase()} has to check, or how to read the question. Shown under it on the {S.audit.toLowerCase()} sheet.</span></div>
         {!sea || type === 'ranking' ? <div className="field"><label htmlFor="fpt">Points</label><input className="input num" style={{ maxWidth: 120 }} type="number" min={0} id="fpt" value={points} onChange={(e) => setPoints(e.target.value)} /></div> : null}
         {sea && type === 'visual' ? <div className="field"><label htmlFor="fg">Inspection focus</label><textarea className="input" id="fg" value={guidance} onChange={(e) => setGuidance(e.target.value)} /></div> : null}
-        {sea ? (
-          <div className="field"><label>Applies to</label>
-            <div className="chips">
-              <button type="button" className={`chip${all ? ' on' : ''}`} onClick={() => setAll(!all)}>All types</button>
-              {!all ? S.shipTypes.map((t) => <button type="button" key={t.id} className={`chip${ships.includes(t.id) ? ' on' : ''}`} onClick={() => setShips((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : [...p, t.id]))}>{t.name}</button>) : null}
-            </div>
+        <div className="field"><label>Applies to</label>
+          <div className="chips">
+            <button type="button" className={`chip${all ? ' on' : ''}`} onClick={() => setAll(!all)}>All types</button>
+            {!all ? S.shipTypes.map((t) => <button type="button" key={t.id} className={`chip${ships.includes(t.id) ? ' on' : ''}`} onClick={() => setShips((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : [...p, t.id]))}>{t.name}</button>) : null}
           </div>
-        ) : null}
+        </div>
         {sea ? <InterviewPicker value={interview} onChange={setInterview} known={knownRoles} inherited={inheritedRoles} office={qScope === 'office'} /> : null}
         <TagPicker value={tags} onChange={setTags} known={knownTags} />
         {error ? <div className="pill bad" role="alert" style={{ justifySelf: 'start' }}>{error}</div> : null}

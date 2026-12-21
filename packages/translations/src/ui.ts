@@ -58,6 +58,7 @@ export const UI = {
   'q.basic': { en: 'Basic', de: 'Basis', fr: 'Base' },
   'q.visual': { en: 'Visual', de: 'Sichtprüfung', fr: 'Visuel' },
   'q.focus': { en: 'Inspection focus:', de: 'Prüfschwerpunkt:', fr: 'Point d’attention :' },
+  'q.interpretation': { en: 'Question interpretation:', de: 'Auslegung der Frage:', fr: 'Interprétation de la question :' },
   'q.remark': { en: 'Remark', de: 'Bemerkung', fr: 'Remarque' },
   'q.photos': { en: 'Photos noted: {n}', de: 'Fotos vermerkt: {n}', fr: 'Photos notées : {n}' },
   'q.raiseFinding': { en: 'Raise finding', de: 'Feststellung erfassen', fr: 'Signaler une constatation' },

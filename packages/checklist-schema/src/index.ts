@@ -5,6 +5,7 @@
  */
 
 export * from './ship-waste';
+export * from './bank-rules';
 
 export type SchemeKey = 'sea' | 'inland';
 
@@ -31,6 +32,8 @@ export interface Question {
   alt?: boolean;
   /** Visual inspection focus. */
   guidance?: string;
+  /** What the surveyor has to check, or how to read the question. For staff: not on the filled-in sheet. */
+  interpretation?: string;
   /** Lead-in question shown above inland items. */
   prompt?: string;
   /** Ship types this requirement applies to, or 'all'. */
@@ -43,6 +46,18 @@ export interface Question {
   tags?: string[];
   /** Seagoing: the crew roles or office departments this question is asked to. Empty: the element's (Element.roles). */
   interview?: string[];
+  /** Taken out of use. It stays in the bank and in checklists already published, but new checklists cannot pick it. */
+  inactive?: boolean;
+  /** What happened to it in the question bank, oldest first. */
+  history?: QuestionChange[];
+}
+
+export interface QuestionChange {
+  /** ISO date and time. */
+  at: string;
+  by: string;
+  action: 'added' | 'changed' | 'deactivated' | 'reactivated';
+  changes?: { field: string; from: string; to: string }[];
 }
 
 export interface Section {

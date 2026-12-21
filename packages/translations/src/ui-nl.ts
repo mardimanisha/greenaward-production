@@ -55,6 +55,7 @@ export const NL: Record<UiKey, string> = {
   'q.basic': 'Basis',
   'q.visual': 'Visueel',
   'q.focus': 'Aandachtspunt bij inspectie:',
+  'q.interpretation': 'Interpretatie van de vraag:',
   'q.remark': 'Opmerking',
   'q.photos': 'Foto’s genoteerd: {n}',
   'q.raiseFinding': 'Bevinding vastleggen',
