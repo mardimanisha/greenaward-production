@@ -77,6 +77,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       { id: 'companies', label: t('nav.companies'), icon: 'building', href: routes.companies(scheme), badge: companyCount, counts: 'companies' },
       { id: 'ships', label: t(`${scheme}.units`), icon: 'ship', href: routes.ships(scheme), badge: S.vessels.filter(isActive).length, counts: S.units.toLowerCase() },
       { id: 'types', label: t(`nav.types.${scheme}`), icon: 'info', href: routes.types(scheme) },
+      { id: 'incentives', label: t('nav.incentives'), icon: 'award', href: routes.incentives(scheme) },
     ] },
     { label: t('nav.insights'), items: [
       { id: 'statistics', label: t('nav.statistics'), icon: 'chart', href: routes.statistics(scheme) },

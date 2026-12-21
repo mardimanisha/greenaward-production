@@ -8,7 +8,7 @@ import { Drawer } from '@/components/Drawer';
 import { can, canOpen, seesAudit } from '@/lib/access';
 import { useAuditDocuments } from '@/lib/audit-documents';
 import { fmtDate, statusLabel, statusTone } from '@/lib/format';
-import { certificates, certStatus, certStatusLabel, certTone, invoices, money } from '@/lib/operations';
+import { certificates, certStatus, certStatusLabel, certTone, dueList, invoices, money } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
@@ -35,6 +35,10 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
   const apps = can(user, 'applications.view') ? sd.applications.filter((a) => a.ship?.number === vessel.ref) : [];
   const sentOf = (c: (typeof certs)[number]) => (remote ? c.sentOn : ops.certDispatch[c.id]?.version === c.version ? ops.certDispatch[c.id]?.sent : undefined);
   const pdf = (c: (typeof certs)[number]) => apiDownload(`/certificates/${c.id}/pdf`, `${c.no}-v${c.version}.pdf`).catch((e: Error) => toast(e.message, 'error'));
+  /* Where the ship is in its certification cycle: the code of the next survey (I, A1, A2, IM, R or RI) and when it is due. */
+  const cycle = useMemo(() => dueList(S, sd, ops, 100000).find((r) => r.vessel.id === vessel.id), [S, sd, ops, vessel.id]);
+  const current = certs.find((c) => !c.revoked && !c.interim) ?? certs.find((c) => !c.revoked);
+  const lastInvoice = invs.filter((i) => i.status !== 'To raise').sort((a, b) => b.date.localeCompare(a.date))[0];
   const docCount = audits.reduce((n, a) => n + DOC_KINDS.filter((k) => stateOf(a)[DOC_STATE_KEY[k]]).length, 0);
 
   return (
@@ -42,6 +46,16 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
       <h2>{vessel.name}</h2>
       <p className="small muted">{S.idLabel} {vessel.ref} · {vessel.company} · {audits.length} {(audits.length === 1 ? S.audit : S.audits).toLowerCase()}, {docCount} document{docCount === 1 ? '' : 's'} done{certs.length ? `, ${certs.length} certificate${certs.length === 1 ? '' : 's'}` : ''}{invs.length ? `, ${invs.length} invoice${invs.length === 1 ? '' : 's'}` : ''}</p>
       <p className="small muted">Emails to the client go out from the system itself (from the Green Award address, not through the client portal). The dates below show when each was sent.</p>
+      <section className="card" aria-label="Numbers" style={{ padding: 12, margin: '8px 0 12px' }}>
+        <h3 style={{ marginTop: 0 }}>Numbers</h3>
+        <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px 16px', margin: 0 }}>
+          <div><dt className="small muted">{S.idLabel}</dt><dd className="mono" style={{ margin: 0 }}>{vessel.ref}</dd></div>
+          {can(user, 'certificates.view') ? <div><dt className="small muted">Green Award certificate number</dt><dd className="mono" style={{ margin: 0 }}>{current ? `${current.no} (version ${current.version})` : 'None yet'}</dd></div> : null}
+          <div><dt className="small muted">Cycle indication code</dt><dd style={{ margin: 0 }}>{cycle ? <><b className="mono">{cycle.code}</b> · {cycle.kind}<div className="small muted">due {fmtDate(cycle.due)}{cycle.planned ? ' · planned' : cycle.overdue ? ' · overdue' : ''}</div></> : <span className="muted">Nothing due</span>}</dd></div>
+          {can(user, 'invoices.view') ? <div><dt className="small muted">Latest invoice number</dt><dd className="mono" style={{ margin: 0 }}>{lastInvoice ? lastInvoice.no : 'None yet'}{invs.length > 1 ? <div className="small muted">{invs.length} invoices in all</div> : null}</dd></div> : null}
+        </dl>
+        <p className="small muted" style={{ margin: '8px 0 0' }}>Certificate and invoice numbers are given by the system in order (one series per year). The cycle code is the next survey: {scheme === 'sea' ? 'I initial, A1 and A2 annual, IM intermediate, R renewal' : 'I initial inspection, RI re-inspection'}. Search for any of these numbers in the search bar at the top.</p>
+      </section>
       <div className="chips" style={{ margin: '8px 0 16px' }}>
         {canOpen(user, 'vessel') ? <Link className="btn sm" href={routes.vesselReport(scheme, vessel.id, 'history')}>Benchmark and history</Link> : null}
         {canOpen(user, 'vessel') && can(user, 'certificates.view') ? <Link className="btn sm" href={routes.vesselReport(scheme, vessel.id, 'certification')}>Certification record</Link> : null}

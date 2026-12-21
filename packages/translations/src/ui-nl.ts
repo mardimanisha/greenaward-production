@@ -24,6 +24,7 @@ export const NL: Record<UiKey, string> = {
   'nav.my': 'Mijn {items}',
   'nav.plan': '{item} plannen',
   'nav.planning': 'Planning',
+  'nav.incentives': 'Incentivegevers',
   'nav.due': 'Vervallend en achterstallig',
   'nav.sync': 'Synchronisatie veldapp',
   'nav.library': 'Bibliotheek',

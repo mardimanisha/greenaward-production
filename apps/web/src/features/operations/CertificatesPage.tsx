@@ -275,7 +275,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
       ) : (
         <div className="card">
           <div className="card-h">
-            <div><h2>Amendments · {new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2><p className="small muted">New, renewed, extended, expired and withdrawn certificates this month, for the incentive providers (ports, charterers).{!sentOn && sendAmend ? ' Recording it as sent does not send the list. Export it and email it yourself first.' : ''}</p></div>
+            <div><h2>Amendments · {new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2><p className="small muted">New, renewed, extended, expired and withdrawn certificates this month, for the incentive providers (ports, charterers).{!sentOn && sendAmend ? ' Recording it as sent does not send the list. Export it and email it yourself first.' : ''}</p>{(() => { const to = ops.incentiveProviders.filter((p) => p.active && p.amendments && p.schemes.includes(scheme)); return <p className="small muted">Send to: {to.length ? to.map((p) => p.email ? `${p.name} (${p.email})` : p.name).join(', ') : 'no incentive providers marked to get it yet'} · <Link href={routes.incentives(scheme)}>Incentive providers</Link></p>; })()}</div>
             <div className="chips">
               <button className="btn" disabled={!am.length} title={am.length ? undefined : 'No changes to export this month'} onClick={exportAmendments}>Export (CSV)</button>
               {sentOn ? <span className="pill status good">Sent {fmtDate(sentOn)}</span>

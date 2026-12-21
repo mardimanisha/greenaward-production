@@ -8,7 +8,7 @@ import { Icon, type IconName } from '../Icon';
 import { useWorkspace } from '@/lib/platform';
 import { allFindings, countGaps } from '@/lib/findings';
 import { applicationTitle, isOpen } from '@/lib/applications';
-import { invoices, isApplicationFee, money } from '@/lib/operations';
+import { certificates, invoices, isApplicationFee, money } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
 import { routes } from '@/lib/routes';
 import { useLocalRegister } from '@/lib/register-local';
@@ -45,6 +45,7 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const { ops } = useOps();
   const needle = q.trim().toLowerCase();
   const results = useMemo<Result[]>(() => !needle ? [] : [
     ...visibleAudits(user, sd.audits).map((a) => {
@@ -53,14 +54,22 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
     }),
     ...(can(user, 'applications.view') ? sd.applications.filter(isOpen) : []).map((a) => ({ k: `p${a.id}`, label: `${applicationTitle(a)} · application`, meta: a.ref, to: routes.applications(scheme, a.id), s: `${applicationTitle(a)} ${a.company} ${a.ref} ${a.ship?.number ?? ''}`.toLowerCase() })),
     ...(can(user, 'register.view') ? shipList : []).map((v) => ({ k: `v${v.id}`, label: v.name, meta: remote ? v.company : typeName(S, v.type), to: routes.ships(scheme, v.ref), s: `${v.name} ${v.ref} ${v.company} ${typeName(S, v.type)}`.toLowerCase() })),
+    /* Certificate and invoice numbers lead to the ship (or company) they belong to. */
+    ...(can(user, 'certificates.view') ? certificates(S, ops, sd) : []).map((c) => {
+      const v = S.vessels.find((x) => x.id === c.vesselId);
+      return { k: `z${c.id}`, label: `${c.no} · certificate`, meta: v?.name ?? c.company, to: v ? routes.ships(scheme, v.ref) : routes.certificates(scheme), s: `${c.no}`.toLowerCase() };
+    }),
+    ...(can(user, 'invoices.view') ? invoices(S, sd, ops).filter((i) => i.status !== 'To raise') : []).map((i) => {
+      const v = S.vessels.find((x) => x.id === i.vesselId);
+      return { k: `n${i.id}`, label: `${i.no} · invoice`, meta: v?.name ?? i.company, to: routes.invoices(scheme), s: `${i.no}`.toLowerCase() };
+    }),
     ...(can(user, 'register.view') ? companyList : []).map((c) => ({ k: `c${c.id}`, label: c.name, meta: 'Company', to: routes.companies(scheme, c.id), s: `${c.name} ${c.country ?? ''} ${c.vat ?? ''}`.toLowerCase() })),
     ...(can(user, 'checklists.manage') ? sd.questions.map((x) => ({ k: `q${x.id}`, label: x.text, meta: x.code, to: routes.questions(scheme), s: `${x.code} ${x.text}`.toLowerCase() })) : []),
-  ].filter((r) => r.s.includes(needle)).slice(0, 8), [needle, sd, S, scheme, user, companyList, shipList, remote]);
+  ].filter((r) => r.s.includes(needle)).slice(0, 8), [needle, sd, S, scheme, user, companyList, shipList, remote, ops]);
 
   const findings = useMemo(() => allFindings(S, sd, ix).filter((f) => seesAudit(user, f.audit)).length, [S, sd, ix, user]);
   const gaps = countGaps(S, sd);
   /* Finance hears about each application fee invoice made on acceptance, until it is exported. */
-  const { ops } = useOps();
   const fees = useMemo(() => (can(user, 'invoices.manage') ? invoices(S, sd, ops).filter((i) => i.status === 'Raised' && isApplicationFee(i)) : []), [S, sd, ops, user]);
   const fresh = sd.applications.filter((a) => a.status === 'New').length;
   const notes = [

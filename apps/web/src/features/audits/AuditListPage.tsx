@@ -31,9 +31,14 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
   const [status, setStatus] = useState('all');
   const [type, setType] = useState('all');
   const [q, setQ] = useState('');
+  /* Inland: regular inland vessels, river cruise vessels or river cruise terminals. */
+  const [kind, setKind] = useState('all');
   const all = visibleAudits(user, sd.audits);
+  const kindOf = (vt: string) => (vt === 'cruise' || vt === 'terminal' ? vt : 'inland');
+  const kindCount = (k: string) => all.filter((a) => kindOf(S.vessels.find((x) => x.id === a.vesselId)?.type ?? '') === k).length;
   const rows = all
     .filter((a) => (status === 'all' || a.status === status) && (type === 'all' || a.auditType === type))
+    .filter((a) => kind === 'all' || kindOf(S.vessels.find((x) => x.id === a.vesselId)?.type ?? '') === kind)
     .filter((a) => { const v = S.vessels.find((x) => x.id === a.vesselId)!; return !q || `${v.name} ${a.ref} ${v.company}`.toLowerCase().includes(q.toLowerCase()); });
 
   return (
@@ -54,6 +59,14 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
         <select className="input" id="aat" aria-label={`${S.audit} type`} value={type} onChange={(e) => setType(e.target.value)}>
           <option value="all">All {S.audit.toLowerCase()} types</option>{S.auditTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
+        {scheme === 'inland' ? (
+          <select className="input" id="akind" aria-label="Vessel kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="all">All vessels and terminals</option>
+            <option value="inland">Inland vessels ({kindCount('inland')})</option>
+            <option value="cruise">River cruise vessels ({kindCount('cruise')})</option>
+            <option value="terminal">River cruise terminals ({kindCount('terminal')})</option>
+          </select>
+        ) : null}
       </div>
       <div className="tablewrap">
         <table>
