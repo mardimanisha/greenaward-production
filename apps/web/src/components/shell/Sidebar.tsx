@@ -75,8 +75,8 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       { id: 'reminders', label: t('nav.reminders'), icon: 'bell', href: routes.reminders(scheme) },
     ] },
     { label: t('nav.register'), items: [
-      { id: 'companies', label: t('nav.companies'), icon: 'building', href: routes.companies(scheme), badge: companyCount, counts: 'companies' },
       { id: 'ships', label: t(`${scheme}.units`), icon: 'ship', href: routes.ships(scheme), badge: S.vessels.filter(isActive).length, counts: S.units.toLowerCase() },
+      { id: 'companies', label: t('nav.companies'), icon: 'building', href: routes.companies(scheme), badge: companyCount, counts: 'companies' },
       { id: 'incentives', label: t('nav.incentives'), icon: 'award', href: routes.incentives(scheme) },
     ] },
     { label: t('nav.insights'), items: [
@@ -94,6 +94,16 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       { id: 'types' as PageId, label: t(`nav.types.${scheme}`), icon: 'info' as IconName, href: routes.types(scheme) },
     ] },
   ];
+  if (scheme === 'inland') {
+    /* Inland starts from what is due, then the inspections and planning one; and a certificate comes before its invoice. */
+    const first = (id: PageId, before: PageId) => {
+      const g = allGroups.find((x) => x.items.some((it) => it.id === id))!;
+      const [it] = g.items.splice(g.items.findIndex((x) => x.id === id), 1);
+      g.items.splice(g.items.findIndex((x) => x.id === before), 0, it!);
+    };
+    first('due', 'audits');
+    first('certificates', 'invoices');
+  }
   // Certification works from the companies and ships all day: for those roles the register comes right after the overview.
   if (user.roles.some((r) => r === 'cert-manager' || r === 'cert-officer')) {
     const at = allGroups.findIndex((g) => g.items.some((it) => it.id === 'companies'));

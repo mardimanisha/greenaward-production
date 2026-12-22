@@ -9,7 +9,7 @@ import { Kpi } from '@/components/charts';
 import { Icon } from '@/components/Icon';
 import { Loader } from '@/components/Loader';
 import { PageHead } from '@/components/PageHead';
-import { Pager } from '@/features/register/Pager';
+import { MoreRows, useMoreRows } from '@/features/register/Pager';
 import { loadShipWaste, sendWaste, startShipWaste } from '@/lib/api-data';
 import { decide } from '@/lib/applications';
 import { fmtDate, TODAY } from '@/lib/format';
@@ -46,8 +46,7 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
   const [step, setStep] = useState<'open' | WasteStep | 'closed'>('open');
   const [filter, setFilter] = useState<'all' | Validity>('all');
   const [q, setQ] = useState('');
-  const [size, setSize] = useState(10);
-  const [page, setPage] = useState(0);
+  const rows = useMoreRows();
   const [starting, setStarting] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   // Links from an email (?id=) and from other pages (?imo=) open a ship once.
@@ -67,9 +66,9 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
     return () => { live = false; };
   }, [scheme, remote]);
 
-  const listKey = `${tab}|${filter}|${q}|${size}`;
+  const listKey = `${tab}|${filter}|${q}`;
   const [listSeen, setListSeen] = useState(listKey);
-  if (listSeen !== listKey) { setListSeen(listKey); setPage(0); }
+  if (listSeen !== listKey) { setListSeen(listKey); rows.reset(); }
 
   const register = useMemo(() => wasteRegister(records ?? []).map((r) => ({ ...r, state: stateOf(r.validUntil) })), [records]);
 
@@ -85,7 +84,6 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
   const work = (step === 'closed' ? records.filter((r) => r.closedOn) : open.filter((r) => step === 'open' || wasteStep(r) === step)).filter(find)
     .sort((a, b) => WASTE_STEPS.indexOf(wasteStep(a) ?? 'verify') - WASTE_STEPS.indexOf(wasteStep(b) ?? 'verify') || (a.visitOn ?? '9').localeCompare(b.visitOn ?? '9') || shipName(a).localeCompare(shipName(b)));
   const shown = register.filter((r) => (filter === 'all' || r.state === filter) && find(r));
-  const at = Math.min(page, Math.max(0, Math.ceil(shown.length / size) - 1));
   const current = records.find((r) => r.id === openId);
   const listed = wasteListed(records, TODAY);
 
@@ -201,7 +199,7 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
               <colgroup><col style={{ width: '15%' }} /><col style={{ width: '8%' }} /><col style={{ width: '16%' }} /><col style={{ width: 118 }} /><col style={{ width: 118 }} /><col style={{ width: 138 }} /><col style={{ width: 160 }} /><col style={{ width: '9%' }} /><col style={{ width: 112 }} /></colgroup>
               <thead><tr><th>Ship</th><th>IMO</th><th>Company</th><th>Issue date</th><th>Expiry date</th><th>Status</th><th>Criteria met</th><th>On the lists</th><th><span className="sr-only">Details</span></th></tr></thead>
               <tbody>
-                {shown.slice(at * size, at * size + size).map((r) => (
+                {shown.slice(0, rows.shown).map((r) => (
                   <tr key={r.id}>
                     <td><div className="co-one co-name" title={shipName(r)}>{shipName(r)}</div></td>
                     <td className="mono small">{r.imo}</td>
@@ -218,7 +216,7 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
               </tbody>
             </table>
           </div>
-          <Pager total={shown.length} size={size} page={at} onSize={setSize} onPage={setPage} label="Ships per page" />
+          <MoreRows total={shown.length} shown={rows.shown} onMore={rows.more} label="ships" />
           <section className="card ww-lists">
             <div>
               <h3>Monthly lists for ports and other stakeholders</h3>

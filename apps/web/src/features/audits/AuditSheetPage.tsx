@@ -22,7 +22,7 @@ import { RescheduleDialog } from './RescheduleDialog';
 import { useOps } from '@/lib/ops-store';
 import { availabilityOn } from '@/lib/availability';
 import { EngineTable } from './EngineTable';
-import { usePrintJob } from './ChecklistPrint';
+import { auditPrintJob, placeOf, usePrintJob } from './ChecklistPrint';
 import { ScorePanel, ScoringHelp } from './ScorePanel';
 import { useT } from '@/lib/i18n';
 import { AdminActions } from '@/components/shell/admin';
@@ -136,12 +136,8 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   const cl = sd.checklists.find((c) => c.id === audit.checklistId);
   const who = personFor(S, audit.auditType);
   const r = scoreAudit(scheme, ix, cl, audit, vessel);
-  const printSheet = (blank: boolean) => pdf.print({
-    title: `${cl?.name ?? 'Checklist'}${cl ? ` · v${cl.version}` : ''}`,
-    meta: [[S.unit, blank ? '' : vessel.name], [S.idLabel, blank ? '' : vessel.ref], [atName(S, audit.auditType), blank ? '' : audit.ref], [who, blank ? '' : audit.person], ['Date', blank ? '' : fmtDate(audit.date)]],
-    questions: r.qs, answers: blank ? undefined : audit.answers, engines: blank ? [] : audit.engines, engineNotes: audit.engineNotes,
-    engine: scheme === 'inland' && !!cl?.engine, blank,
-  });
+  const printSheet = (blank: boolean) => pdf.print(auditPrintJob(S, ix, cl, audit, vessel, blank));
+  const place = placeOf(audit);
   const locked = audit.status === 'Submitted' || audit.status === 'Approved';
   /* Only the assigned surveyor (or an administrator) changes answers; everyone else who can open it reads it. */
   const filler = canFill(user, audit);
@@ -430,7 +426,7 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
             <div className="sheet-id">
               <h1>{vessel.name} · {atName(S, audit.auditType)} <span className="mono small muted">{audit.ref}</span></h1>
               <div className="audit-meta small" title={cl ? `Checklist ${cl.name} v${cl.version}, fixed for this ${S.audit.toLowerCase()}` : undefined}>
-                <span>{typeName(S, vessel.type)}</span><span>{vessel.company}</span><span>{who} <b>{audit.person}</b>{audit.team?.length ? <> with <b>{audit.team.join(', ')}</b></> : null}</span><span>{fmtDate(audit.date)}</span>
+                <span>{typeName(S, vessel.type)}</span><span>{vessel.company}</span><span>{who} <b>{audit.person}</b>{audit.team?.length ? <> with <b>{audit.team.join(', ')}</b></> : null}</span><span>{fmtDate(audit.date)}</span>{scheme === 'inland' ? <span>Location <b>{place || 'not set'}</b></span> : null}
                 {audit.status !== 'In progress' ? <span className="meta-state" title={statusHelp(audit.status)}><span className={`tone-dot ${statusTone(audit.status)}`} aria-hidden="true" />{statusLabel(audit.status)}</span> : null}
                 {filler ? <span role="status" className={online ? '' : 'bad'}>{online ? `Saved${savedAt ? ` ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}` : t('sheet.offlineQueued', { n: queue })}</span> : null}
               </div>

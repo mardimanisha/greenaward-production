@@ -190,3 +190,25 @@
 .card > .stat-filters + .small.muted{padding:0 20px 14px}
 .card .dash{padding:0 4px}
 .card .dash h3.small{margin:10px 20px 0;font-weight:600}
+
+/* Documents opened on top of a ship's data */
+.modal.wide{width:min(960px,100%)}
+.link-btn{background:none;border:0;padding:0;font:inherit;color:var(--link,var(--brand-ink));text-decoration:underline;text-underline-offset:2px;cursor:pointer;text-align:left}
+@media screen{
+  .print-doc.on-screen{display:block;background:#fff;color:#111;border:1px solid var(--line);border-radius:8px;padding:28px 32px;font-size:13.5px;overflow-x:auto}
+  .on-screen h1{font-size:20px;margin:2px 0 12px} .on-screen h2{font-size:16px;margin:20px 0 8px;border-bottom:2px solid #0a7a3d} .on-screen h3{font-size:14px;margin:16px 0 6px}
+  .on-screen .print-brand{font-weight:700;color:#0a5a30} .on-screen .print-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px} .on-screen .print-meta span{display:block;font-size:12px;color:#666}
+  .on-screen table{width:100%;border-collapse:collapse} .on-screen th,.on-screen td{border:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top;color:#111} .on-screen th{background:#f3f6f4;font-size:12px}
+  .on-screen .print-small{font-size:12px;color:#555} .on-screen .print-chart{max-width:100%} .on-screen .print-notes{border:1px solid #ddd;padding:8px;margin-top:10px} .on-screen footer{margin-top:16px;font-size:12px;color:#666}
+}
+
+/* Dropdown with several choices */
+.multi{position:relative} .multi>button{display:inline-flex;gap:8px;align-items:center;cursor:pointer;text-align:left}
+.multi-list{position:absolute;z-index:15;top:calc(100% + 4px);left:0;min-width:250px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px;display:grid}
+.multi-list label{display:flex;gap:8px;align-items:center;padding:7px 8px;border-radius:6px;cursor:pointer} .multi-list label:hover{background:var(--surface-2)}
+
+/* To-do list on the dashboard */
+.todo{display:grid} .todo-row{display:flex;gap:12px;align-items:center;padding:11px 20px;border-top:1px solid var(--line)}
+.todo-row .ico{flex:none} .todo-row>div{flex:1;min-width:0} .todo-row .when{flex:none}
+@media (max-width:600px){.todo-row .when{display:none}}
+.print-only{display:none}

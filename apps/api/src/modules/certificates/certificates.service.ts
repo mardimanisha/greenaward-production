@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { can } from '@gaf/access';
-import { INLAND_LEVELS, levelText, PLATINUM_LABELS, type SchemeKey } from '@gaf/checklist-schema';
+import { INLAND_LEVELS, levelText, PLATINUM_LABELS, wasteExpiry, type SchemeKey } from '@gaf/checklist-schema';
 import { AuditLogService } from '../../audit-log/audit-log.service';
 import type { Actor } from '../../auth/actor';
 import { assertInScheme } from '../../auth/scheme-access';
@@ -24,8 +24,8 @@ const ymd = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : 
 const day = (s: string) => new Date(`${s}T00:00:00Z`);
 const todayUtc = () => day(new Date().toISOString().slice(0, 10));
 const addYears = (d: Date, n: number) => { const x = new Date(d); x.setUTCFullYear(x.getUTCFullYear() + n); return x; };
-/** The last day of validity: three years from the issue date, less a day. */
-const threeYears = (issued: Date) => new Date(addYears(issued, 3).getTime() - 864e5);
+/** Until when a certificate is valid. Inland: the same day three years later (29 February becomes 28 February). Seagoing: three years less a day. */
+export const validUntil = (scheme: SchemeKey, issued: Date) => (scheme === 'inland' ? day(wasteExpiry(ymd(issued)!)) : new Date(addYears(issued, 3).getTime() - 864e5));
 /** What is valid until: the extended date when there is one. */
 const endOf = (c: { expiresOn: Date; extendedTo: Date | null }) => c.extendedTo && c.extendedTo > c.expiresOn ? c.extendedTo : c.expiresOn;
 const isLive = (c: { expiresOn: Date; extendedTo: Date | null; withdrawnAt: Date | null }) => !c.withdrawnAt && endOf(c) >= todayUtc();
@@ -102,7 +102,7 @@ export class CertificatesService {
       const c = await tx.certificate.create({
         data: {
           scheme, number, scope: office ? 'office' : 'ship', companyId, vesselId, auditId, applicationId, level,
-          issuedOn, expiresOn: threeYears(issuedOn), nextSurveyOn: !office && scheme === 'sea' ? addYears(issuedOn, 1) : null,
+          issuedOn, expiresOn: validUntil(scheme, issuedOn), nextSurveyOn: !office && scheme === 'sea' ? addYears(issuedOn, 1) : null,
           platinum: scheme === 'inland' && !office ? PLATINUM_LABELS.filter((p) => dto.platinum?.includes(p)) : [],
           ghgLabel: scheme === 'sea' && !office ? dto.ghgLabel : undefined, intermediate: scheme === 'sea' && !office ? !!dto.intermediate : false,
           events: { create: { kind: 'Issued', happenedOn: issuedOn, userId: actor.userId } },

@@ -21,6 +21,7 @@ import { amendments, certificates, certStatus, co2Registrations, dueList, invoic
 import { DUE_STATES, DUE_TONE, DUE_TYPES, DUE_WHEN, dueState, filterDue, horizonFor, type DueState, type DueWhen } from '@/lib/due';
 import { useAuditDocuments } from '@/lib/audit-documents';
 import { useOps } from '@/lib/ops-store';
+import { TodoCard } from './TodoCard';
 import { ghgStepOf } from '@/features/operations/GhgFollowUp';
 import { DOC_KINDS, DOC_STATE_KEY, docName, docReady } from '@/features/operations/reportKinds';
 
@@ -85,11 +86,11 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   const [dueShow, setDueShow] = useState<'all' | DueState>('all');
   /* When it is due (this month, next month, the next few months) and which survey type: the same filters as the Due and overdue page. */
   const [dueWhen, setDueWhen] = useState<DueWhen>('all');
+  const whens = useMemo(() => (dueWhen === 'all' ? [] : [dueWhen]), [dueWhen]);
   const [dueType, setDueType] = useState('all');
-  const dueRange = useMemo(() => (horizonFor(dueWhen, false) > 184 ? dueList(S, sd, ops, horizonFor(dueWhen, false)) : due), [S, sd, ops, due, dueWhen]);
-  const dueFilter = { when: dueWhen, type: dueType, state: dueShow };
-  const dueShown = filterDue(dueRange, dueFilter);
-  const dueHref = routes.due(scheme, dueFilter);
+  const dueRange = useMemo(() => (horizonFor(whens, false) > 184 ? dueList(S, sd, ops, horizonFor(whens, false)) : due), [S, sd, ops, due, whens]);
+  const dueShown = filterDue(dueRange, { when: whens, type: dueType, state: dueShow });
+  const dueHref = routes.due(scheme, { when: dueWhen, type: dueType, state: dueShow });
   const certs = useMemo(() => certificates(S, ops, sd), [S, ops, sd]);
   const expiringCerts = certs.filter((c) => ['Expiring', 'Expired', 'Extended'].includes(certStatus(c))).sort((a, b) => (a.extendedTo ?? a.expires).localeCompare(b.extendedTo ?? b.expires));
   const invs = useMemo(() => invoices(S, sd, ops), [S, sd, ops]);
@@ -163,6 +164,9 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
         {p.plan ? <Link className="btn primary" href={routes.newAudit(scheme)}><Icon n="plus" s={16} />Plan {S.audit.toLowerCase()}</Link> : null}
       </PageHead>
 
+      {/* Certification: what came in and waits for them comes first, as a to-do list. */}
+      {p.issue && p.apps ? <TodoCard scheme={scheme} /> : null}
+
       {kpis.length ? <div className="kpis">{kpis.slice(0, 4)}</div> : null}
 
       <div className="dash">
@@ -226,7 +230,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
                 {DUE_TYPES[scheme].map((t) => <option key={t.code} value={t.code}>{t.label} ({t.code})</option>)}
               </select>
               <div className="seg" role="group" aria-label="Due status">
-                {(['all', ...DUE_STATES] as const).map((s) => <button key={s} className={dueShow === s ? 'on' : ''} aria-pressed={dueShow === s} onClick={() => setDueShow(s)}>{s === 'all' ? 'All' : s}</button>)}
+                {(['all', ...DUE_STATES[scheme]] as const).map((s) => <button key={s} className={dueShow === s ? 'on' : ''} aria-pressed={dueShow === s} onClick={() => setDueShow(s)}>{s === 'all' ? 'All' : s}</button>)}
               </div>
               <span className="small muted">{dueShown.length > 5 ? `5 of ${dueShown.length}` : dueShown.length} {(dueShown.length === 1 ? S.unit : S.units).toLowerCase()}</span>
             </div>

@@ -83,7 +83,7 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
                         <button className="btn sm" aria-label={`History of ${c.name}`} onClick={() => setHistory(f.key)}>History ({f.versions.length})</button>
                         <button className="btn sm" aria-label={`Export ${c.name} to Excel`} title={`v${c.version} as an Excel file with columns to write proposals in`} onClick={() => exportChecklist(S, ix, c)}>Export to Excel</button>
                         <button className="btn sm" title="A blank copy to fill in by hand. Opens the print dialog: choose Save as PDF." onClick={() => pdf.print({
-                          title: `${c.name} · v${c.version}`, meta: [[S.unit, ''], [S.idLabel, ''], [S.audit, ''], [S.person, ''], ['Date', '']],
+                          title: `${c.name} · v${c.version}`, meta: [[S.unit, ''], [S.idLabel, ''], [S.audit, ''], [S.person, ''], ['Date', ''], ...(sea ? [] : [['Location', ''] as [string, string]])],
                           questions: questionsOf(ix, c), engine: !sea && !!c.engine, blank: true,
                         })}>Print a blank copy</button>
                         {f.removed ? null : <button className="btn sm ghost" style={{ color: 'var(--bad)' }} aria-label={`Delete ${c.name}`} onClick={() => askRemove(f)}>Delete</button>}

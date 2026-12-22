@@ -13,6 +13,7 @@ import { fmtDate, statusHelp, statusLabel, statusTone } from '@/lib/format';
 import { routes } from '@/lib/routes';
 import { can, visibleAudits } from '@/lib/access';
 import { atName, typeName } from '@/lib/schemes';
+import { kindOf } from '@/lib/due';
 import { currentCerts } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
 import { SharedCalendar } from './SharedCalendar';
@@ -34,7 +35,6 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
   /* Inland: regular inland vessels, river cruise vessels or river cruise terminals. */
   const [kind, setKind] = useState('all');
   const all = visibleAudits(user, sd.audits);
-  const kindOf = (vt: string) => (vt === 'cruise' || vt === 'terminal' ? vt : 'inland');
   const kindCount = (k: string) => all.filter((a) => kindOf(S.vessels.find((x) => x.id === a.vesselId)?.type ?? '') === k).length;
   const rows = all
     .filter((a) => (status === 'all' || a.status === status) && (type === 'all' || a.auditType === type))

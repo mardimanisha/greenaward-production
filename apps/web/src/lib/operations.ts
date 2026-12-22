@@ -4,7 +4,7 @@
  * "2024 Planning from surveyors", invoice templates, CO₂ calculation sheets) until the API provides them.
  */
 import { acceptedOn, sameShip } from './applications';
-import { splitLevel, type Audit, type PlatinumLabel, type SchemeKey, type Vessel } from '@gaf/checklist-schema';
+import { splitLevel, wasteExpiry, type Audit, type PlatinumLabel, type SchemeKey, type Vessel } from '@gaf/checklist-schema';
 import { TODAY } from './format';
 import { isActive } from './api-data';
 import { extensionItem, extensions } from './extensions';
@@ -15,6 +15,8 @@ import type { SchemeData } from './seed';
 const DAY = 864e5;
 export const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 export const addYears = (d: string, n: number) => `${Number(d.slice(0, 4)) + n}${d.slice(4)}`;
+/** Until when a certificate is valid. Inland: the same day three years later (issued 12 Dec 2023, expires 12 Dec 2026; 29 February becomes 28 February). Seagoing: three years less a day. */
+export const certExpiry = (scheme: SchemeKey, issued: string) => (scheme === 'inland' ? wasteExpiry(issued) : addDays(addYears(issued, 3), -1));
 export const daysFrom = (d: string) => Math.round((Date.parse(d) - Date.parse(TODAY)) / DAY);
 
 /* ───────────── Certificates ───────────── */
@@ -79,11 +81,11 @@ const SEED_CERTS: Record<SchemeKey, Certificate[]> = {
     { id: 'o3', no: 'GA-O-2023-0044', company: 'Bluewater Bulk Management', kind: 'Office', level: 'Office certificate', issued: '2023-12-28', expires: '2026-12-27', version: 2 },
   ],
   inland: [
-    { id: 'n3', no: 'GA-I-2023-0118', vesselId: 'i3', company: 'Delta Container Barging', kind: 'Ship', level: 'Gold', issued: '2023-12-12', expires: '2026-12-11', version: 1 },
-    { id: 'n5', no: 'GA-I-2025-0042', vesselId: 'i5', company: 'Riverline Cruises', kind: 'Ship', level: 'Gold', platinum: ['Propulsion'], issued: '2025-04-02', expires: '2028-04-01', version: 1 },
-    { id: 'n6', no: 'GA-I-2024-0077', vesselId: 'i6', company: 'Maas Zand en Grind', kind: 'Ship', level: 'Silver', issued: '2024-05-20', expires: '2027-05-19', version: 2, dateChange: { from: '2024-05-06', to: '2024-05-20', reason: 'Vessel in dry dock on planned date' } },
-    { id: 'n4', no: 'GA-I-2026-0301', vesselId: 'i4', company: 'Donau Schub GmbH', kind: 'Ship', level: 'Interim', interim: true, expectedLevel: 'Silver', incentive: 'RABO-Rotterdam', issued: '2026-10-12', expires: '2027-10-11', version: 1 },
-    { id: 'n7', no: 'GA-I-2025-0090', vesselId: 'i7', company: 'Rheinhafen Terminal Köln', kind: 'Ship', level: 'Bronze', issued: '2025-06-30', expires: '2028-06-29', version: 1 },
+    { id: 'n3', no: 'GA-I-2023-0118', vesselId: 'i3', company: 'Delta Container Barging', kind: 'Ship', level: 'Gold', issued: '2023-12-12', expires: '2026-12-12', version: 1 },
+    { id: 'n5', no: 'GA-I-2025-0042', vesselId: 'i5', company: 'Riverline Cruises', kind: 'Ship', level: 'Gold', platinum: ['Propulsion'], issued: '2025-04-02', expires: '2028-04-02', version: 1 },
+    { id: 'n6', no: 'GA-I-2024-0077', vesselId: 'i6', company: 'Maas Zand en Grind', kind: 'Ship', level: 'Silver', issued: '2024-05-20', expires: '2027-05-20', version: 2, dateChange: { from: '2024-05-06', to: '2024-05-20', reason: 'Vessel in dry dock on planned date' } },
+    { id: 'n4', no: 'GA-I-2026-0301', vesselId: 'i4', company: 'Donau Schub GmbH', kind: 'Ship', level: 'Interim', interim: true, expectedLevel: 'Silver', incentive: 'RABO-Rotterdam', issued: '2026-10-12', expires: '2027-10-12', version: 1 },
+    { id: 'n7', no: 'GA-I-2025-0090', vesselId: 'i7', company: 'Rheinhafen Terminal Köln', kind: 'Ship', level: 'Bronze', issued: '2025-06-30', expires: '2028-06-30', version: 1 },
   ],
 };
 
@@ -130,7 +132,7 @@ export function generatedCertificates(S: SchemeConfig, sd: SchemeData, ops: OpsS
     if (!level) continue; // inland: waiting for the level
     out.push({
       id: `gen-${a.id}`, no: `GA-${S.key === 'sea' ? 'S' : 'I'}-${TODAY.slice(0, 4)}-${String(800 + out.length).padStart(4, '0')}`, vesselId: v.id, company: v.company,
-      kind: 'Ship', ...splitLevel(level), ...(ops.platinum[v.id] ? { platinum: ops.platinum[v.id] } : {}), issued: TODAY, expires: addDays(addYears(TODAY, 3), -1), version: 1, ...(S.key === 'sea' ? { intermediate: false } : {}),
+      kind: 'Ship', ...splitLevel(level), ...(ops.platinum[v.id] ? { platinum: ops.platinum[v.id] } : {}), issued: TODAY, expires: certExpiry(S.key, TODAY), version: 1, ...(S.key === 'sea' ? { intermediate: false } : {}),
     });
   }
   return out;
@@ -199,6 +201,8 @@ export interface DueRow {
   windowFrom: string;
   windowTo: string;
   last?: string;
+  /** The certificate the due date comes from. */
+  certId?: string;
   port: string;
   /** Open audit already planned for this ship, if any. */
   planned?: Audit;
@@ -217,7 +221,7 @@ export function dueList(S: SchemeConfig, sd: SchemeData, ops?: OpsState, horizon
     if (!isActive(v)) continue;
     const c = certOf.get(v.id);
     const open = sd.audits.filter((a) => a.vesselId === v.id && a.status !== 'Approved').sort((a, b) => a.date.localeCompare(b.date))[0];
-    const proposals = (ops?.proposals ?? []).filter((p) => p.vesselId === v.id && !p.planned);
+    const proposals = S.key === 'inland' ? [] : (ops?.proposals ?? []).filter((p) => p.vesselId === v.id && !p.planned);
     if (applied && (!c || c.revoked) && !open && !applied.has(v.ref)) continue;
     let code: string, kind: string, due: string, last: string | undefined;
     if (!c || c.revoked) {
@@ -240,7 +244,7 @@ export function dueList(S: SchemeConfig, sd: SchemeData, ops?: OpsState, horizon
     // Annual and intermediate surveys: 3 months either side of the due date; renewal and initial: by the due date.
     const windowFrom = addDays(due, -90), windowTo = code === 'A1' || code === 'A2' || code === 'IM' ? addDays(due, 90) : due;
     if (daysFrom(due) > horizon && !open) continue;
-    rows.push({ vessel: v, code, kind, due, windowFrom, windowTo, last, port: portOf(v.id), planned: open, overdue: windowTo < TODAY && !open, proposals });
+    rows.push({ vessel: v, code, kind, due, windowFrom, windowTo, last, certId: c?.revoked ? undefined : c?.id, port: portOf(v.id), planned: open, overdue: windowTo < TODAY && !open, proposals });
   }
   return rows.sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.due.localeCompare(b.due));
 }

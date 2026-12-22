@@ -7,9 +7,8 @@ import type { SchemeKey } from '@gaf/checklist-schema';
 import { Kpi } from '@/components/charts';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
-import { exportInvoices, loadCertificates, loadInvoices, payInvoice, raiseInvoice, remindInvoice, type RegisterVessel } from '@/lib/api-data';
+import { exportInvoices, loadCertificates, loadInvoices, payInvoice, raiseInvoice, remindInvoice } from '@/lib/api-data';
 import { fmtDate, TODAY } from '@/lib/format';
-import { useLocalRegister } from '@/lib/register-local';
 import { invoiceTotals, invoices, money, type Invoice } from '@/lib/operations';
 import { useOps, type InvoiceStatus } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
@@ -18,6 +17,7 @@ import { ExtensionBilling } from './Extensions';
 import { billTo, InvoicePreview, type InvoiceParty, type InvoiceSheet } from './InvoiceDoc';
 import { InvoiceDetails, invoiceRights, stageOf, type Stage } from './InvoiceDetails';
 import { TariffsCard } from './TariffsCard';
+import { useInvoiceSheets } from './useInvoiceSheets';
 
 const STAGES: Stage[] = ['To raise', 'Draft', 'Raised', 'Exported to finance', 'Paid'];
 const TONE: Record<Stage, string> = { 'To raise': 'warn', Draft: 'warn', Raised: 'brand', 'Exported to finance': 'neutral', Paid: 'good' };
@@ -29,15 +29,8 @@ const csvCell = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`;
  * finance confirms. The amounts come from the tariffs below the list.
  */
 export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
-  const { S, sd, user, toast, remote, setInvoices, setCertificates, companies } = useWorkspace(scheme);
-  const local = useLocalRegister(scheme, S.vessels);
-  const companyOf = (i: Invoice) => (remote ? companies.find((c) => (i.companyId ? c.id === i.companyId : c.name === i.company)) : local.companies.find((c) => c.aka === i.company));
-  /** Where an invoice goes: the ship's own invoice addresses when it has them, or else the company's. */
-  const emailsOf = (i: Invoice): string[] => {
-    const own = (S.vessels.find((v) => v.id === i.vesselId) as RegisterVessel | undefined)?.invoiceEmails;
-    const c = companyOf(i);
-    return own?.length ? own : [c?.invoiceEmail, ...(c?.moreInvoiceEmails ?? [])].filter((e): e is string => !!e);
-  };
+  const { S, sd, user, toast, remote, setInvoices, setCertificates } = useWorkspace(scheme);
+  const { emailsOf, partyOf, sheetOf } = useInvoiceSheets(scheme);
   const [preview, setPreview] = useState<InvoiceSheet | null>(null);
   const [previewParty, setPreviewParty] = useState<InvoiceParty | null>(null);
   /* Opened from a ship's documents: that invoice's details open straight away. */
@@ -49,15 +42,6 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   const rights = invoiceRights(user);
   const all = useMemo(() => invoices(S, sd, ops), [S, sd, ops]);
   const credits = ops.creditNotes.filter((c) => all.some((i) => i.id === c.invoiceId) || S.vessels.some((v) => v.id === c.vesselId));
-  const partyOf = (i: { company: string; companyId?: string; vesselId?: string }): InvoiceParty => {
-    const v = S.vessels.find((x) => x.id === i.vesselId);
-    return { company: companyOf(i as Invoice), ship: v?.name, shipRef: v?.ref, emails: emailsOf(i as Invoice), billing: i.vesselId ? ops.shipBilling[i.vesselId] : undefined };
-  };
-  const sheetOf = (i: Invoice): InvoiceSheet => {
-    const t = invoiceTotals(i, ops);
-    const st = stageOf(i, ops);
-    return { kind: 'invoice', no: i.no, date: i.date, company: i.company, lines: t.lines, net: t.net, vat: t.vat, rate: t.rate, draft: st === 'To raise' || st === 'Draft', po: ops.invoiceExtras[i.id]?.po };
-  };
   const show = (sheet: InvoiceSheet, party: InvoiceParty) => { setPreview(sheet); setPreviewParty(party); };
   /* The to-do list opens this page on the raised invoices. */
   const wanted = useSearchParams().get('tab');
