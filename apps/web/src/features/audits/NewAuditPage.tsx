@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/lib/nav-progress';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@gaf/auth';
 import { applies, type SchemeKey } from '@gaf/checklist-schema';
 import { PageHead } from '@/components/PageHead';
@@ -24,6 +24,10 @@ import { SurveyWindow, positionUrl } from '@/components/SurveyWindow';
 import { findPort, formatPlace } from '@/lib/ports';
 import { SharedCalendar } from './SharedCalendar';
 import { PlaceField, type PlaceValue } from '@/components/PlaceField';
+import { FilterChip, ListToolbar, SearchField } from '@/components/ListToolbar';
+import { Stepper } from '@/components/Stepper';
+import { InfoTip } from '@/components/InfoTip';
+import { Icon } from '@/components/Icon';
 
 /** The register can hold thousands of ships: the list shows this many, the search finds the rest. */
 const MAX_SHOWN = 48;
@@ -41,7 +45,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
     return () => { live = false; };
   }, [remote, scheme]);
   const auditors = fresh ?? loadedAuditors;
-  const S = fresh ? { ...base, people: fresh.map((a) => a.name) } : base;
+  const S = useMemo(() => (fresh ? { ...base, people: fresh.map((a) => a.name) } : base), [fresh, base]);
   const router = useRouter();
   const qs = useSearchParams();
   const pre = qs.get('vessel');
@@ -52,6 +56,8 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const [vid, setVid] = useState<string | null>(preVessel);
   const [at, setAt] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [typeF, setTypeF] = useState('');
+  const [companyF, setCompanyF] = useState('');
   /* Planning starts on today's date; a past date (also from a link) is never used. */
   const today = realToday();
   const [date, setDate] = useState(() => { const d = qs.get('date'); return d && d >= today ? d : today; });
@@ -65,6 +71,8 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   /* The survey or inspection the ship is due for, so the type to be performed is marked, with its window. */
   const dueRow = vessel ? dueList(S, sd, ops, 4000).find((r) => r.vessel.id === vessel.id) : undefined;
   const isDue = (atId: string) => !!dueRow && CYCLE[atId] === dueRow.code;
+  const dueAll = useMemo(() => new Map(dueList(S, sd, ops, 4000).map((r) => [r.vessel.id, r.code])), [S, sd, ops]);
+  const isDueFor = (vesselId: string, atId: string) => dueAll.get(vesselId) === CYCLE[atId];
   /* A ship moves on to its survey only once certification has finished the initial review of its application. A ship
      that is certified already keeps its yearly surveys while a renewal application is being reviewed. */
   const cert = certification(S, sd, ops);
@@ -129,35 +137,63 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
     router.push(routes.auditSheet(scheme, id));
   };
 
-  const matches = S.vessels.filter((v) => isActive(v)).filter((v) => !q || `${v.name} ${v.company} ${typeName(S, v.type)} ${v.ref}`.toLowerCase().includes(q.toLowerCase()));
-  const vessels = matches.slice(0, MAX_SHOWN);
-  const stepPill = (n: number, label: string) => <span className={`step ${step === n ? 'on' : step > n ? 'done' : ''}`}><i>{step > n ? '✓' : n}</i>{label}</span>;
+  const active = S.vessels.filter((v) => isActive(v));
+  const matches = active.filter((v) => (!typeF || v.type === typeF) && (!companyF || v.company === companyF)
+    && (!q || `${v.name} ${v.company} ${typeName(S, v.type)} ${v.ref}`.toLowerCase().includes(q.toLowerCase())));
+  /* A ship can be planned once a checklist is assigned for its type (any audit type): those come first, with the version. */
+  const readyCl = (v: (typeof active)[number]) => {
+    const ats = [...S.auditTypes].sort((a, b) => Number(isDueFor(v.id, b.id)) - Number(isDueFor(v.id, a.id)));
+    for (const t of ats) {
+      if (!inMatrix(sd, `${v.type}|${t.id}`)) continue;
+      const id = checklistOn(sd, `${v.type}|${t.id}`, today) ?? upcoming(sd, `${v.type}|${t.id}`, today)[0]?.checklistId;
+      const cl = sd.checklists.find((c) => c.id === id);
+      if (cl) return cl;
+    }
+    return null;
+  };
+  const ready = matches.filter((v) => readyCl(v));
+  const notReady = matches.filter((v) => !readyCl(v));
+  const shownReady = ready.slice(0, MAX_SHOWN);
+  const shownNot = notReady.slice(0, MAX_SHOWN);
+  const filtered = !!(q || typeF || companyF);
+  const unitsWord = S.units.toLowerCase();
+  const countText = matches.length > MAX_SHOWN ? `${Math.min(MAX_SHOWN, ready.length)} of ${matches.length} ${unitsWord}` : filtered ? `${matches.length} of ${active.length} ${unitsWord}` : `${active.length} ${unitsWord}`;
+  const opt = (v: (typeof active)[number], cl: ReturnType<typeof readyCl>) => (
+    <button key={v.id} className={`opt${vid === v.id ? ' on' : ''}${cl ? ' ready' : ''}`} disabled={!cl} onClick={() => { setVid(v.id); setAt(null); setPlaceEdit(null); setTeam([]); setStep(2); }}>
+      <div className="row"><h3 title={v.name}>{v.name}</h3><span className="tag">{typeName(S, v.type)}</span></div>
+      <div className="small muted">{v.company}</div>
+      <div className="small mono muted">{v.type === 'terminal' ? 'Site ID' : S.idLabel} {v.ref} · {v.flag}</div>
+      {underReview(sd.applications, v.ref) ? <div className="small" style={{ color: 'var(--warn)' }}>Initial review not completed yet</div> : null}
+      {cl ? <span className="cl-ok" title={cl.name}><Icon n="check" s={13} />Checklist v{cl.version}</span> : <div className="small muted">No checklist for this type yet</div>}
+    </button>
+  );
 
   return (
     <>
-      <PageHead icon="plus" title={`Plan ${S.audit.toLowerCase()}`} sub={`Choose the ${S.unit.toLowerCase()} and the ${S.audit.toLowerCase()} type. The checklist for that combination is found for you, and its version stays the same for this ${S.audit.toLowerCase()}.`} />
-      <div className="steps">{stepPill(1, `Choose ${S.unit.toLowerCase()}`)}{stepPill(2, `Choose ${S.audit.toLowerCase()} type`)}{stepPill(3, 'Plan and confirm')}</div>
+      <PageHead icon="plus" title={`Plan ${S.audit.toLowerCase()}`} sub={`Choose the ${S.unit.toLowerCase()} and the ${S.audit.toLowerCase()} type. The checklist is found for you; its version stays the same for this ${S.audit.toLowerCase()}.`} />
+      <div className="na-steps">
+        <Stepper steps={[`Choose ${S.unit.toLowerCase()}`, `Choose ${S.audit.toLowerCase()} type`, 'Plan and confirm']} current={step - 1} onStep={(i) => setStep(i + 1)} />
+        {scheme === 'sea' && step === 1 ? <InfoTip label="About choosing a ship">For an office audit, choose any ship of the company. The office audit is for its manager.</InfoTip> : null}
+      </div>
 
       {step === 1 ? (
         <div style={{ display: 'grid', gap: 12 }}>
-          {scheme === 'sea' ? <p className="hint">For an office audit, choose any ship of the company. The office audit is for its manager.</p> : null}
-          <input className="input" id="vq" aria-label={`Search ${S.units.toLowerCase()}`} style={{ maxWidth: 420 }} placeholder={`Search by name, company, type or ${S.idLabel}`} value={q} onChange={(e) => setQ(e.target.value)} />
-          {matches.length > MAX_SHOWN ? <p className="hint">Showing {MAX_SHOWN} of {matches.length} {S.units.toLowerCase()}. Search to find the one you need.</p> : null}
-          <div className="pick">
-            {vessels.map((v) => {
-              const has = S.auditTypes.some((t) => inMatrix(sd, `${v.type}|${t.id}`));
-              return (
-                <button key={v.id} className={`opt${vid === v.id ? ' on' : ''}`} onClick={() => { setVid(v.id); setAt(null); setPlaceEdit(null); setTeam([]); setStep(2); }}>
-                  <div className="row"><h3>{v.name}</h3><span className="tag">{typeName(S, v.type)}</span></div>
-                  <div className="small muted">{v.company}</div>
-                  <div className="small mono muted">{v.type === 'terminal' ? 'Site ID' : S.idLabel} {v.ref} · {v.flag}</div>
-                  {underReview(sd.applications, v.ref) ? <div className="small" style={{ color: 'var(--warn)' }}>Initial review not completed yet</div> : null}
-                  {has ? null : <div className="small" style={{ color: 'var(--warn)' }}>No checklist for this type yet</div>}
-                </button>
-              );
-            })}
-          </div>
-          {!vessels.length ? <p className="empty card">{S.vessels.length ? `No ${S.units.toLowerCase()} match.` : `No ${S.units.toLowerCase()} on the register yet.`} If the {S.unit.toLowerCase()} is new, <Link href={routes.ships(scheme)}>register it first</Link>.</p> : null}
+          <ListToolbar count={countText} onClear={filtered ? () => { setQ(''); setTypeF(''); setCompanyF(''); } : undefined}>
+            <SearchField value={q} onChange={setQ} label={`Search ${S.units.toLowerCase()}`} placeholder={`Search by name, company, type or ${S.idLabel}`} />
+            <FilterChip label={`${S.unit} type`} value={typeF} onChange={setTypeF} options={[...new Set(active.map((v) => v.type))].map((t) => ({ value: t, label: typeName(S, t) })).sort((a, b) => a.label.localeCompare(b.label))} />
+            <FilterChip label="Company" value={companyF} onChange={setCompanyF} options={[...new Set(active.map((v) => v.company))].sort((a, b) => a.localeCompare(b)).map((c) => ({ value: c, label: c }))} />
+          </ListToolbar>
+          {shownReady.length ? <>
+            <h2 className="na-group-h">Ready to plan · {ready.length}</h2>
+            <div className="pick">{shownReady.map((v) => opt(v, readyCl(v)))}</div>
+          </> : null}
+          {notReady.length ? (
+            <details className="na-notready">
+              <summary>Not ready · {notReady.length} {notReady.length === 1 ? S.unit.toLowerCase() : unitsWord}<span>have no checklist for their type{user.perms.includes('checklists.manage') ? <> · <Link href={routes.matrix(scheme)}>Assignment matrix</Link></> : ' · ask an administrator to assign one'}</span></summary>
+              <div className="pick">{shownNot.map((v) => opt(v, null))}</div>
+            </details>
+          ) : null}
+          {!matches.length ? <p className="empty card">{S.vessels.length ? `No ${S.units.toLowerCase()} match.` : `No ${S.units.toLowerCase()} on the register yet.`} If the {S.unit.toLowerCase()} is new, <Link href={routes.ships(scheme)}>register it first</Link>.</p> : null}
         </div>
       ) : null}
 
@@ -217,13 +253,13 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
               </select>
             </div>
             <div className="field">
-              <label htmlFor="team">Also attends <span className="muted">(optional)</span></label>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><label htmlFor="team">Also attends <span className="muted">(optional)</span></label>
+                <InfoTip label="About also attends">Everyone added sees this {S.audit.toLowerCase()} under their own {S.audits.toLowerCase()} and in the calendar, and can open and fill it.{remote ? ' Signed in, this is kept in this browser until the Green Award service stores it.' : ''}</InfoTip></span>
               <select className="input" id="team" value="" disabled={!date} onChange={(e) => { const n = e.target.value; if (n) setTeam((t) => [...t.filter((x) => x !== n), n]); }}>
                 <option value="">{at === 'office' ? 'Add a second auditor or surveyor' : `Add a second ${who.toLowerCase()}`}</option>
                 {others.filter((d) => !crew.includes(d.name)).map((d) => <option key={d.name} value={d.name} disabled={!d.available}>{d.name}{d.available ? '' : ` (${d.reason})`}</option>)}
               </select>
               {crew.length ? <span className="chips" style={{ marginTop: 6 }}>{crew.map((n) => <span key={n} className="tag">{n} <button type="button" className="btn sm ghost" aria-label={`Remove ${n}`} onClick={() => setTeam((t) => t.filter((x) => x !== n))}>×</button></span>)}</span> : null}
-              <span className="hint">Everyone added sees this {S.audit.toLowerCase()} under their own {S.audits.toLowerCase()} and in the calendar, and can open and fill it.{remote ? ' Signed in, this is kept in this browser until the Green Award service stores it.' : ''}</span>
             </div>
             <PlaceField id="place" cells value={place} onChange={setPlaceEdit} hint={at === 'office' ? "For an office audit, choose the country, then Other to type the manager's office in." : undefined} />
             </div>
@@ -240,7 +276,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             <div className="kv"><span className="muted">{S.unit}</span><b>{vessel.name}</b></div>
             <div className="kv"><span className="muted">{S.unit} type</span><span>{typeName(S, vessel.type)}</span></div>
             <div className="kv"><span className="muted">{S.audit} type</span><span>{atName(S, at)}</span></div>
-            <div className="kv"><span className="muted">Checklist</span><span>{res.cl.name} <span className="mono muted">v{res.cl.version}</span></span></div>
+            <div className="kv"><span className="muted">Checklist</span><span>{res.cl.name} <span className="mono muted">v{res.cl.version}</span> <InfoTip label="About the checklist version" align="end">If the checklist gets a new version later, this {S.audit.toLowerCase()} stays on v{res.cl.version}.</InfoTip></span></div>
             <div className="kv"><span className="muted">Requirements</span><span className="num">{res.n}</span></div>
             <div className="kv"><span className="muted">Date</span><span>{date ? fmtDate(date) : '–'}</span></div>
             <div className="kv"><span className="muted">Place</span><span>{placeText || '–'}</span></div>
@@ -248,7 +284,6 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             {crew.length ? <div className="kv"><span className="muted">Also attends</span><span>{crew.join(', ')}</span></div> : null}
             {at !== 'office' && vessel.ref ? <div className="kv"><span className="muted">Position</span><a href={positionUrl(vessel.ref, vessel.name)} target="_blank" rel="noopener noreferrer">Where is {vessel.name} now?</a></div> : null}
             {res.next ? <p className="hint">From {fmtDate(res.next.from)}, v{sd.checklists.find((c) => c.id === res.next!.checklistId)?.version} replaces it. The {S.audit.toLowerCase()} date decides which version is used.</p> : null}
-            <p className="hint">If the checklist gets a new version later, this {S.audit.toLowerCase()} stays on v{res.cl.version}.</p>
             {(() => {
               /* Inland: the vessel's last engine table, so the inspector sees what was recorded before. */
               if (scheme !== 'inland' || !res.cl.engine) return null;

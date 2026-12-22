@@ -1,1 +1,194 @@
-/* UX implementation spec, Dec 2026: styles for this work area. */
+/* UX implementation spec, Dec 2026: styles for this work area (audit sheet E2/E3/M3, plan audit E1, assignment E5, planning J1). */
+
+/* ---------- E2 · audit sheet: header, tabs, toolbar ---------- */
+.sheet-title{position:relative;align-items:flex-start}
+.sheet-back-text,.sheet-sub,.sheet-more{display:none}
+.sheet-actions{align-items:flex-start}
+.sheet-fill{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.sheet-fill .submit-left{align-self:center}
+.submit-wrap{display:inline-grid;justify-items:end;gap:3px}
+.submit-wrap .btn{display:inline-flex;align-items:center;gap:6px}
+.submit-why{color:var(--muted);font-size:12px;white-space:nowrap}
+.sheet-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.sheet-tabs a,.sheet-tabs button{display:inline-flex;align-items:center;gap:6px;padding:8px 14px 9px;border:0;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:500;text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px;white-space:nowrap;cursor:pointer}
+.sheet-tabs a:hover,.sheet-tabs button:hover{color:var(--ink)}
+.sheet-tabs .on{color:var(--brand-ink);border-bottom-color:var(--brand);font-weight:650}
+.sheet-tab-n{font-size:12px;color:var(--muted);font-weight:500}
+.sheet-tools .st-right{margin-left:auto}
+.sheet-saved{display:inline-flex;align-items:center;gap:5px;color:var(--good);font-size:13px;white-space:nowrap}
+.sheet-saved.bad{color:var(--warn);font-weight:600}
+.menubtn>.btn{display:inline-flex;align-items:center;gap:6px}
+.sh-p{display:block;margin:0 0 6px}
+.sh-p:last-child{margin-bottom:0}
+/* Tabs other than the checklist */
+.sheet-panel{padding:0;max-width:980px}
+.sheet-panel .card-h{padding:14px 16px;border-bottom:1px solid var(--line-2)}
+.sheet-panel-h{margin:0;padding:12px 16px 4px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;font-size:11.5px}
+
+/* Document rows (sheet Documents tab and the assignment page, E5) */
+.doc-rows{display:grid}
+.doc-row{display:grid;grid-template-columns:minmax(0,1fr) auto 92px;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line-2)}
+.doc-row:last-child{border-bottom:0}
+.doc-row-t{display:grid;gap:2px;min-width:0}
+.doc-row .btn{justify-self:end}
+.doc-row .pill{justify-self:end;white-space:nowrap}
+
+/* ---------- E3 · checklist: element cards and compact rows ---------- */
+/* The container is the list, not .sheet-content: a container would also hold the fixed bottom bar on a phone. */
+.sheet-content>.qlist{container-type:inline-size;container-name:sheet}
+.el-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:visible}
+.el-card>.el-h.one{padding:10px 16px;margin:0;background:var(--surface-2);border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+.el-card.folded>.el-h.one{border-bottom:0;border-radius:12px;background:var(--surface)}
+.el-card.focus>.el-h{outline:0}
+.el-card.focus{outline:3px solid var(--bad);outline-offset:2px}
+.el-count{color:var(--muted);white-space:nowrap;margin-left:auto}
+.el-card.folded .el-title{flex:1 1 auto}
+.el-count.good{color:var(--good)}
+.el-fold{padding:2px 10px;font-size:12.5px;min-height:26px}
+.el-card>.roles,.el-card>.ivw{padding:8px 16px;margin:0;border-bottom:1px solid var(--line-2)}
+.el-card .card.q{border-radius:0;border:0;border-bottom:1px solid var(--line-2);box-shadow:none;margin:0}
+.el-card .card.q:last-child{border-bottom:0;border-radius:0 0 12px 12px}
+.el-card .card.q.alt{margin-top:0}
+.q-main{display:grid;gap:8px;min-width:0}
+.q-row>.q-code{display:none}
+.ans-short{display:none}
+.sheet-keys{margin:2px 4px 0}
+/* Who was asked, short form */
+.ivw{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;font-size:13px}
+.ivw-more-wrap{position:relative;display:inline-flex}
+.ivw-more{border:1px solid var(--line);background:var(--surface-2);color:var(--ink);border-radius:6px;font:inherit;font-size:12px;padding:0 6px;line-height:20px;cursor:pointer}
+.ivw-more:hover,.ivw-more:focus-visible{border-color:var(--brand)}
+.ivw-pop{top:calc(100% + 6px);left:-8px}
+.ivw-change{border:0;background:none;color:var(--brand-ink);font:inherit;font-size:12.5px;padding:0 4px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.ivw-edit{margin-left:4px}
+.q-main .ivw{font-size:12.5px}
+
+/* Wide enough: one row per requirement, code and question left, answers and tools right. Narrow (phone): the card. */
+@container sheet (min-width:480px){
+  .q.q-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;row-gap:6px;align-items:center;padding:8px 12px}
+  .q-row>.q-code{display:block;min-width:44px;font-size:12.5px;color:var(--muted);align-self:center}
+  .q-row .ans-long{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .q-row .ans-short{display:inline}
+  .q-row .q-code-in,.q-row .q-top .tag.basic,.q-row .q-top .tag.visual{display:none}
+  .q-row .q-top:not(:has(> :not(.q-code-in):not(.tag.basic):not(.tag.visual))){display:none}
+  .q-row .q-main{gap:4px}
+  .q-row .q-text{font-size:13.5px;line-height:1.4}
+  .q-row>.answers,.q-row>.score-row{grid-column:3;flex-wrap:nowrap;gap:0}
+  .q-row>.q-actions,.q-row>textarea,.q-row>.roles{grid-column:2 / -1}
+  .q-row>.answers .ans{border-radius:0;margin-left:-1px;padding:4px 9px;min-width:0;min-height:30px;font-size:12.5px}
+  .q-row>.answers .ans:first-child{border-radius:7px 0 0 7px;margin-left:0}
+  .q-row>.answers .ans:nth-last-child(2){border-radius:0 7px 7px 0}
+  .q-row>.answers .ans.on{position:relative;z-index:1}
+  .q-row .q-tools{margin-left:8px;gap:4px}
+  .q-row .q-ico{width:30px;height:30px}
+  .q-row.answered{background:var(--surface)}
+  .q-row.answered .ans.on:not(.no):not(.na){background:var(--good);border-color:var(--good);color:#fff}
+}
+
+/* Section bar (tablets and phones): section, progress, previous / next */
+.sb-pick{position:relative;flex:1;min-width:0;display:grid;gap:3px;padding:5px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface);cursor:pointer}
+.sb-pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+.sb-pick:focus-within{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-tint)}
+.sb-sec{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-prog{display:block;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.sb-prog i{display:block;height:100%;background:var(--brand);border-radius:3px}
+.sb-pct{font-size:12px;line-height:1.1}
+.sheet-bar .sb-submit{min-height:44px;flex:none}
+.sheet-bar .sb-next:not(:disabled){background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+
+/* ---------- M3 · phone (390 × 844) ---------- */
+@media (max-width:640px){
+  .sheet-top{gap:6px;padding:6px 0 8px;border-bottom:0}
+  .sheet-title{display:block;padding-right:44px}
+  .sheet-back,.sheet-type,.sheet-ref,.am-detail,.sheet-fill,.sheet-tabs,.pcards,.sheet-keys{display:none}
+  .sheet-back-text{display:inline-block;color:var(--brand-ink);text-decoration:none;margin-bottom:2px}
+  .sheet-id h1{font-size:24px;line-height:1.2}
+  .sheet-sub{display:block}
+  .sheet-id .audit-meta{margin-top:4px}
+  .meta-state{font-size:13px;font-weight:600;color:var(--ink)}
+  .sheet-more{display:block;position:absolute;top:0;right:0}
+  .sheet-more .rowmenu-btn{width:40px;height:40px}
+  .sheet-actions{margin-top:8px;justify-content:flex-start}
+  .sheet-actions:empty{display:none}
+  .sheet-tools{gap:8px}
+  .sheet-tools .st-group:first-child{flex:1 1 100%;flex-wrap:nowrap;align-items:center}
+  .sheet-tools .st-right{margin-left:0;order:-1}
+  .sheet-tools .st-right .btn,.sheet-tools .st-right .menubtn{display:none}
+  .attention-seg{display:flex;flex:1;min-width:0}
+  .attention-seg button{flex:1;min-height:40px}
+  .attention-seg .seg-open{display:none}
+  .sheet-content{padding-bottom:96px}
+  .sheet-content .sheet-bar{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 18px rgba(0,0,0,.08)}
+  .sheet-content .sheet-bar .sheet-bar-score{display:none}
+  .doc-row{grid-template-columns:minmax(0,1fr) auto;row-gap:8px}
+  .doc-row .btn,.doc-row .doc-row-gap{grid-column:1 / -1;justify-self:start}
+}
+
+/* ---------- E1 · plan audit ---------- */
+.na-steps{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}
+.na-group-h{margin:4px 2px 0;font-family:var(--f-mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:500}
+.opt .cl-ok{display:inline-flex;align-items:center;gap:5px;justify-self:start;padding:2px 10px;border-radius:999px;border:1px solid color-mix(in srgb,var(--good) 45%,transparent);background:var(--good-tint);color:var(--good);font-size:12.5px;font-weight:600}
+.opt .row h3{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opt .row .tag{flex:none}
+.na-notready{border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.na-notready>summary{cursor:pointer;padding:12px 16px;font-weight:600;list-style:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.na-notready>summary::-webkit-details-marker{display:none}
+.na-notready>summary::before{content:'▸';color:var(--muted)}
+.na-notready[open]>summary::before{content:'▾'}
+.na-notready>summary span{font-weight:400;color:var(--muted)}
+.na-notready .pick{padding:0 16px 16px}
+.na-notready .opt:disabled{opacity:.75}
+
+/* ---------- E5 · assignment (SSA / OAA) ---------- */
+.facts2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
+.facts2 .kv{display:grid;grid-template-columns:minmax(90px,40%) minmax(0,1fr);gap:8px;padding:8px 16px;border-bottom:1px solid var(--line-2);justify-content:stretch}
+.facts2 .kv.wide{grid-column:1 / -1;grid-template-columns:calc((100% - 56px) / 2 * .4) minmax(0,1fr)}
+.notes-saved{display:inline-flex;align-items:center;gap:5px;color:var(--good);font-size:13px}
+.notes-saved.busy{color:var(--muted)}
+.notes-saved.bad{color:var(--bad)}
+.brief-tabs{margin-bottom:14px}
+@media (max-width:640px){.facts2{grid-template-columns:minmax(0,1fr)}.facts2 .kv.wide{grid-template-columns:minmax(90px,40%) minmax(0,1fr)}}
+
+/* ---------- J1 · planning calendar: coloured chips, details card, day list ---------- */
+.pc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;padding:14px 16px 10px}
+.pc-head h2{margin:0 0 8px}
+.pc-legend{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.pc-legend li{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;font-size:12.5px;background:var(--surface)}
+.pc-legend i{width:10px;height:10px;border-radius:3px;flex:none}
+.pc-legend b{font-family:var(--f-mono);font-size:11.5px}
+.pc-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pc-nav .seg button{padding:5px 14px}
+.cal.pc td{vertical-align:top;padding:3px 2px;min-width:32px;height:44px}
+.cal.pc th.who{min-width:130px}
+.pc-chip .cd{display:inline-flex;align-items:center;gap:0}
+/* Month: the two codes stacked, so a month fits the page; the week view has room for "I · NAU" and the ship's name. */
+.cal.pc:not(.week) .pc-chip{padding:2px 1px;font-size:10.5px;min-height:30px}
+.cal.pc:not(.week) .pc-chip .cd{flex-direction:column;line-height:1.15}
+.cal.pc:not(.week) .pc-chip .sep{display:none}
+.cal.pc.week td{min-width:120px;height:64px;padding:4px}
+.cal.pc thead th{padding:4px 2px;line-height:1.15}
+.cal.pc thead th .wd{display:block;font-size:10.5px;font-weight:500}
+.pc-cell{display:grid;gap:3px;justify-items:stretch}
+.pc-chip{display:flex;align-items:center;justify-content:center;gap:3px;width:100%;min-height:22px;padding:1px 4px;border:0;border-radius:5px;font:inherit;font-size:11px;font-weight:700;line-height:1.1;color:#fff;background:var(--chip,#56677d);cursor:pointer;white-space:nowrap;letter-spacing:.01em}
+.pc-chip .sep{opacity:.75;font-weight:400}
+.pc-chip:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.pc-chip.done{opacity:.6}
+.pc-chip .nm{display:block;font-weight:500;font-size:11px;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.week .pc-chip{flex-direction:column;align-items:flex-start;padding:3px 6px;font-size:11.5px}
+.pc-chip.off{color:var(--muted);background:repeating-linear-gradient(135deg,var(--surface-2) 0 4px,var(--line) 4px 8px);font-weight:600}
+.pc-chip.prop{color:var(--brand-ink);background:var(--surface);border:1.5px dashed var(--brand)}
+.pc-more{border:0;background:none;color:var(--brand-ink);font:inherit;font-size:11px;font-weight:600;padding:0 2px;cursor:pointer;white-space:nowrap}
+.pc-more:hover{text-decoration:underline}
+.t-office{--chip:#6B4FBB}.t-initial{--chip:#0074B3}.t-annual{--chip:#2E7D32}.t-intermediate{--chip:#9A5B00}.t-renewal{--chip:#C62832}.t-reinsp{--chip:#00796B}.t-interim{--chip:#9A5B00}
+.pc-legend .t-office i,.pc-legend .t-initial i,.pc-legend .t-annual i,.pc-legend .t-intermediate i,.pc-legend .t-renewal i,.pc-legend .t-reinsp i,.pc-legend .t-interim i{background:var(--chip)}
+.pc-legend .off i{background:repeating-linear-gradient(135deg,var(--surface-2) 0 2px,var(--muted) 2px 4px)}
+.pc-legend .prop i{border:1.5px dashed var(--brand)}
+.pc-pop{position:fixed;z-index:60;width:320px;max-width:calc(100vw - 16px);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.22);padding:14px 16px;display:grid;gap:6px;font-size:13.5px;text-align:left}
+.pc-pop h3{margin:0;font-size:15px;display:flex;align-items:center;gap:8px;padding-right:20px}
+.pc-pop h3 i{width:11px;height:11px;border-radius:3px;background:var(--chip,#56677d);flex:none}
+.pc-pop .muted{font-size:13px}
+.pc-pop-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.pc-pop-actions .pill{margin-right:auto}
+.pc-pop-x{position:absolute;top:8px;right:8px;border:0;background:none;color:var(--muted);font-size:18px;line-height:1;padding:4px;cursor:pointer}
+.pc-day{display:grid;gap:4px;margin-top:4px}
+.pc-day button.pc-chip{justify-content:flex-start;padding:4px 8px;font-size:12px}

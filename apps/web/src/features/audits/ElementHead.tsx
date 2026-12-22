@@ -58,19 +58,30 @@ export function Shortfall({ score, items }: { score: ElementScore; items: Elemen
 
 const TONE: Record<ElementScore['status'], string> = { pass: 'good', below: 'bad', open: 'neutral', na: 'neutral' };
 
-/** Element (norm group) header on one line: code and name, then for ranking "65 / 80 · min 80" and, when short, "15 short". Who to interview is on each requirement. */
-export function ElementHead({ el, score, compact }: { el: Pick<Element, 'code' | 'name' | 'roles'>; score?: ElementScore; compact?: boolean; items?: ElementItem[] }) {
+/**
+ * Element (norm group) header on one line: code and name, then for ranking "65 / 80 · min 80" and, when short, "15 short",
+ * and how many of its requirements are answered. A complete element can fold to this one line (UX spec E3).
+ */
+export function ElementHead({ el, score, compact, progress, collapsed, onToggle }: {
+  el: Pick<Element, 'code' | 'name' | 'roles'>; score?: ElementScore; compact?: boolean; items?: ElementItem[];
+  /** Answered and total requirements of the element on this sheet. */
+  progress?: { done: number; n: number };
+  /** Folded to one line; `onToggle` folds or unfolds it. */
+  collapsed?: boolean; onToggle?: () => void;
+}) {
   const lang = useLang();
   const t = useT();
   const scored = score && score.status !== 'na';
   const short = scored && score.min ? Math.max(0, score.min - score.score) : 0;
   return (
-    <div className={`el-h one${compact ? ' compact' : ''}`}>
+    <div className={`el-h one${compact ? ' compact' : ''}${collapsed ? ' folded' : ''}`}>
       <div className="el-line">
         <span className="el-title"><span className="mono">{el.code}</span> {elementName(lang, el.code, el.name)}</span>
         {scored ? <span className={`el-score num ${TONE[score.status]}`}><b>{score.score}</b> / {score.max} · {score.min ? `min ${score.min}` : 'no minimum'}</span> : null}
         {score?.status === 'na' ? <span className="pts-flag req">{t('el.na')}</span> : null}
         {short ? <span className={`pts-flag ${score?.status === 'below' ? 'bad' : 'short'}`}>{short} short</span> : null}
+        {progress ? <span className={`el-count small${progress.done === progress.n ? ' good' : ''}`}>{collapsed ? `✓ ${t('sheet.elDone', { n: progress.n })}` : t('sheet.answeredOf', progress)}</span> : null}
+        {onToggle ? <button type="button" className="btn sm el-fold" aria-expanded={!collapsed} onClick={onToggle}>{t(collapsed ? 'sheet.expand' : 'sheet.collapse')}</button> : null}
       </div>
     </div>
   );

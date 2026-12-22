@@ -1,6 +1,7 @@
 import { elKey, type Answer, type BankIndex, type Question } from '@gaf/checklist-schema';
 import { getEngineConfig, type AuditScore, type ElementScore } from '@gaf/scoring-engine';
 import { Ring } from '@/components/charts';
+import { InfoTip } from '@/components/InfoTip';
 import type { SchemeConfig } from '@/lib/schemes';
 import { lostItems, openPoints } from './ElementHead';
 
@@ -140,23 +141,20 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
 }
 
 /** How scoring works, once, behind a link in the toolbar instead of repeated across the sheet. */
-export function ScoringHelp({ sea }: { sea: boolean }) {
+export function ScoringHelp({ sea, label = 'How scoring works' }: { sea: boolean; label?: string }) {
   return (
-    <details className="score-help">
-      <summary>? How scoring works</summary>
-      <div className="score-help-pop small" role="note">
-        {sea ? (
-          <>
-            <p><b>Basic</b> requirements are statutory: every one must be met.</p>
-            <p><b>Ranking</b> requirements earn points. They are grouped in elements, and every element has its own minimum; an element below its minimum raises a finding. Each section&apos;s minimum is the sum of its elements&apos; minimums. Min = Max means every item in the element must score.</p>
-            <p>N/A and Not complied both earn no points. An element is capped at its maximum, because alternative items exclude each other.</p>
-            <p><b>Visual</b> items are inspection guidance and are not scored.</p>
-            <p className="muted">Keyboard: C complied or yes, N not complied or no, A N/A; the sheet moves on to the next open requirement.</p>
-          </>
-        ) : (
-          <p>List A scores the engines. List B sections are capped at their maximum, because alternatives exclude each other.</p>
-        )}
-      </div>
-    </details>
+    <InfoTip label={label}>
+      {sea ? (
+        <>
+          <span className="sh-p"><b>Basic</b> requirements are statutory: every one must be met.</span>
+          <span className="sh-p"><b>Ranking</b> requirements earn points. They are grouped in elements, and every element has its own minimum; an element below its minimum raises a finding. Each section&apos;s minimum is the sum of its elements&apos; minimums. Min = Max means every item in the element must score.</span>
+          <span className="sh-p">N/A and Not complied both earn no points. An element is capped at its maximum, because alternative items exclude each other.</span>
+          <span className="sh-p"><b>Visual</b> items are inspection guidance and are not scored.</span>
+          <span className="sh-p">Keyboard: C complied or yes, N not complied or no, A N/A; the sheet moves on to the next open requirement. ↓ / ↑ move between requirements, R opens the remark.</span>
+        </>
+      ) : (
+        <span className="sh-p">List A scores the engines. List B sections are capped at their maximum, because alternatives exclude each other.</span>
+      )}
+    </InfoTip>
   );
 }

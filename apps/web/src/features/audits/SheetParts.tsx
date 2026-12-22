@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 /* The audit sheet's part cards (Basic, Ranking, Visual …), which are its tabs, and the section list beside the questions. */
 
@@ -65,12 +65,12 @@ export interface NavPart { id: string; name: string; count?: string; sections: {
  * The open part starts expanded; the others open on a click and stay as the user left them.
  */
 export function PartNav({ parts, part, current, onPick }: { parts: NavPart[]; part: string; current?: string; onPick: (part: string, sec: string) => void }) {
-  const [open, setOpen] = useState<Record<string, boolean>>({ [part]: true });
-  useEffect(() => { setOpen((o) => (o[part] ? o : { ...o, [part]: true })); }, [part]);
+  /* Groups opened or closed by hand; the others follow the open part. */
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   return (
     <nav className="secnav names partnav" aria-label="Parts and sections">
       {parts.map((p) => {
-        const isOpen = !!open[p.id];
+        const isOpen = open[p.id] ?? p.id === part;
         return (
           <div key={p.id} className={`pn-group${p.id === part ? ' cur' : ''}`}>
             <button className="pn-head" aria-expanded={isOpen} onClick={() => setOpen({ ...open, [p.id]: !isOpen })}>

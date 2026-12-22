@@ -76,6 +76,7 @@ function PrintDocument({ S, ix, job }: { S: SchemeConfig; ix: BankIndex; job: Pr
             ))}</tbody>
           </table>
           <p className="print-small">Points per level, NOx and PM each: {Object.entries(cfg.levels).map(([k, v]) => `${k} ${v}`).join(', ')}. SCR/DPF on CCR 2: {cfg.ccr2Bonus}. Full electric: {cfg.electric}. Maximum {cfg.max}.</p>
+          {/* eslint-disable-next-line @next/next/no-img-element -- printed in a hidden frame; a plain image is what the print needs */}
           <img className="print-chart" src="/images/engine-emission-limits.png" alt="Emission limits for IWT engines" />
           <div className="print-notes"><b>Notes on engines and running hours</b><div>{job.blank ? '' : job.engineNotes}</div></div>
         </section>

@@ -25,10 +25,12 @@ import { EngineTable } from './EngineTable';
 import { usePrintJob } from './ChecklistPrint';
 import { ScorePanel, ScoringHelp } from './ScorePanel';
 import { useT } from '@/lib/i18n';
-import { AdminActions } from '@/components/shell/admin';
+import { RowMenu } from '@/components/RowMenu';
+import { Icon } from '@/components/Icon';
+import { useAuditDocuments } from '@/lib/audit-documents';
+import { AuditTabs, DocumentRows, MenuButton, SHEET_TABS, type AuditTab } from './AuditTabs';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { usePageTitle } from '@/components/use-page-title';
-import { briefName } from '@/features/operations/reportKinds';
 import { ReturnDialog } from './ReturnDialog';
 
 type PartId = Part['id'];
@@ -91,6 +93,14 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   const [moving, setMoving] = useState(false);
   const [approving, setApproving] = useState(false);
   const [returning, setReturning] = useState(false);
+  /* Checklist, Documents, Findings or History (UX spec E2); the Overview tab is the assignment page. */
+  const [tab, setTab] = useState<AuditTab>(() => { const v = params.get('tab') as AuditTab | null; return v && SHEET_TABS.includes(v) ? v : 'checklist'; });
+  /* Complete elements fold to one line, except those opened by hand or answered in this visit (UX spec E3). */
+  const [openEls, setOpenEls] = useState<Record<string, boolean>>({});
+  const [touchedEls, setTouchedEls] = useState<Set<string>>(() => new Set());
+  /* When this person last changed an answer, for "Saved 10:42" in the toolbar. */
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const docs = useAuditDocuments(scheme);
   const contentRef = useRef<HTMLDivElement>(null);
   const scoreRef = useRef<HTMLDivElement>(null);
   /* Hooks stay above the early returns below, so every render calls them in the same order. */
@@ -159,8 +169,6 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   /* Local change only: used to undo a finding the server refused. */
   const setAnswerLocal = (qid: string, patch: Partial<Answer>) =>
     update((d) => ({ ...d, audits: d.audits.map((a) => (a.id !== audit.id ? a : { ...a, answers: { ...a.answers, [qid]: { ...(a.answers[qid] ?? {}), ...patch } } })) }));
-  /* When this person last changed an answer, for "Saved 10:42" in the header. */
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
   /* A reviewer can raise findings on a submitted sheet (answers stay locked). */
   const findingOpen = audit.status === 'Submitted' && can(user, 'audits.review');
   /* Everyone the surveyor can pick as interviewed: all crew roles on a ship, all departments in an office. */
@@ -172,6 +180,8 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
       return;
     }
     setSavedAt(new Date());
+    const tq = ix.q.get(qid);
+    if (tq && !touchedEls.has(elKey(tq))) setTouchedEls((x) => new Set(x).add(elKey(tq)));
     const next = { ...(audit.answers[qid] ?? {}), ...patch };
     update((d) => ({ ...d, audits: d.audits.map((a) => (a.id !== audit.id ? a : { ...a, status: touched(a.status), answers: { ...a.answers, [qid]: next } })) }));
     if (remote) {
@@ -304,8 +314,6 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
     return { id: p.id, name: p.name, count: `${done} / ${qs.length}`, sections: secs };
   });
   const pickFromNav = (p: string, k: string) => { if (p !== part) setPart(p as PartId); setSec(k); contentRef.current?.scrollIntoView({ block: 'start' }); };
-  /* Choose a section and bring its first requirement into view (the bar sits at the end of the long list on tablets and phones). */
-  const pickSection = (k: string) => { setSec(k); contentRef.current?.scrollIntoView({ block: 'start' }); };
   const secIndex = sections.findIndex((s) => s.key === curSec);
   /* Phone: the open section's score and minimum sit beside its name (there is no room for the panel). */
   const curPts = sections[secIndex]?.pts;
@@ -367,17 +375,34 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
   const printIcon = <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4 6V2h8v4M4 12H2.5V6.5h11V12H12M4.5 9.5h7V14h-7z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
   const blankIcon = <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4 1.5h5.5L12.5 4.5V14.5h-8.5zM9.5 1.5v3h3M6 8h4.5M6 10.5h4.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
 
-  /* One click for a whole element: marks the person as asked on every question in it, or takes them off again. */
-  const elementPeople = (k: string) => {
-    const qs = secQs.filter((q) => elKey(q) === k);
-    if (qs.length < 2) return null;
-    const asked = (q: Question) => audit.answers[q.id]?.asked ?? [];
-    return (
-      <Interviewees all name={ix.el.get(k)?.code ?? k} options={shipPeople[qs[0].scope]} suggested={ix.el.get(k)?.roles ?? []} locked={false}
-        chosen={shipPeople[qs[0].scope].filter((p) => qs.every((q) => asked(q).includes(p)))}
-        onChange={(p, on) => qs.filter((q) => asked(q).includes(p) !== on).forEach((q) => setAnswer(q.id, { asked: on ? [...asked(q), p] : asked(q).filter((x) => x !== p) }))} />
-    );
-  };
+  /* Who the element was asked to, once per element (UX spec E3): the people every one of its questions was asked to. One
+     click marks a person as asked on every question in it, or takes them off again. */
+  const asked = (q: Question) => audit.answers[q.id]?.asked ?? [];
+  const elementAsked = (qs: Question[]) => (qs.length ? asked(qs[0]).filter((p) => qs.every((q) => asked(q).includes(p))) : []);
+  const elementPeople = (k: string, qs: Question[]) => (
+    <Interviewees all name={ix.el.get(k)?.code ?? k} options={shipPeople[qs[0].scope]} suggested={ix.el.get(k)?.roles ?? []} locked={readOnly}
+      chosen={elementAsked(qs)}
+      onChange={(p, on) => qs.filter((q) => asked(q).includes(p) !== on).forEach((q) => setAnswer(q.id, { asked: on ? [...asked(q), p] : asked(q).filter((x) => x !== p) }))} />
+  );
+  /* Every section of every part in checklist order, so the bottom bar moves on from the last section of Basic to Ranking. */
+  const allSecs = navParts.flatMap((p) => p.sections.map((x) => ({ part: p.id, ...x })));
+  const secAt = allSecs.findIndex((x) => x.part === part && x.key === curSec);
+  const prevAny = secAt > 0 ? allSecs[secAt - 1] : undefined;
+  const nextAny = secAt >= 0 ? allSecs[secAt + 1] : undefined;
+  const curSecItem = sections[secIndex];
+  const pct = r.total ? Math.round((r.answered / r.total) * 100) : 0;
+
+  const canMove = can(user, 'audits.plan') && (can(user, 'audits.viewAll') || attends(audit, user.name)) && (audit.status === 'Planned' || audit.status === 'In progress');
+  const seesReports = can(user, 'reports.write') || can(user, 'audits.plan');
+  const tabLabel = (k: AuditTab) => t(k === 'checklist' ? 'sheet.tabChecklist' : k === 'documents' ? 'sheet.tabDocuments' : k === 'findings' ? 'sheet.tabFindings' : 'sheet.tabHistory');
+  /* Findings on this audit: requirements with a finding, and (seagoing) ranking elements below their minimum. */
+  const findingQs = r.qs.filter((q) => audit.answers[q.id]?.finding);
+  const findingCount = findingQs.length + r.below.length;
+  const saved = filler ? (
+    <span role="status" className={`sheet-saved${online ? '' : ' bad'}`}>
+      {online ? <><Icon n="check" s={14} />{savedAt ? t('sheet.savedAt', { time: savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }) : t(remote ? 'sheet.saved' : 'sheet.savedOffline')}</> : t('sheet.offlineQueued', { n: queue })}
+    </span>
+  ) : null;
 
   const attentionList = (compact: boolean) => (
     <div className="qlist">
@@ -400,25 +425,84 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
       <div className="qlist">
         {elementKeys.map((k) => {
           const el = ix.el.get(k) ?? { code: k.split('|')[2], name: '' };
+          const qs = secQs.filter((q) => elKey(q) === k);
+          const done = qs.filter((q) => audit.answers[q.id]?.v).length;
+          /* Complete and nothing to look at: no finding, no negative answer, not opened from Findings. */
+          const quiet = qs.length > 1 && done === qs.length && !qs.some((q) => needs.includes(q) || focus?.q === q.id) && focus?.el !== k;
+          const folded = quiet && !openEls[k] && !touchedEls.has(k);
+          const common = scheme === 'sea' ? elementAsked(qs) : undefined;
           return (
-            <div key={k} id={`el-${k}`} className={`el${focus?.el === k ? ' focus' : ''}`}>
-              <ElementHead el={el} score={showScore && part === 'ranking' ? elScore.get(k) : undefined} compact={compact} items={elItems(k)} />
-              {scheme === 'sea' && !readOnly ? elementPeople(k) : null}
-              {secQs.filter((q) => elKey(q) === k).map((q) => (
-                <ItemCard key={q.id} S={S} q={q} a={audit.answers[q.id]} locked={readOnly} findingOpen={findingOpen} focused={focus?.q === q.id} compact={compact} onChange={(patch) => setAnswer(q.id, patch)} roles={ix.el.get(k)?.roles} people={shipPeople[q.scope]} />
-              ))}
+            <div key={k} id={`el-${k}`} className={`el el-card${focus?.el === k ? ' focus' : ''}${folded ? ' folded' : ''}`}>
+              <ElementHead el={el} score={showScore && part === 'ranking' ? elScore.get(k) : undefined} compact={compact} items={elItems(k)}
+                progress={{ done, n: qs.length }} collapsed={folded} onToggle={quiet ? () => setOpenEls((o) => ({ ...o, [k]: folded })) : undefined} />
+              {folded ? null : <>
+                {scheme === 'sea' ? elementPeople(k, qs) : null}
+                {qs.map((q) => (
+                  <ItemCard key={q.id} S={S} q={q} a={audit.answers[q.id]} locked={readOnly} findingOpen={findingOpen} focused={focus?.q === q.id} compact={compact} onChange={(patch) => setAnswer(q.id, patch)} roles={ix.el.get(k)?.roles} people={shipPeople[q.scope]} elementAsked={common} />
+                ))}
+              </>}
             </div>
           );
         })}
+        {!readOnly && !compact && scheme === 'sea' ? <p className="sheet-keys small muted">{t('sheet.keys')}</p> : null}
       </div>
     );
 
   const filterSeg = (
-    <div className="seg attention-seg" role="group" aria-label="Show requirements">
-      <button className={view === 'all' ? 'on' : ''} aria-pressed={view === 'all'} onClick={() => setView('all')}>All</button>
-      <button className={view === 'open' ? 'on' : ''} aria-pressed={view === 'open'} onClick={() => setView('open')}>Open <span className="count">{openQs.length}</span></button>
-      <button className={view === 'attention' ? 'on' : ''} aria-pressed={view === 'attention'} onClick={() => setView('attention')}>Needs attention <span className={`count${attentionQs.length ? ' hot' : ''}`}>{attentionQs.length}</span></button>
+    <div className="seg attention-seg" role="group" aria-label={t('sheet.filterLabel')}>
+      <button className={view === 'all' ? 'on' : ''} aria-pressed={view === 'all'} onClick={() => setView('all')}>{t('sheet.filterAll')} <span className="count">{r.total}</span></button>
+      <button className={`seg-open${view === 'open' ? ' on' : ''}`} aria-pressed={view === 'open'} onClick={() => setView('open')}>{t('sheet.filterOpen')} <span className="count">{openQs.length}</span></button>
+      <button className={view === 'attention' ? 'on' : ''} aria-pressed={view === 'attention'} onClick={() => setView('attention')}>{t('sheet.filterAttention')} <span className={`count${attentionQs.length ? ' hot' : ''}`}>{attentionQs.length}</span></button>
     </div>
+  );
+
+  const earlierAudits = sd.audits.filter((a) => a.vesselId === audit.vesselId && a.id !== audit.id).sort((a, b) => b.date.localeCompare(a.date));
+  const goTo = (fn: () => void) => { setTab('checklist'); fn(); };
+  const tabPanel = tab === 'documents' ? (
+    <section className="card sheet-panel" aria-label={t('sheet.tabDocuments')}>
+      <div className="card-h"><h2>{t('sheet.tabDocuments')}</h2>{seesReports ? <Link className="btn sm" href={routes.reports(scheme)}>{t('sheet.allReports')}</Link> : null}</div>
+      <DocumentRows S={S} scheme={scheme} audit={audit} st={docs.stateOf(audit)} />
+    </section>
+  ) : tab === 'findings' ? (
+    <section className="card sheet-panel" aria-label={t('sheet.tabFindings')}>
+      <div className="card-h"><h2>{t('sheet.tabFindings')} <span className="muted">{findingCount}</span></h2><Link className="btn sm" href={routes.findings(scheme)}>{t('sheet.allFindings')}</Link></div>
+      <div className="doc-rows">
+        {findingQs.map((q) => {
+          const sev = audit.answers[q.id]!.finding!;
+          return (
+            <div key={q.id} className="doc-row">
+              <div className="doc-row-t"><span><span className="mono muted">{q.code}</span> {q.text}</span></div>
+              <span className={`pill ${sev === 'Major' ? 'bad' : sev === 'Minor' ? 'warn' : 'neutral'}`}>{t(`sev.${sev}`)}</span>
+              <button className="btn sm" onClick={() => goTo(() => locate(q))}>{t('sheet.goToIt')}</button>
+            </div>
+          );
+        })}
+        {r.below.map((e) => (
+          <div key={e.key} className="doc-row">
+            <div className="doc-row-t"><span><span className="mono muted">{e.code}</span> {ix.el.get(e.key)?.name ?? ''}</span><span className="small muted">{showScore ? `${e.score} / ${e.min} min` : ''}</span></div>
+            <span className="pill bad">{t('sheet.belowMin')}</span>
+            <button className="btn sm" onClick={() => goTo(() => { setAttention(false); jump(e); })}>{t('sheet.goToIt')}</button>
+          </div>
+        ))}
+        {!findingCount ? <p className="muted small" style={{ padding: '12px 16px', margin: 0 }}>{t('sheet.noFindings')}</p> : null}
+      </div>
+    </section>
+  ) : (
+    <section className="card sheet-panel" aria-label={t('sheet.tabHistory')}>
+      <div className="card-h"><h2>{t('sheet.tabHistory')}</h2></div>
+      <div className="doc-rows">
+        <div className="doc-row"><div className="doc-row-t"><b>{t('sheet.thisAudit')} · {audit.ref}</b><span className="small muted">{atName(S, audit.auditType)} · {fmtDate(audit.date)} · {audit.person}</span></div><span className={`pill status ${statusTone(audit.status)}`}>{statusLabel(audit.status)}</span><span className="doc-row-gap" /></div>
+        <h3 className="sheet-panel-h small muted">{t('sheet.earlier')}</h3>
+        {earlierAudits.map((a) => (
+          <div key={a.id} className="doc-row">
+            <div className="doc-row-t"><b>{a.ref}</b><span className="small muted">{atName(S, a.auditType)} · {fmtDate(a.date)} · {a.person}</span></div>
+            <span className={`pill status ${statusTone(a.status)}`}>{statusLabel(a.status)}</span>
+            {seesAudit(user, a) ? <Link className="btn sm" href={routes.auditSheet(scheme, a.id)}>{t('doc.view')}</Link> : <span className="doc-row-gap" />}
+          </div>
+        ))}
+        {!earlierAudits.length ? <p className="muted small" style={{ padding: '4px 16px 12px', margin: 0 }}>{t('sheet.noHistory')}</p> : null}
+      </div>
+    </section>
   );
 
   return (
@@ -426,25 +510,31 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
       {pdf.node(S, ix)}
       <div className="sheet-top" ref={topRef}>
           <div className="sheet-title">
-            <Link className="btn icon sheet-back" href={routes.audits(scheme)} aria-label={`Back to ${backLabel}`} title={`Back to ${backLabel}`}>‹</Link>
+            <Link className="btn icon sheet-back" href={routes.audits(scheme)} aria-label={t('sheet.back', { list: backLabel })} title={t('sheet.back', { list: backLabel })}>‹</Link>
             <div className="sheet-id">
-              <h1>{vessel.name} · {atName(S, audit.auditType)} <span className="mono small muted">{audit.ref}</span></h1>
+              <Link className="sheet-back-text small" href={routes.audits(scheme)}>‹ {backLabel.charAt(0).toUpperCase() + backLabel.slice(1)}</Link>
+              <h1><span className="sheet-ship">{vessel.name}</span><span className="sheet-type"> · {atName(S, audit.auditType)}</span> <span className="mono small muted sheet-ref">{audit.ref}</span></h1>
+              <div className="sheet-sub small muted">{atName(S, audit.auditType)} · <span className="mono">{audit.ref}</span></div>
               <div className="audit-meta small" title={cl ? `Checklist ${cl.name} v${cl.version}, fixed for this ${S.audit.toLowerCase()}` : undefined}>
-                <span>{typeName(S, vessel.type)}</span><span>{vessel.company}</span><span>{who} <b>{audit.person}</b>{audit.team?.length ? <> with <b>{audit.team.join(', ')}</b></> : null}</span><span>{fmtDate(audit.date)}</span>
-                {audit.status !== 'In progress' ? <span className="meta-state" title={statusHelp(audit.status)}><span className={`tone-dot ${statusTone(audit.status)}`} aria-hidden="true" />{statusLabel(audit.status)}</span> : null}
-                {filler ? <span role="status" className={online ? '' : 'bad'}>{online ? `Saved${savedAt ? ` ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}` : t('sheet.offlineQueued', { n: queue })}</span> : null}
+                <span className="am-detail">{typeName(S, vessel.type)}</span><span className="am-detail">{vessel.company}</span><span className="am-detail">{who} <b>{audit.person}</b>{audit.team?.length ? <> with <b>{audit.team.join(', ')}</b></> : null}</span><span className="am-detail">{fmtDate(audit.date)}</span>
+                <span className="meta-state" title={statusHelp(audit.status)}><span className={`tone-dot ${statusTone(audit.status)}`} aria-hidden="true" />{statusLabel(audit.status)}</span>
               </div>
             </div>
             <div className="sheet-actions">
-              {!readOnly ? <>
-                <span className="submit-left small" role="status">{complete ? <b className="ok">✓ All {r.total} answered</b> : <><b>{r.answered}</b> / {r.total} · <b>{unanswered} left</b></>}</span>
-                {!complete ? <button className="btn" onClick={goNextOpen}>{unanswered <= 5 && firstOpen ? `Go to ${firstOpen.code}` : 'Next open'} →</button> : null}
-                <button className={`btn ${complete ? 'primary' : 'submit-locked'}`} aria-disabled={!complete} title={submitHint}
-                  onClick={() => { if (complete) setConfirm(true); }}>
-                  {!complete ? <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2M3.5 7h9v7h-9z" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg> : null}
-                  Submit for review{!complete ? <span className="sr-only"> (unavailable: {submitHint})</span> : null}
-                </button>
-              </> : null}
+              {!readOnly ? (
+                <div className="sheet-fill">
+                  <span className="submit-left small" role="status">{complete ? <b className="ok">✓ {t('sheet.allAnswered', { n: r.total })}</b> : t('sheet.progress', { done: r.answered, n: r.total, left: unanswered })}</span>
+                  {!complete ? <button className="btn" onClick={goNextOpen}>{unanswered <= 5 && firstOpen ? t('sheet.goTo', { code: firstOpen.code }) : t('sheet.nextOpen')} →</button> : null}
+                  <span className="submit-wrap">
+                    <button className={`btn ${complete ? 'primary' : 'submit-locked'}`} aria-disabled={!complete} title={submitHint} aria-describedby={complete ? undefined : 'submit-why'}
+                      onClick={() => { if (complete) setConfirm(true); }}>
+                      {!complete ? <Icon n="lock" s={14} /> : null}
+                      {t('sheet.submit')}
+                    </button>
+                    {!complete ? <span id="submit-why" className="submit-why small">{t('sheet.submitWhen', { n: r.total })}</span> : null}
+                  </span>
+                </div>
+              ) : null}
               {audit.status === 'Submitted' && can(user, 'audits.review') ? (
                 <>
                   <button className="btn" onClick={() => setReturning(true)}>Return to {who.toLowerCase()}</button>
@@ -452,19 +542,29 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
                 </>
               ) : null}
             </div>
-          </div>
-          <div className="sheet-tools">
-            <div className="st-group">{filterSeg}<ScoringHelp sea={scheme === 'sea'} /></div>
-            <div className="st-group">
-              <button className="btn" onClick={() => printSheet(false)}>{printIcon}Print or save as PDF</button>
-              <button className="btn" onClick={() => printSheet(true)} title="A blank copy of this checklist to fill in by hand">{blankIcon}Print a blank copy</button>
-              <AdminActions row>
-                <Link className="btn" href={routes.brief(scheme, audit.id)}>{briefName(S, audit)}</Link>
-                {can(user, 'audits.plan') && (can(user, 'audits.viewAll') || attends(audit, user.name)) && (audit.status === 'Planned' || audit.status === 'In progress') ? <button className="btn" onClick={() => setMoving(true)}>Change date or place</button> : null}
-                {can(user, 'reports.write') || can(user, 'audits.plan') ? <Link className="btn" href={routes.reports(scheme)}>All reports</Link> : null}
-              </AdminActions>
+            {/* Phone: everything secondary in one menu (UX spec M3). */}
+            <div className="sheet-more">
+              <RowMenu label={t('sheet.more')} items={[
+                { label: `${t('sheet.tabOverview')}${scheme === 'inland' ? '' : audit.auditType === 'office' ? ' (OAA)' : ' (SSA)'}`, href: routes.brief(scheme, audit.id) },
+                ...SHEET_TABS.filter((k) => k !== tab).map((k) => ({ label: tabLabel(k), onSelect: () => setTab(k) })),
+                { label: t('sheet.printFilled'), onSelect: () => printSheet(false) },
+                { label: t('sheet.printBlank'), onSelect: () => printSheet(true) },
+                canMove ? { label: t('sheet.changeDate'), onSelect: () => setMoving(true) } : null,
+                seesReports ? { label: t('sheet.allReports'), href: routes.reports(scheme) } : null,
+              ]} />
             </div>
           </div>
+          <AuditTabs S={S} scheme={scheme} audit={audit} current={tab} onPick={setTab} counts={{ documents: 3, findings: findingCount }} />
+          {tab === 'checklist' ? (
+            <div className="sheet-tools">
+              <div className="st-group">{filterSeg}<ScoringHelp sea={scheme === 'sea'} label={t('sheet.scoringHelp')} /></div>
+              <div className="st-group st-right">
+                {saved}
+                {canMove ? <button className="btn" onClick={() => setMoving(true)}>{t('sheet.changeDate')}</button> : null}
+                <MenuButton label={t('sheet.print')} icon="printer" items={[{ label: t('sheet.printFilled'), onSelect: () => printSheet(false) }, { label: t('sheet.printBlank'), onSelect: () => printSheet(true) }]} />
+              </div>
+            </div>
+          ) : null}
       </div>
       <div className="audit-head">
         {!online ? (
@@ -531,13 +631,13 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
             <button className="btn sm" onClick={() => setAttention(false)}>Show all requirements</button>
           </div>
         ) : null}
-        {confirm && mode === 'laptop' ? confirmBar : null}
-        {mode === 'laptop' && !attention ? (
+        {confirm && mode === 'laptop' && tab === 'checklist' ? confirmBar : null}
+        {mode === 'laptop' && !attention && tab === 'checklist' ? (
           <PartCards cards={partCards} current={part} onPick={(id) => choosePart(id as PartId)} />
         ) : null}
       </div>
 
-      {mode === 'laptop' ? (
+      {mode === 'laptop' && tab !== 'checklist' ? tabPanel : mode === 'laptop' ? (
         <div className={`audit-grid${part === 'engine' || attention ? ' noside' : ''}${showScore ? '' : ' noscore'}`}>
           {part === 'engine' || attention ? null : (
             <PartNav parts={navParts} part={part} current={curSec ?? undefined} onPick={pickFromNav} />
@@ -546,15 +646,26 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
             {body(false)}
             {/* Tablets and phones: the section list is hidden, so this bar stays at the bottom of the screen to move between sections and show the score. */}
             <div className="sheet-bar" role="navigation" aria-label="Sections and score">
-              {!attention && part !== 'engine' && sections.length ? (
+              {!attention && part !== 'engine' && curSecItem ? (
                 <div className="sheet-bar-nav">
-                  <button className="btn icon" aria-label="Previous section" disabled={!prevSec} onClick={() => prevSec && pickSection(prevSec.key)}>‹</button>
-                  <select className="input" aria-label="Section" value={curSec ?? ''} onChange={(e) => pickSection(e.target.value)}>
-                    {sections.map((s) => <option key={s.key} value={s.key}>{s.code} {s.name} ({s.done}/{s.n})</option>)}
-                  </select>
-                  <button className="btn icon" aria-label="Next section" disabled={!nextSec} onClick={() => nextSec && pickSection(nextSec.key)}>›</button>
+                  <button className="btn icon" aria-label={t('sheet.prevSection')} disabled={!prevAny} onClick={() => prevAny && pickFromNav(prevAny.part, prevAny.key)}>‹</button>
+                  {/* The section and the progress; tapping it opens the list of every section of every part. */}
+                  <label className="sb-pick">
+                    <span className="sb-sec"><b>{curSecItem.code} {curSecItem.name}</b> · {curSecItem.done}/{curSecItem.n}</span>
+                    <span className="sb-prog" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
+                    <span className="sb-pct small muted">{t('sheet.pctAnswered', { pct })}</span>
+                    <select aria-label={t('sheet.section')} value={secAt} onChange={(e) => { const x = allSecs[Number(e.target.value)]; if (x) pickFromNav(x.part, x.key); }}>
+                      {navParts.map((p) => (
+                        <optgroup key={p.id} label={`${p.name} · ${p.count ?? ''}`}>
+                          {allSecs.map((x, i) => (x.part === p.id ? <option key={i} value={i}>{x.code} {x.name}</option> : null))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
+                  {complete && !readOnly ? <button className="btn primary sb-submit" onClick={requestSubmit}>{t('sheet.submit')}</button> : null}
+                  <button className="btn icon sb-next" aria-label={t('sheet.nextSection')} disabled={!nextAny} onClick={() => nextAny && pickFromNav(nextAny.part, nextAny.key)}>›</button>
                 </div>
-              ) : null}
+              ) : complete && !readOnly ? <button className="btn primary sb-submit" onClick={requestSubmit}>{t('sheet.submit')}</button> : null}
               {showScore ? (
                 <button className="sheet-bar-score" onClick={() => scoreRef.current?.scrollIntoView({ block: 'start' })} aria-label="Show the full score" title={r.result}>
                   <span className={`tone-dot ${r.tone}`} aria-hidden="true" /><span className={`pill ${r.tone}`}>{r.result}</span><span className="num muted">{r.answered}/{r.total}</span>

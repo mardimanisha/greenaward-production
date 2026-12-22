@@ -6,17 +6,16 @@ import type { SchemeKey } from '@gaf/checklist-schema';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
 import { availabilityOn, leaveOf } from '@/lib/availability';
-import { attends } from '@/lib/access';
-import { fmtDate, relDays, statusLabel, TODAY } from '@/lib/format';
+import { fmtDate, relDays, TODAY } from '@/lib/format';
 import { daysFrom, dueList } from '@/lib/operations';
 import { newId, useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
-import { atName } from '@/lib/schemes';
 import { briefName } from './reportKinds';
+import { InfoTip } from '@/components/InfoTip';
+import { PlanningCalendar } from '@/features/audits/PlanningCalendar';
 
 type Tab = 'calendar' | 'due' | 'proposals' | 'availability';
-const CODE: Record<string, string> = { office: 'O', initial: 'I', annual1: 'A1', annual2: 'A2', intermediate: 'IM', renewal: 'R', reinsp: 'RI', interim: 'IN' };
 
 /**
  * Survey planning, after "2024 Planning from surveyors" and the "Ships due-overdue list":
@@ -28,7 +27,6 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
   const { ops, save } = useOps();
   const planner = can(user, 'audits.plan');
   const [tab, setTab] = useState<Tab>('calendar');
-  const [month, setMonth] = useState(TODAY.slice(0, 7));
   /* The certification team plans for everyone; a surveyor or inspector plans only their own. */
   const everyone = can(user, 'audits.viewAll');
   /* Leave, training and proposed dates are not stored in the service yet: signed in, they are kept in this browser, and the page says so. */
@@ -38,25 +36,6 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
   const free = availabilityOn(S, sd, day, ops.leave).filter((d) => people.includes(d.name));
   const due = useMemo(() => dueList(S, sd, ops), [S, sd, ops]);
   const proposals = ops.proposals.filter((p) => !p.planned && S.vessels.some((v) => v.id === p.vesselId));
-
-  const [y, m] = month.split('-').map(Number);
-  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const dates = Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
-  const shift = (n: number) => { const d = new Date(Date.UTC(y, m - 1 + n, 1)); setMonth(d.toISOString().slice(0, 7)); };
-  const monthName = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-
-  const cell = (person: string, date: string) => {
-    const a = sd.audits.find((x) => attends(x, person) && x.date === date);
-    if (a) {
-      const v = S.vessels.find((x) => x.id === a.vesselId);
-      return <Link href={routes.brief(scheme, a.id)} className={`cal-a ${a.status === 'Approved' ? 'done' : ''}`} title={`${a.ref} · ${v?.name} · ${atName(S, a.auditType)} · ${statusLabel(a.status)}`} aria-label={`${atName(S, a.auditType)}, ${v?.name}, ${fmtDate(date)}`}>{CODE[a.auditType] ?? '•'}</Link>;
-    }
-    const l = leaveOf(person, ops.leave).find((x) => date >= x.from && date <= x.to);
-    if (l) return <span className="cal-l" title={l.reason}>{l.reason === 'Training' ? 'T' : 'L'}</span>;
-    const p = proposals.find((x) => x.by === person && x.date === date);
-    if (p) return <span className="cal-p" title={`Proposed: ${S.vessels.find((v) => v.id === p.vesselId)?.name}`}>?</span>;
-    return null;
-  };
 
   const [propose, setPropose] = useState<Record<string, string>>({});
   const sendProposal = (vesselId: string) => {
@@ -94,11 +73,11 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
           <h2 style={{ margin: 0 }}>Who is available on</h2>
           <input type="date" className="input" aria-label="Day" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} style={{ width: 160 }} />
           <span className="small muted">{free.filter((d) => d.available).length} of {free.length} free</span>
+          <InfoTip label="About availability">{everyone ? `Add or change leave and training under "Leave and training". ${S.person}s update their own under "My availability".` : 'Update your own leave and training under "My availability"; the planner then only offers you on days you are free.'}</InfoTip>
         </div>
         <div className="chips">
           {free.map((d) => <span key={d.name} className={`pill status ${d.available ? 'good' : 'warn'}`} title={d.reason}>{d.name}{d.available ? ' · free' : ` · ${d.reason}`}</span>)}
         </div>
-        <p className="small muted" style={{ margin: 0 }}>{everyone ? `Add or change leave and training under "Leave and training". ${S.person}s update their own under "My availability".` : 'Update your own leave and training under "My availability"; the planner then only offers you on days you are free.'}</p>
       </section>
       <div className="toolbar">
         <div className="seg" role="tablist" aria-label="Planning view">
@@ -106,30 +85,7 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
         </div>
       </div>
 
-      {tab === 'calendar' ? (
-        <div className="card cal-card">
-          <div className="card-h" style={{ padding: '12px 16px' }}>
-            <div><h2>{monthName}</h2><p className="small muted">{scheme === 'inland' ? 'I initial · IN interim · RI re-inspection' : 'O office audit · I initial · A1/A2 annual · IM intermediate · R renewal'}{shared ? ' · L leave · T training · ? proposed date' : ''}</p></div>
-            <div className="chips"><button className="btn sm" onClick={() => shift(-1)}>Previous</button><button className="btn sm" onClick={() => setMonth(TODAY.slice(0, 7))}>This month</button><button className="btn sm" onClick={() => shift(1)}>Next</button></div>
-          </div>
-          <div className="tablewrap cal-wrap" style={{ border: 0, borderRadius: 0 }}>
-            <table className="cal">
-              <thead><tr><th className="who">{S.person}</th>{dates.map((d) => {
-                const wd = new Date(`${d}T00:00:00Z`).getUTCDay();
-                return <th key={d} className={`${wd === 0 || wd === 6 ? 'we' : ''}${d === TODAY ? ' today' : ''}`}>{Number(d.slice(8))}</th>;
-              })}</tr></thead>
-              <tbody>
-                {people.map((p) => (
-                  <tr key={p}><th className="who">{p}{p === user.name ? <span className="small muted"> (you)</span> : null}</th>{dates.map((d) => {
-                    const wd = new Date(`${d}T00:00:00Z`).getUTCDay();
-                    return <td key={d} className={`${wd === 0 || wd === 6 ? 'we' : ''}${d === TODAY ? ' today' : ''}`}>{cell(p, d)}</td>;
-                  })}</tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : null}
+      {tab === 'calendar' ? <PlanningCalendar scheme={scheme} people={people} proposals={proposals} shared={shared} /> : null}
 
       {tab === 'due' ? (
         <div className="tablewrap">
