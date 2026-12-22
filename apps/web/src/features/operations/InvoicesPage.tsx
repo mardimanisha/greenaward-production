@@ -226,10 +226,10 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
           );
         })}
       </div>
-      <div className="inv-views" role="tablist" aria-label="Other views">
+      <div className="seg lt-seg inv-views" role="tablist" aria-label="Other views">
         <button role="tab" aria-selected={tab === 'all'} className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>All invoices <span className="lt-n">{all.length}</span></button>
         <button role="tab" aria-selected={tab === 'credits'} className={tab === 'credits' ? 'on' : ''} onClick={() => setTab('credits')}>Credit notes <span className="lt-n">{credits.length}</span></button>
-        <button role="tab" aria-selected={tab === 'extensions'} className={tab === 'extensions' ? 'on' : ''} onClick={() => setTab('extensions')}>Extensions{toCheck ? ` · ${toCheck} to check` : ` · ${exts.length}`}</button>
+        <button role="tab" aria-selected={tab === 'extensions'} className={tab === 'extensions' ? 'on' : ''} onClick={() => setTab('extensions')}>Extensions <span className="lt-n">{exts.length}</span>{toCheck ? <span className="lt-n">· {toCheck} to check</span> : null}</button>
       </div>
       <div style={{ display: 'grid', gap: 16 }}>
         {tab === 'extensions' ? <ExtensionBilling scheme={scheme} list={exts} manage={manage} /> : tab === 'credits' ? <div className="tablewrap">

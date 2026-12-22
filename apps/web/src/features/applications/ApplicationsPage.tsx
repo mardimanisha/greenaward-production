@@ -46,7 +46,7 @@ const waitingDays = (a: Application) => {
 
 /** The one visible verb on a row: what the reviewer does next from this status. */
 const rowVerb = (a: Application, canDecide: boolean) =>
-  !canDecide || !isOpen(a) ? 'View' : a.status === 'New' ? 'Screen' : a.status === 'Under review' ? 'Continue' : 'Open';
+  !canDecide || !isOpen(a) ? 'View' : a.status === 'New' ? 'Review' : a.status === 'Under review' ? 'Continue' : 'Open';
 
 /** Ships waiting to be registered, and companies waiting to be approved. */
 export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {

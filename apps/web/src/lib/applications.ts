@@ -4,6 +4,7 @@
  */
 import type { SchemeKey, Vessel } from '@gaf/checklist-schema';
 import { TODAY } from './format';
+import { sampleDay } from './sample-date';
 
 export type ApplicationStatus = 'New' | 'Under review' | 'More information needed' | 'Accepted' | 'Rejected';
 export type ApplicationKind = 'ship' | 'company';
@@ -94,8 +95,8 @@ type Sample = Omit<Application, 'history' | 'status'> & { status?: ApplicationSt
 /** Adds the history that leads to each sample's status. */
 function sample({ status = 'New', note, ...a }: Sample): Application {
   const history: ApplicationEvent[] = [{ date: a.received, by: a.contact, status: 'New' }];
-  if (status !== 'New') history.push({ date: '2026-11-18', by: 'Manisha Mardi', status: 'Under review' });
-  if (status === 'More information needed') history.push({ date: '2026-11-19', by: 'Manisha Mardi', status, note });
+  if (status !== 'New') history.push({ date: sampleDay('2026-11-18'), by: 'Manisha Mardi', status: 'Under review' });
+  if (status === 'More information needed') history.push({ date: sampleDay('2026-11-19'), by: 'Manisha Mardi', status, note });
   return { ...a, status, history };
 }
 
@@ -109,36 +110,36 @@ const wasteForm = (x: { applicant: string; company: string; relation: string; em
 
 export const sampleApplications = (scheme: SchemeKey): Application[] => (scheme === 'sea'
   ? [
-    sample({ id: 'ap1', kind: 'ship', ref: 'APP-2026-0041', company: 'Halvorsen Tankers AS', contact: 'Ingrid Halvorsen', email: 'ingrid@example.org', received: '2026-11-23', source: 'Public website', ship: { name: 'Bergen Star', type: 'oil', number: '9856321', flag: 'NO' } }),
-    sample({ id: 'ap2', kind: 'ship', ref: 'APP-2026-0040', company: 'Adriatica Chemical Shipping', contact: 'Marco Bellini', email: 'marco@example.org', received: '2026-11-21', source: 'Public website', ship: { name: 'Marina Aurea', type: 'chem', number: '9778410', flag: 'MT' } }),
-    sample({ id: 'ap3', kind: 'ship', ref: 'APP-2026-0038', company: 'Meridian Gas Carriers', contact: 'Eleni Pappas', email: 'eleni@example.org', received: '2026-11-15', source: 'Public website', status: 'Under review', ship: { name: 'Aegean Gas', type: 'lpg', number: '9790126', flag: 'GR' } }),
-    sample({ id: 'ap4', kind: 'ship', ref: 'APP-2026-0036', company: 'Westerly Container Lines', contact: 'Daniel Tan', email: 'daniel@example.org', received: '2026-11-12', source: 'Public website', status: 'More information needed', note: 'Please send the IMO number certificate and the ship manager’s details.', ship: { name: 'Orion Voyager', type: 'cont', number: '9712204', flag: 'SG' } }),
-    sample({ id: 'sw1', kind: 'ship', shipWaste: true, ref: 'APP-2026-0043', company: 'Noordzee Bulk BV', contact: 'Sanne Visser', email: 'sanne@example.org', received: '2026-11-24', source: 'Client Portal', ship: { name: 'Noordzee Pioneer', type: 'bulk', number: '9412359', flag: 'NL' },
+    sample({ id: 'ap1', kind: 'ship', ref: 'APP-2026-0041', company: 'Halvorsen Tankers AS', contact: 'Ingrid Halvorsen', email: 'ingrid@example.org', received: sampleDay('2026-11-23'), source: 'Public website', ship: { name: 'Bergen Star', type: 'oil', number: '9856321', flag: 'NO' } }),
+    sample({ id: 'ap2', kind: 'ship', ref: 'APP-2026-0040', company: 'Adriatica Chemical Shipping', contact: 'Marco Bellini', email: 'marco@example.org', received: sampleDay('2026-11-21'), source: 'Public website', ship: { name: 'Marina Aurea', type: 'chem', number: '9778410', flag: 'MT' } }),
+    sample({ id: 'ap3', kind: 'ship', ref: 'APP-2026-0038', company: 'Meridian Gas Carriers', contact: 'Eleni Pappas', email: 'eleni@example.org', received: sampleDay('2026-11-15'), source: 'Public website', status: 'Under review', ship: { name: 'Aegean Gas', type: 'lpg', number: '9790126', flag: 'GR' } }),
+    sample({ id: 'ap4', kind: 'ship', ref: 'APP-2026-0036', company: 'Westerly Container Lines', contact: 'Daniel Tan', email: 'daniel@example.org', received: sampleDay('2026-11-12'), source: 'Public website', status: 'More information needed', note: 'Please send the IMO number certificate and the ship manager’s details.', ship: { name: 'Orion Voyager', type: 'cont', number: '9712204', flag: 'SG' } }),
+    sample({ id: 'sw1', kind: 'ship', shipWaste: true, ref: 'APP-2026-0043', company: 'Noordzee Bulk BV', contact: 'Sanne Visser', email: 'sanne@example.org', received: sampleDay('2026-11-24'), source: 'Client Portal', ship: { name: 'Noordzee Pioneer', type: 'bulk', number: '9412359', flag: 'NL' },
       form: wasteForm({ applicant: 'Sanne Visser', company: 'Noordzee Bulk BV', relation: 'Ship manager', email: 'sanne@example.org', phone: '+31 10 555 0143', ship: 'Noordzee Pioneer', imo: '9412359', type: 'Bulk carrier', gt: '32450', ismManager: 'Noordzee Bulk BV', motivation: 'First application', remarks: 'Next call at Rotterdam is planned for mid-December.' }) }),
-    sample({ id: 'sw2', kind: 'ship', shipWaste: true, ref: 'APP-2026-0037', company: 'Baltic Feeder Lines', contact: 'Jonas Berg', email: 'jonas@example.org', received: '2026-11-14', source: 'Client Portal', status: 'Under review', ship: { name: 'Baltic Trader', type: 'cont', number: '9534107', flag: 'SE' },
+    sample({ id: 'sw2', kind: 'ship', shipWaste: true, ref: 'APP-2026-0037', company: 'Baltic Feeder Lines', contact: 'Jonas Berg', email: 'jonas@example.org', received: sampleDay('2026-11-14'), source: 'Client Portal', status: 'Under review', ship: { name: 'Baltic Trader', type: 'cont', number: '9534107', flag: 'SE' },
       form: wasteForm({ applicant: 'Jonas Berg', company: 'Baltic Feeder Lines', relation: 'Ship owner', email: 'jonas@example.org', phone: '+46 31 555 0178', ship: 'Baltic Trader', imo: '9534107', type: 'Container carrier', gt: '17880', ismManager: 'Baltic Feeder Lines', motivation: 'Extension' }) }),
     // Already on the register: accepting it must not make a second Marina Celeste.
-    sample({ id: 'ap5', kind: 'ship', ref: 'APP-2026-0044', company: 'Adriatica Chemical Shipping', contact: 'Marco Bellini', email: 'marco@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Marina Celeste', type: 'chem', number: 'IMO 9681203', flag: 'MT' } }),
-    sample({ id: 'cr1', kind: 'company', ref: 'REG-2026-0012', company: 'Fjordline Tankers AS', contact: 'Sven Olsen', email: 'sven@example.org', received: '2026-11-22', source: 'Client Portal', organisation: { type: 'Ship owner or ship manager', country: 'Norway' } }),
+    sample({ id: 'ap5', kind: 'ship', ref: 'APP-2026-0044', company: 'Adriatica Chemical Shipping', contact: 'Marco Bellini', email: 'marco@example.org', received: sampleDay('2026-11-17'), source: 'Public website', status: 'Under review', ship: { name: 'Marina Celeste', type: 'chem', number: 'IMO 9681203', flag: 'MT' } }),
+    sample({ id: 'cr1', kind: 'company', ref: 'REG-2026-0012', company: 'Fjordline Tankers AS', contact: 'Sven Olsen', email: 'sven@example.org', received: sampleDay('2026-11-22'), source: 'Client Portal', organisation: { type: 'Ship owner or ship manager', country: 'Norway' } }),
   ]
   : [
-    sample({ id: 'ap11', kind: 'ship', ref: 'APP-2026-0042', company: 'Van Dijk Binnenvaart', contact: 'Joost van Dijk', email: 'joost@example.org', received: '2026-11-22', source: 'Public website', ship: { name: 'Rijnvaart 12', type: 'dry', number: '02341188', flag: 'NL' } }),
-    sample({ id: 'ap12', kind: 'ship', ref: 'APP-2026-0039', company: 'Rheinland Tankschiff GmbH', contact: 'Katrin Vogel', email: 'katrin@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Lorelei', type: 'tanker', number: '04812290', flag: 'DE' } }),
+    sample({ id: 'ap11', kind: 'ship', ref: 'APP-2026-0042', company: 'Van Dijk Binnenvaart', contact: 'Joost van Dijk', email: 'joost@example.org', received: sampleDay('2026-11-22'), source: 'Public website', ship: { name: 'Rijnvaart 12', type: 'dry', number: '02341188', flag: 'NL' } }),
+    sample({ id: 'ap12', kind: 'ship', ref: 'APP-2026-0039', company: 'Rheinland Tankschiff GmbH', contact: 'Katrin Vogel', email: 'katrin@example.org', received: sampleDay('2026-11-17'), source: 'Public website', status: 'Under review', ship: { name: 'Lorelei', type: 'tanker', number: '04812290', flag: 'DE' } }),
     // Already on the register: a renewal after 3 years, and one from another company than the register has.
-    sample({ id: 'ap15', kind: 'ship', ref: 'APP-2026-0047', company: 'Delta Container Barging', contact: 'Mark Hofman', email: 'mark@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Waalstroom', type: 'container', number: '02336789', flag: 'NL' } }),
-    sample({ id: 'ap14', kind: 'ship', ref: 'APP-2026-0046', company: 'Mosel Reederei KG', contact: 'Paul Braun', email: 'paul@example.org', received: '2026-11-17', source: 'Public website', status: 'Under review', ship: { name: 'Mosella', type: 'tanker', number: '04801234', flag: 'DE' } }),
+    sample({ id: 'ap15', kind: 'ship', ref: 'APP-2026-0047', company: 'Delta Container Barging', contact: 'Mark Hofman', email: 'mark@example.org', received: sampleDay('2026-11-17'), source: 'Public website', status: 'Under review', ship: { name: 'Waalstroom', type: 'container', number: '02336789', flag: 'NL' } }),
+    sample({ id: 'ap14', kind: 'ship', ref: 'APP-2026-0046', company: 'Mosel Reederei KG', contact: 'Paul Braun', email: 'paul@example.org', received: sampleDay('2026-11-17'), source: 'Public website', status: 'Under review', ship: { name: 'Mosella', type: 'tanker', number: '04801234', flag: 'DE' } }),
     // Test data for the two own programmes: a river cruise ship and a river cruise terminal (a site, not a vessel).
-    sample({ id: 'ap16', kind: 'ship', ref: 'APP-2026-0048', company: 'Danube Riverlines GmbH', contact: 'Anna Huber', email: 'anna@example.org', received: '2026-11-23', source: 'Public website', ship: { name: 'Donauperle', type: 'cruise', number: '07001234', flag: 'AT' },
+    sample({ id: 'ap16', kind: 'ship', ref: 'APP-2026-0048', company: 'Danube Riverlines GmbH', contact: 'Anna Huber', email: 'anna@example.org', received: sampleDay('2026-11-23'), source: 'Public website', ship: { name: 'Donauperle', type: 'cruise', number: '07001234', flag: 'AT' },
       form: [
         { title: 'The applicant', rows: [['Applicant name', 'Anna Huber'], ['Company name', 'Danube Riverlines GmbH'], ['Email (contact person)', 'anna@example.org'], ['Telephone', '+43 1 555 0110']] },
         { title: 'The vessel', rows: [['Vessel name', 'Donauperle'], ['ENI number', '07001234'], ['Vessel type', 'River cruise / hotel ship'], ['Passengers (beds)', '180'], ['Crew', '48'], ['Length × breadth', '135 m × 11.4 m'], ['Home port', 'Vienna']] },
         { title: 'Applying for', rows: [['Programme', 'Green Award for river cruise ships 2023'], ['Motivation', 'First application']] },
       ] }),
-    sample({ id: 'ap17', kind: 'ship', ref: 'APP-2026-0049', company: 'Port of Basel Cruise Terminals AG', contact: 'Lukas Meier', email: 'lukas@example.org', received: '2026-11-24', source: 'Public website', ship: { name: 'Basel St. Johann Terminal', type: 'terminal', number: 'TRM-0007', flag: 'CH' },
+    sample({ id: 'ap17', kind: 'ship', ref: 'APP-2026-0049', company: 'Port of Basel Cruise Terminals AG', contact: 'Lukas Meier', email: 'lukas@example.org', received: sampleDay('2026-11-24'), source: 'Public website', ship: { name: 'Basel St. Johann Terminal', type: 'terminal', number: 'TRM-0007', flag: 'CH' },
       form: [
         { title: 'The applicant', rows: [['Applicant name', 'Lukas Meier'], ['Organisation', 'Port of Basel Cruise Terminals AG'], ['Email (contact person)', 'lukas@example.org'], ['Telephone', '+41 61 555 0190']] },
         { title: 'The terminal', rows: [['Terminal name', 'Basel St. Johann Terminal'], ['Site ID', 'TRM-0007'], ['Location', 'Basel, Switzerland (Rhine km 168)'], ['Berths', '6'], ['Shore power', 'Yes, 4 berths'], ['Waste reception', 'Yes']] },
         { title: 'Applying for', rows: [['Programme', 'Green Award for river cruise terminals 2025'], ['Motivation', 'First application']] },
       ] }),
-    sample({ id: 'cr11', kind: 'company', ref: 'REG-2026-0013', company: 'Waal Cargo BV', contact: 'Mila Peeters', email: 'mila@example.org', received: '2026-11-20', source: 'Client Portal', organisation: { type: 'Inland vessel owner or operator', country: 'Netherlands' } }),
+    sample({ id: 'cr11', kind: 'company', ref: 'REG-2026-0013', company: 'Waal Cargo BV', contact: 'Mila Peeters', email: 'mila@example.org', received: sampleDay('2026-11-20'), source: 'Client Portal', organisation: { type: 'Inland vessel owner or operator', country: 'Netherlands' } }),
   ]);

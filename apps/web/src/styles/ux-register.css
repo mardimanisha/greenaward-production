@@ -5,7 +5,7 @@ tr.ux-click:hover td{background:var(--surface-2)}
 .ux-rowlink{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--ink);cursor:pointer;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .ux-rowlink:hover{color:var(--brand-ink);text-decoration:underline}
 .ux-rowlink:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:3px}
-.ux-chev{display:inline-grid;place-items:center;color:var(--muted);vertical-align:middle}
+.ux-chev:not(td){display:inline-grid;place-items:center;color:var(--muted);vertical-align:middle}
 .co-table td.act.actions{width:auto}
 /* H4: every ship row stays one row high; long names and companies are cut with an ellipsis. */
 .ux-ships{table-layout:fixed;width:100%}

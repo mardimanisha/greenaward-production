@@ -17,6 +17,7 @@ import { callsFor } from './staff-sync';
 import { isHiddenRole } from './role-visibility';
 
 import type { RoleId } from '@gaf/access';
+import { sampleDay } from './sample-date';
 export type { RoleId };
 
 /**
@@ -91,19 +92,19 @@ export interface StaffUser {
 export const inviteToken = (u: StaffUser) => u.inviteToken ?? `inv_${encodeURIComponent(u.email.trim().toLowerCase())}`;
 
 const SEED: StaffUser[] = [
-  { id: 's1', name: 'Sample Administrator', email: 'admin@example.org', roles: ['admin'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: '2026-01-12', lastSignIn: TODAY },
-  { id: 's2', name: 'Sofia Marino', email: 'sofia.marino@example.org', roles: ['cert-manager'], schemes: ['sea'], status: 'Active', invitedAt: '2026-01-12', lastSignIn: '2026-11-23' },
-  { id: 's3', name: 'Rahul Menon', email: 'rahul.menon@example.org', roles: ['surveyor'], schemes: ['sea'], status: 'Active', invitedAt: '2026-02-03', lastSignIn: '2026-11-21' },
-  { id: 's4', name: 'Grace Okafor', email: 'grace.okafor@example.org', roles: ['surveyor'], schemes: ['sea'], status: 'Active', invitedAt: '2026-02-03', lastSignIn: '2026-11-18' },
-  { id: 's5', name: 'Femke de Graaf', email: 'femke.degraaf@example.org', roles: ['cert-manager', 'surveyor'], schemes: ['inland'], status: 'Active', invitedAt: '2026-01-20', lastSignIn: '2026-11-22' },
-  { id: 's6', name: 'Lukas Becker', email: 'lukas.becker@example.org', roles: ['surveyor'], schemes: ['inland'], status: 'Active', invitedAt: '2026-03-09', lastSignIn: '2026-11-21' },
-  { id: 's7', name: 'Pieter Jansen', email: 'pieter.jansen@example.org', roles: ['research'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: '2026-04-14', lastSignIn: '2026-11-10' },
-  { id: 's8', name: 'Maria Santos', email: 'maria.santos@example.org', roles: ['business'], schemes: ['sea', 'inland'], status: 'Invited', invitedAt: '2026-11-20' },
-  { id: 's10', name: 'Daan Smit', email: 'daan.smit@example.org', roles: ['cert-officer'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: '2026-02-10', lastSignIn: '2026-11-23' },
-  { id: 's12', name: 'Erik Lindqvist', email: 'erik.lindqvist@example.org', roles: ['office-auditor'], schemes: ['sea'], status: 'Active', invitedAt: '2026-03-02', lastSignIn: '2026-11-19' },
-  { id: 's13', name: 'Lotte Vermeer', email: 'lotte.vermeer@example.org', roles: ['finance'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: '2026-05-18', lastSignIn: '2026-11-20' },
-  { id: 's11', name: 'Noor Hassan', email: 'noor.hassan@example.org', roles: ['viewer'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: '2026-05-04', lastSignIn: '2026-11-15' },
-  { id: 's9', name: 'Jan de Vries', email: 'jan.devries@example.org', roles: ['surveyor'], schemes: ['inland'], status: 'Requested', invitedAt: '2026-11-30' },
+  { id: 's1', name: 'Sample Administrator', email: 'admin@example.org', roles: ['admin'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: sampleDay('2026-01-12'), lastSignIn: TODAY },
+  { id: 's2', name: 'Sofia Marino', email: 'sofia.marino@example.org', roles: ['cert-manager'], schemes: ['sea'], status: 'Active', invitedAt: sampleDay('2026-01-12'), lastSignIn: sampleDay('2026-11-23') },
+  { id: 's3', name: 'Rahul Menon', email: 'rahul.menon@example.org', roles: ['surveyor'], schemes: ['sea'], status: 'Active', invitedAt: sampleDay('2026-02-03'), lastSignIn: sampleDay('2026-11-21') },
+  { id: 's4', name: 'Grace Okafor', email: 'grace.okafor@example.org', roles: ['surveyor'], schemes: ['sea'], status: 'Active', invitedAt: sampleDay('2026-02-03'), lastSignIn: sampleDay('2026-11-18') },
+  { id: 's5', name: 'Femke de Graaf', email: 'femke.degraaf@example.org', roles: ['cert-manager', 'surveyor'], schemes: ['inland'], status: 'Active', invitedAt: sampleDay('2026-01-20'), lastSignIn: sampleDay('2026-11-22') },
+  { id: 's6', name: 'Lukas Becker', email: 'lukas.becker@example.org', roles: ['surveyor'], schemes: ['inland'], status: 'Active', invitedAt: sampleDay('2026-03-09'), lastSignIn: sampleDay('2026-11-21') },
+  { id: 's7', name: 'Pieter Jansen', email: 'pieter.jansen@example.org', roles: ['research'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: sampleDay('2026-04-14'), lastSignIn: sampleDay('2026-11-10') },
+  { id: 's8', name: 'Maria Santos', email: 'maria.santos@example.org', roles: ['business'], schemes: ['sea', 'inland'], status: 'Invited', invitedAt: sampleDay('2026-11-20') },
+  { id: 's10', name: 'Daan Smit', email: 'daan.smit@example.org', roles: ['cert-officer'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: sampleDay('2026-02-10'), lastSignIn: sampleDay('2026-11-23') },
+  { id: 's12', name: 'Erik Lindqvist', email: 'erik.lindqvist@example.org', roles: ['office-auditor'], schemes: ['sea'], status: 'Active', invitedAt: sampleDay('2026-03-02'), lastSignIn: sampleDay('2026-11-19') },
+  { id: 's13', name: 'Lotte Vermeer', email: 'lotte.vermeer@example.org', roles: ['finance'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: sampleDay('2026-05-18'), lastSignIn: sampleDay('2026-11-20') },
+  { id: 's11', name: 'Noor Hassan', email: 'noor.hassan@example.org', roles: ['viewer'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: sampleDay('2026-05-04'), lastSignIn: sampleDay('2026-11-15') },
+  { id: 's9', name: 'Jan de Vries', email: 'jan.devries@example.org', roles: ['surveyor'], schemes: ['inland'], status: 'Requested', invitedAt: sampleDay('2026-11-30') },
 ];
 
 const KEY = 'gaf-staff-v1';

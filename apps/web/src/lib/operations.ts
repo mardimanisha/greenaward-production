@@ -11,6 +11,7 @@ import { extensionItem, extensions } from './extensions';
 import type { InvoiceLine, OpsState, TariffRule } from './ops-store';
 import type { SchemeConfig } from './schemes';
 import type { SchemeData } from './seed';
+import { sampleDay } from './sample-date';
 
 const DAY = 864e5;
 export const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
@@ -65,25 +66,25 @@ export interface Certificate {
 
 const SEED_CERTS: Record<SchemeKey, Certificate[]> = {
   sea: [
-    { id: 'c11', no: 'GA-S-2024-0311', vesselId: 'v11', company: 'Kyma Tanker Management', kind: 'Ship', level: 'Green Award', issued: '2024-12-02', expires: '2027-12-01', version: 2, intermediate: true, ghg: 'CO2 Level 1' },
-    { id: 'c2', no: 'GA-S-2023-0274', vesselId: 'v2', company: 'Adriatica Chemical Shipping', kind: 'Ship', level: 'Green Award', issued: '2023-12-20', expires: '2026-12-19', version: 3, intermediate: false },
-    { id: 'c3', no: 'GA-S-2023-0230', vesselId: 'v3', company: 'Bluewater Bulk Management', kind: 'Ship', level: 'Green Award', issued: '2023-10-05', expires: '2026-10-04', version: 2, intermediate: false, extendedTo: '2027-01-15' },
-    { id: 'c4', no: 'GA-S-2025-0058', vesselId: 'v4', company: 'Meridian Gas Carriers', kind: 'Ship', level: 'Green Award', issued: '2025-03-11', expires: '2028-03-10', version: 1, intermediate: true, ghg: 'CO2 Level 2; CH4' },
-    { id: 'c5', no: 'GA-S-2024-0145', vesselId: 'v5', company: 'Westerly Container Lines', kind: 'Ship', level: 'Green Award', issued: '2024-06-18', expires: '2027-06-17', version: 2, intermediate: false, ghg: 'CO2 Level 1; CH4', dateChange: { from: '2024-05-30', to: '2024-06-18', reason: 'Survey moved to next port call' } },
-    { id: 'c6', no: 'GA-S-2025-0201', vesselId: 'v6', company: 'Bluewater Bulk Management', kind: 'Ship', level: 'Green Award', issued: '2025-06-02', expires: '2028-06-01', version: 1, intermediate: false, annualDone: 0 },
-    { id: 'c7', no: 'GA-S-2024-0040', vesselId: 'v7', company: 'Northbank Offshore', kind: 'Ship', level: 'Green Award', issued: '2024-02-14', expires: '2027-02-13', version: 2, intermediate: true, ghg: 'CO2 Level 2' },
-    { id: 'c8', no: 'GA-S-2026-0012', vesselId: 'v8', company: 'Hanse Ro-Ro Lines', kind: 'Ship', level: 'Green Award', issued: '2026-01-22', expires: '2029-01-21', version: 1, intermediate: false },
-    { id: 'c9', no: 'GA-S-2023-0190', vesselId: 'v9', company: 'Meridian Gas Carriers', kind: 'Ship', level: 'Green Award', issued: '2023-08-09', expires: '2026-08-08', version: 2, revoked: '2026-08-01' },
-    { id: 'o1', no: 'GA-O-2026-0031', company: 'Kyma Tanker Management', kind: 'Office', level: 'Office certificate', issued: '2026-11-05', expires: '2029-11-04', version: 1 },
-    { id: 'o2', no: 'GA-O-2024-0012', company: 'Meridian Gas Carriers', kind: 'Office', level: 'Office certificate', issued: '2024-01-30', expires: '2027-01-29', version: 1 },
-    { id: 'o3', no: 'GA-O-2023-0044', company: 'Bluewater Bulk Management', kind: 'Office', level: 'Office certificate', issued: '2023-12-28', expires: '2026-12-27', version: 2 },
+    { id: 'c11', no: 'GA-S-2024-0311', vesselId: 'v11', company: 'Kyma Tanker Management', kind: 'Ship', level: 'Green Award', issued: sampleDay('2024-12-02'), expires: sampleDay('2027-12-01'), version: 2, intermediate: true, ghg: 'CO2 Level 1' },
+    { id: 'c2', no: 'GA-S-2023-0274', vesselId: 'v2', company: 'Adriatica Chemical Shipping', kind: 'Ship', level: 'Green Award', issued: sampleDay('2023-12-20'), expires: sampleDay('2026-12-19'), version: 3, intermediate: false },
+    { id: 'c3', no: 'GA-S-2023-0230', vesselId: 'v3', company: 'Bluewater Bulk Management', kind: 'Ship', level: 'Green Award', issued: sampleDay('2023-10-05'), expires: sampleDay('2026-10-04'), version: 2, intermediate: false, extendedTo: sampleDay('2027-01-15') },
+    { id: 'c4', no: 'GA-S-2025-0058', vesselId: 'v4', company: 'Meridian Gas Carriers', kind: 'Ship', level: 'Green Award', issued: sampleDay('2025-03-11'), expires: sampleDay('2028-03-10'), version: 1, intermediate: true, ghg: 'CO2 Level 2; CH4' },
+    { id: 'c5', no: 'GA-S-2024-0145', vesselId: 'v5', company: 'Westerly Container Lines', kind: 'Ship', level: 'Green Award', issued: sampleDay('2024-06-18'), expires: sampleDay('2027-06-17'), version: 2, intermediate: false, ghg: 'CO2 Level 1; CH4', dateChange: { from: sampleDay('2024-05-30'), to: sampleDay('2024-06-18'), reason: 'Survey moved to next port call' } },
+    { id: 'c6', no: 'GA-S-2025-0201', vesselId: 'v6', company: 'Bluewater Bulk Management', kind: 'Ship', level: 'Green Award', issued: sampleDay('2025-06-02'), expires: sampleDay('2028-06-01'), version: 1, intermediate: false, annualDone: 0 },
+    { id: 'c7', no: 'GA-S-2024-0040', vesselId: 'v7', company: 'Northbank Offshore', kind: 'Ship', level: 'Green Award', issued: sampleDay('2024-02-14'), expires: sampleDay('2027-02-13'), version: 2, intermediate: true, ghg: 'CO2 Level 2' },
+    { id: 'c8', no: 'GA-S-2026-0012', vesselId: 'v8', company: 'Hanse Ro-Ro Lines', kind: 'Ship', level: 'Green Award', issued: sampleDay('2026-01-22'), expires: sampleDay('2029-01-21'), version: 1, intermediate: false },
+    { id: 'c9', no: 'GA-S-2023-0190', vesselId: 'v9', company: 'Meridian Gas Carriers', kind: 'Ship', level: 'Green Award', issued: sampleDay('2023-08-09'), expires: sampleDay('2026-08-08'), version: 2, revoked: sampleDay('2026-08-01') },
+    { id: 'o1', no: 'GA-O-2026-0031', company: 'Kyma Tanker Management', kind: 'Office', level: 'Office certificate', issued: sampleDay('2026-11-05'), expires: sampleDay('2029-11-04'), version: 1 },
+    { id: 'o2', no: 'GA-O-2024-0012', company: 'Meridian Gas Carriers', kind: 'Office', level: 'Office certificate', issued: sampleDay('2024-01-30'), expires: sampleDay('2027-01-29'), version: 1 },
+    { id: 'o3', no: 'GA-O-2023-0044', company: 'Bluewater Bulk Management', kind: 'Office', level: 'Office certificate', issued: sampleDay('2023-12-28'), expires: sampleDay('2026-12-27'), version: 2 },
   ],
   inland: [
-    { id: 'n3', no: 'GA-I-2023-0118', vesselId: 'i3', company: 'Delta Container Barging', kind: 'Ship', level: 'Gold', issued: '2023-12-12', expires: '2026-12-11', version: 1 },
-    { id: 'n5', no: 'GA-I-2025-0042', vesselId: 'i5', company: 'Riverline Cruises', kind: 'Ship', level: 'Gold', platinum: ['Propulsion'], issued: '2025-04-02', expires: '2028-04-01', version: 1 },
-    { id: 'n6', no: 'GA-I-2024-0077', vesselId: 'i6', company: 'Maas Zand en Grind', kind: 'Ship', level: 'Silver', issued: '2024-05-20', expires: '2027-05-19', version: 2, dateChange: { from: '2024-05-06', to: '2024-05-20', reason: 'Vessel in dry dock on planned date' } },
-    { id: 'n4', no: 'GA-I-2026-0301', vesselId: 'i4', company: 'Donau Schub GmbH', kind: 'Ship', level: 'Interim', interim: true, expectedLevel: 'Silver', incentive: 'RABO-Rotterdam', issued: '2026-10-12', expires: '2027-10-11', version: 1 },
-    { id: 'n7', no: 'GA-I-2025-0090', vesselId: 'i7', company: 'Rheinhafen Terminal Köln', kind: 'Ship', level: 'Bronze', issued: '2025-06-30', expires: '2028-06-29', version: 1 },
+    { id: 'n3', no: 'GA-I-2023-0118', vesselId: 'i3', company: 'Delta Container Barging', kind: 'Ship', level: 'Gold', issued: sampleDay('2023-12-12'), expires: sampleDay('2026-12-11'), version: 1 },
+    { id: 'n5', no: 'GA-I-2025-0042', vesselId: 'i5', company: 'Riverline Cruises', kind: 'Ship', level: 'Gold', platinum: ['Propulsion'], issued: sampleDay('2025-04-02'), expires: sampleDay('2028-04-01'), version: 1 },
+    { id: 'n6', no: 'GA-I-2024-0077', vesselId: 'i6', company: 'Maas Zand en Grind', kind: 'Ship', level: 'Silver', issued: sampleDay('2024-05-20'), expires: sampleDay('2027-05-19'), version: 2, dateChange: { from: sampleDay('2024-05-06'), to: sampleDay('2024-05-20'), reason: 'Vessel in dry dock on planned date' } },
+    { id: 'n4', no: 'GA-I-2026-0301', vesselId: 'i4', company: 'Donau Schub GmbH', kind: 'Ship', level: 'Interim', interim: true, expectedLevel: 'Silver', incentive: 'RABO-Rotterdam', issued: sampleDay('2026-10-12'), expires: sampleDay('2027-10-11'), version: 1 },
+    { id: 'n7', no: 'GA-I-2025-0090', vesselId: 'i7', company: 'Rheinhafen Terminal Köln', kind: 'Ship', level: 'Bronze', issued: sampleDay('2025-06-30'), expires: sampleDay('2028-06-29'), version: 1 },
   ],
 };
 
@@ -337,7 +338,7 @@ export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoi
     if (c0.revoked || c0.interim) continue;
     // An extension or another level makes a new version of the certificate, but not a renewal.
     const c = { ...c0, version: c0.version - (ops?.certEvents[c0.id] ?? []).filter((e) => e.kind === 'Extension' || e.kind === 'Level change').length };
-    const id = `inv-${c.id}`, status = c.issued >= '2026-01-01' ? 'Raised' as const : 'Paid' as const;
+    const id = `inv-${c.id}`, status = c.issued >= sampleDay('2026-01-01') ? 'Raised' as const : 'Paid' as const;
     const net = fee(S.key === 'inland' ? inlandTariff(v?.type ?? '') : c.kind === 'Office' ? 'office' : c.version > 1 ? 'renewal' : 'annual', id, status);
     const what = S.key === 'inland' ? `Inspection fee · ${c.level}` : c.kind === 'Office' ? 'Office audit fee' : c.version > 1 ? 'Renewal fee' : 'Annual fee';
     out.push({ id, no: no(), company: c.company, vesselId: c.vesselId, what, date: c.issued, net, vat: vatFor(v?.flag ?? '', net), status });
@@ -409,7 +410,7 @@ export function library(scheme: SchemeKey): LibraryItem[] {
     { name: '02 Ship Survey Report', group: 'Templates', version: '2.6', use: 'Report sent to the client after the survey', who: 'Surveyor' },
     { name: 'Ship survey mini work instruction (miniWI)', group: 'Work instructions', use: 'Certification checks after a ship survey', who: 'Certification team' },
     { name: 'Office audit mini work instruction (miniWI)', group: 'Work instructions', use: 'Certification checks after an office audit', who: 'Certification team' },
-    { name: 'Seacure for Operations · Regulations and flowchart', group: 'Regulations', version: '2026-04-10', use: 'Scheme rules', who: 'Everyone' },
+    { name: 'Seacure for Operations · Regulations and flowchart', group: 'Regulations', version: sampleDay('2026-04-10'), use: 'Scheme rules', who: 'Everyone' },
     { name: 'Info on Application Certification Procedure', group: 'Regulations', use: 'From application to certificate', who: 'Everyone' },
     { name: 'Seagoing Application Form', group: 'Regulations', use: 'Blank application form, also on greenaward.org', who: 'Certification team' },
   ];

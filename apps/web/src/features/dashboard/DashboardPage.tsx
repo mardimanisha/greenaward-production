@@ -259,7 +259,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
       const list = waiting.filter((x) => x.status === st);
       if (!list.length) continue;
       const age = ageDays(list[0].received);
-      tasks.push({ key: `apps-${st}`, title: st === 'New' ? `Screen ${plural(list.length, 'new application')}` : `Finish reviewing ${plural(list.length, 'application')}`, age,
+      tasks.push({ key: `apps-${st}`, title: st === 'New' ? `Review ${plural(list.length, 'new application')}` : `Finish reviewing ${plural(list.length, 'application')}`, age,
         sub: `Oldest: ${applicationTitle(list[0])} · ${daysText(age)}`, action: { label: 'Open', href: routes.applications(scheme, list.length === 1 ? list[0].id : undefined) } });
     }
   }

@@ -7,6 +7,7 @@ import { certificates, type CertEvent, type Certificate } from './operations';
 import type { OpsState } from './ops-store';
 import type { SchemeConfig } from './schemes';
 import type { SchemeData } from './seed';
+import { sampleDay } from './sample-date';
 
 export interface Extension {
   id: string; cert: Certificate;
@@ -31,7 +32,7 @@ export function extensions(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Ext
     // Sample data: the one extension in it, and those added in the browser.
     const added = (ops?.certEvents[cert.id] ?? []).filter((e) => e.kind === 'Extension');
     const rows = added.map((e, i) => ({ id: `ext-${cert.id}-${i + 1}`, from: e.from ?? cert.expires, to: e.date, decidedOn: e.decidedOn, recordedOn: e.on ?? TODAY, reason: e.note }));
-    if (cert.id === 'c3') rows.unshift({ id: 'ext-c3-0', from: cert.expires, to: '2027-01-15', decidedOn: '2026-09-28', recordedOn: '2026-09-29', reason: 'Renewal survey at the next port call' });
+    if (cert.id === 'c3') rows.unshift({ id: 'ext-c3-0', from: cert.expires, to: sampleDay('2027-01-15'), decidedOn: sampleDay('2026-09-28'), recordedOn: sampleDay('2026-09-29'), reason: 'Renewal survey at the next port call' });
     for (const r of rows) {
       const b = ops?.extensionBilling[r.id];
       out.push({ ...r, cert, status: b?.status ?? 'To check', billedOn: b?.on, billingNote: b?.note, invoice: b?.invoice });

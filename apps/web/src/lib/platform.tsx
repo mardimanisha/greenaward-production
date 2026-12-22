@@ -16,13 +16,18 @@ import { SCHEMES, type SchemeConfig, type User } from './schemes';
 import { findStaff, loadStaff, toUser, type RoleId } from './staff';
 import { previewUser, readPreview, REVIEW_SITE, startPreview } from './preview';
 import { loadApiScheme, takeEmailedNote, type ApiScheme, type Company } from './api-data';
-import { setLiveToday } from './format';
+import { realToday, setLiveToday } from './format';
 import { useOps } from './ops-store';
 import { loadSnapshot, saveSnapshot } from './snapshots';
 import { saveForOffline } from './offline';
 import { loadRealRegister, realRegisterAvailable, RealRegisterContext, useRealRegister, type RealRegisters } from './public-register';
 
-const STORE_KEY = 'gaf-web-data-v2';
+/* Per day: the sample dates follow today (lib/sample-date), so a copy saved on an earlier day is set aside. */
+const STORE_PREFIX = 'gaf-web-data-v3-';
+const STORE_KEY = `${STORE_PREFIX}${realToday()}`;
+const dropOldCopies = () => {
+  try { Object.keys(localStorage).filter((k) => k.startsWith('gaf-web-data-') && k !== STORE_KEY).forEach((k) => localStorage.removeItem(k)); } catch { /* storage blocked */ }
+};
 
 /** True when audits and the register come from the Green Award API (Supabase sign-in on, not the role preview). */
 export const useApiData = () => supabaseConfigured && !readPreview();
@@ -146,7 +151,7 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
   }, [apiOn, userId, !!data]);
 
   // Audits live on the server in API mode: only the sample parts (applications and so on) are kept in this browser.
-  useEffect(() => { if (data && !apiOn) writeStorage(STORE_KEY, JSON.stringify(data)); }, [data, apiOn]);
+  useEffect(() => { if (data && !apiOn) { dropOldCopies(); writeStorage(STORE_KEY, JSON.stringify(data)); } }, [data, apiOn]);
   useEffect(() => {
     // Confirmations go away by themselves, the longer ones later. An error stays until it is closed.
     if (!toastMsg || toastMsg.error) return;

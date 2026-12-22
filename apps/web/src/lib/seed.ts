@@ -8,6 +8,7 @@ import { sampleApplications, type Application } from './applications';
 import type { RegisterVessel } from './api-data';
 import type { ScheduledChecklist } from './assignments';
 import { SCHEMES, type AuditType, type ShipType } from './schemes';
+import { sampleDay } from './sample-date';
 
 export interface SchemeData {
   questions: Question[];
@@ -112,12 +113,12 @@ export function seed(raw: ChecklistData): PlatformData {
   const office = sea.questions.filter((q) => q.scope === 'office').map((q) => q.id);
   const ship = sea.questions.filter((q) => q.scope === 'ship').map((q) => q.id);
   sea.checklists = [
-    { id: 'CLS01', key: 'CLS01', name: 'Oil tanker · Office audit', version: '2025 1.1', auditTypes: ['office'], shipTypes: ['oil'], items: office, limits: limitsFor(ixS, office), published: '2026-01-15', source: raw.source.sea.office },
-    { id: 'CLS02', key: 'CLS02', name: 'Oil tanker · Ship survey', version: '2025 1.1', auditTypes: ['initial', 'annual1', 'annual2', 'intermediate', 'renewal'], shipTypes: ['oil'], items: ship, limits: limitsFor(ixS, ship), published: '2026-01-15', source: raw.source.sea.ship },
+    { id: 'CLS01', key: 'CLS01', name: 'Oil tanker · Office audit', version: '2025 1.1', auditTypes: ['office'], shipTypes: ['oil'], items: office, limits: limitsFor(ixS, office), published: sampleDay('2026-01-15'), source: raw.source.sea.office },
+    { id: 'CLS02', key: 'CLS02', name: 'Oil tanker · Ship survey', version: '2025 1.1', auditTypes: ['initial', 'annual1', 'annual2', 'intermediate', 'renewal'], shipTypes: ['oil'], items: ship, limits: limitsFor(ixS, ship), published: sampleDay('2026-01-15'), source: raw.source.sea.ship },
   ];
   const inItems = inland.questions.map((q) => q.id);
   inland.checklists = [
-    { id: 'CLI01', key: 'CLI01', name: 'Inland navigation · Programme of Requirements', version: '2023', auditTypes: ['initial', 'interim', 'reinsp'], shipTypes: ['dry', 'tanker', 'container', 'push', 'sand', 'roro'], items: inItems, limits: limitsFor(ixI, inItems), engine: true, published: '2023-06-01', source: raw.source.inland.file },
+    { id: 'CLI01', key: 'CLI01', name: 'Inland navigation · Programme of Requirements', version: '2023', auditTypes: ['initial', 'interim', 'reinsp'], shipTypes: ['dry', 'tanker', 'container', 'push', 'sand', 'roro'], items: inItems, limits: limitsFor(ixI, inItems), engine: true, published: sampleDay('2023-06-01'), source: raw.source.inland.file },
   ];
   assign(sea);
   assign(inland);
@@ -130,13 +131,13 @@ export function seed(raw: ChecklistData): PlatformData {
   };
 
   sea.audits = [
-    make('sea', sea, ixS, 'A102', 'SUR-2026-0102', 'v1', 'initial', 'Rahul Menon', '2026-11-20', 'In progress', 0.4),
-    make('sea', sea, ixS, 'A101', 'OFF-2026-0101', 'v10', 'office', 'Grace Okafor', '2026-12-03', 'Planned', 0),
-    make('sea', sea, ixS, 'A103', 'SUR-2026-0103', 'v11', 'annual1', 'Tomás Ribeiro', '2026-11-12', 'Submitted', 1),
-    make('sea', sea, ixS, 'A104', 'OFF-2026-0104', 'v11', 'office', 'Erik Lindqvist', '2026-10-28', 'Approved', 1),
-    make('sea', sea, ixS, 'A105', 'SUR-2026-0105', 'v10', 'initial', 'Rahul Menon', '2026-12-15', 'Planned', 0),
+    make('sea', sea, ixS, 'A102', 'SUR-2026-0102', 'v1', 'initial', 'Rahul Menon', sampleDay('2026-11-20'), 'In progress', 0.4),
+    make('sea', sea, ixS, 'A101', 'OFF-2026-0101', 'v10', 'office', 'Grace Okafor', sampleDay('2026-12-03'), 'Planned', 0),
+    make('sea', sea, ixS, 'A103', 'SUR-2026-0103', 'v11', 'annual1', 'Tomás Ribeiro', sampleDay('2026-11-12'), 'Submitted', 1),
+    make('sea', sea, ixS, 'A104', 'OFF-2026-0104', 'v11', 'office', 'Erik Lindqvist', sampleDay('2026-10-28'), 'Approved', 1),
+    make('sea', sea, ixS, 'A105', 'SUR-2026-0105', 'v10', 'initial', 'Rahul Menon', sampleDay('2026-12-15'), 'Planned', 0),
     // An earlier survey of the same ship, so the statistics can show how its findings changed over the years.
-    make('sea', sea, ixS, 'A096', 'SUR-2024-0096', 'v11', 'renewal', 'Tomás Ribeiro', '2024-11-25', 'Approved', 1, [], 4),
+    make('sea', sea, ixS, 'A096', 'SUR-2024-0096', 'v11', 'renewal', 'Tomás Ribeiro', sampleDay('2024-11-25'), 'Approved', 1, [], 4),
   ];
   const engA: Engine[] = [
     { name: 'Main engine 1', app: 'Drive', fuel: 'Diesel (fossil)', after: 'SCR+DPF', nox: 'CCR 2', pm: 'CCR 2', kw: '1100', hours: '3200' },
@@ -152,11 +153,11 @@ export function seed(raw: ChecklistData): PlatformData {
     { name: 'Generator', app: 'Generator', fuel: 'Diesel (fossil)', after: 'No', nox: 'CCR 1', pm: 'CCR 1', kw: '110', hours: '2600' },
   ];
   inland.audits = [
-    make('inland', inland, ixI, 'B200', 'INS-2025-0200', 'i3', 'initial', 'Femke de Graaf', '2025-12-09', 'Approved', 1, engC),
-    make('inland', inland, ixI, 'B201', 'INS-2026-0201', 'i1', 'initial', 'Lukas Becker', '2026-11-21', 'In progress', 0.5, engA),
-    make('inland', inland, ixI, 'B202', 'INS-2026-0202', 'i2', 'initial', 'Julien Moreau', '2026-11-10', 'Submitted', 1, engB),
-    make('inland', inland, ixI, 'B203', 'INS-2026-0203', 'i3', 'reinsp', 'Femke de Graaf', '2026-12-08', 'Planned', 0),
-    make('inland', inland, ixI, 'B204', 'INS-2026-0204', 'i4', 'initial', 'Lukas Becker', '2026-12-11', 'Planned', 0),
+    make('inland', inland, ixI, 'B200', 'INS-2025-0200', 'i3', 'initial', 'Femke de Graaf', sampleDay('2025-12-09'), 'Approved', 1, engC),
+    make('inland', inland, ixI, 'B201', 'INS-2026-0201', 'i1', 'initial', 'Lukas Becker', sampleDay('2026-11-21'), 'In progress', 0.5, engA),
+    make('inland', inland, ixI, 'B202', 'INS-2026-0202', 'i2', 'initial', 'Julien Moreau', sampleDay('2026-11-10'), 'Submitted', 1, engB),
+    make('inland', inland, ixI, 'B203', 'INS-2026-0203', 'i3', 'reinsp', 'Femke de Graaf', sampleDay('2026-12-08'), 'Planned', 0),
+    make('inland', inland, ixI, 'B204', 'INS-2026-0204', 'i4', 'initial', 'Lukas Becker', sampleDay('2026-12-11'), 'Planned', 0),
   ];
   return { sea, inland };
 }
