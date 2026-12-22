@@ -14,6 +14,7 @@ import '@/styles/ux-lists.css';
 import '@/styles/ux-cert.css';
 import '@/styles/ux-audit.css';
 import '@/styles/ux-admin.css';
+import '@/styles/ux-register.css';
 import '@/styles/responsive.css';
 import { ThemeProvider, themeInitScript } from '@/lib/theme';
 import { AuthSetup } from '@/lib/auth-setup';
