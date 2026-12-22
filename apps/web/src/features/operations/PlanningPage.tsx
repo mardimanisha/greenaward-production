@@ -62,7 +62,7 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="calendar" title="Planning overview" sub={`${everyone ? 'Everyone\'s' : 'Your'} ${S.audits.toLowerCase()}${shared ? ' and leave' : ''} by day, and the ${S.units.toLowerCase()} that are due. ${planner
+      <PageHead icon="calendar" title="Planning" sub={`${everyone ? 'Everyone\'s' : 'Your'} ${S.audits.toLowerCase()}${shared ? ' and leave' : ''} by day, and the ${S.units.toLowerCase()} that are due. ${planner
         ? `Plan from a due ${S.unit.toLowerCase()}${shared && everyone ? `, or from a date ${scheme === 'inland' ? 'an inspector' : 'a surveyor'} proposed` : ''}.`
         : shared ? 'Propose a date; the certification team confirms it when they plan.' : 'The certification team plans them.'}`}>
         {planner ? <Link className="btn primary" href={routes.newAudit(scheme)}>Plan {S.audit.toLowerCase()}</Link> : null}
