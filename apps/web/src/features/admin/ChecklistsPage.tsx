@@ -5,7 +5,9 @@ import { Fragment, useState } from 'react';
 import type { Checklist, SchemeKey } from '@gaf/checklist-schema';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
+import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { PageHead } from '@/components/PageHead';
+import { RowMenu } from '@/components/RowMenu';
 import { useWorkspace } from '@/lib/platform';
 import { deleteChecklist } from '@/lib/api-data';
 import { families, questionsOf, removeFamily, type Family } from '@/lib/checklists';
@@ -15,6 +17,7 @@ import { atName, typeName } from '@/lib/schemes';
 import { usePrintJob } from '@/features/audits/ChecklistPrint';
 import { ChecklistHistory } from './ChecklistHistory';
 import { exportChecklist } from './checklist-excel';
+import { VersionPicker } from './VersionPicker';
 
 export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, ix, user, update, toast, remote } = useWorkspace(scheme);
@@ -23,10 +26,13 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
   const [history, setHistory] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Family | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
+  const [q, setQ] = useState('');
+  /** The version a row shows, when the user picked another one under ▾. */
+  const [picked, setPicked] = useState<Record<string, string>>({});
   const pdf = usePrintJob();
   const all = families(sd.checklists);
   const gone = all.filter((f) => f.removed);
-  const listed = showRemoved ? gone : all.filter((f) => !f.removed);
+  const listed = (showRemoved ? gone : all.filter((f) => !f.removed)).filter((f) => !q || f.versions.some((c) => `${c.name} v${c.version}`.toLowerCase().includes(q.toLowerCase())));
   const pairs = (id: string) => Object.entries(sd.assignments).filter(([, v]) => v === id).map(([k]) => k);
   const later = (id: string) => (sd.scheduled ?? []).filter((x) => x.checklistId === id && x.from > TODAY);
   const n = (count: number) => `${count} type pair${count === 1 ? '' : 's'}`;
@@ -35,7 +41,8 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
     return [used ? `In use for ${n(used)}` : '', next.length ? `Starts on ${fmtDate(next[0].from)}` : ''].filter(Boolean).join(' · ') || 'Not in use';
   };
   /* What is shown for a checklist: the version used for most type pairs today, otherwise the newest. */
-  const shown = (f: Family): Checklist => (f.removed ? f.latest : [...f.versions].filter((c) => pairs(c.id).length).sort((a, b) => pairs(b.id).length - pairs(a.id).length)[0] ?? f.latest);
+  const usual = (f: Family): Checklist => (f.removed ? f.latest : [...f.versions].filter((c) => pairs(c.id).length).sort((a, b) => pairs(b.id).length - pairs(a.id).length)[0] ?? f.latest);
+  const shown = (f: Family): Checklist => f.versions.find((c) => c.id === picked[f.key]) ?? usual(f);
   const usedNow = removing ? removing.versions.flatMap((c) => pairs(c.id)) : [];
 
   const remove = async (f: Family) => {
@@ -50,62 +57,82 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
     if (remote && !sd.checklistTools) return toast('A checklist cannot be deleted by signed-in staff yet: it needs the next update of the Green Award service.', 'error');
     setRemoving(f);
   };
+  const printBlank = (c: Checklist) => pdf.print({
+    title: `${c.name} · v${c.version}`, meta: [[S.unit, ''], [S.idLabel, ''], [S.audit, ''], [S.person, ''], ['Date', '']],
+    questions: questionsOf(ix, c), engine: !sea && !!c.engine, blank: true,
+  });
 
   const shownHistory = all.find((f) => f.key === history);
+  const live = all.length - gone.length;
 
   return (
     <>
       {pdf.node(S, ix)}
       <PageHead icon="list" title="Checklists" sub={`Every checklist with its versions. A published version stays fixed, so old ${S.audits.toLowerCase()} can always be re-scored; a change makes a new version of the same checklist.`}
         admin={<Link className="btn primary" href={routes.builder(scheme)}><Icon n="plus" s={16} />New checklist</Link>} />
-      {gone.length ? (
-        <div className="toolbar"><div className="seg" role="group" aria-label="Show checklists">
-          <button className={showRemoved ? '' : 'on'} aria-pressed={!showRemoved} onClick={() => setShowRemoved(false)}>Checklists</button>
-          <button className={showRemoved ? 'on' : ''} aria-pressed={showRemoved} onClick={() => setShowRemoved(true)}>Deleted ({gone.length})</button>
-        </div></div>
-      ) : null}
+      <ListToolbar count={`${listed.length} checklist${listed.length === 1 ? '' : 's'}`} onClear={q ? () => setQ('') : undefined}>
+        <SearchField value={q} onChange={setQ} placeholder="Search checklist name" />
+        {gone.length ? (
+          <Segments label="Show checklists" value={showRemoved ? 'gone' : 'live'} onChange={(v) => setShowRemoved(v === 'gone')}
+            options={[{ id: 'live', label: 'In use', count: live }, { id: 'gone', label: 'Deleted', count: gone.length }]} />
+        ) : null}
+      </ListToolbar>
       <div className="tablewrap">
-        <table>
-          <thead><tr><th>Checklist</th><th>Version</th><th>{S.audit} types</th><th>{S.unit} types</th><th>Requirements</th><th title={`How many ${S.unit.toLowerCase()} and ${S.audit.toLowerCase()} type pairs use it`}>Used for</th></tr></thead>
+        <table className="cl-table">
+          <thead><tr><th>Checklist</th><th>Version</th><th>{S.audit} types</th><th>{S.unit} types</th><th>Requirements</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {listed.map((f) => {
               const c = shown(f);
               const byType: Record<string, number> = {};
-              for (const q of questionsOf(ix, c)) byType[q.type] = (byType[q.type] ?? 0) + 1;
+              for (const x of questionsOf(ix, c)) byType[x.type] = (byType[x.type] ?? 0) + 1;
               const lim = Object.values(c.limits ?? {}).reduce((a, l) => ({ max: a.max + l.max, min: a.min + l.min }), { max: 0, min: 0 });
-              const active = f.versions.filter((v) => pairs(v.id).length || later(v.id).length);
+              const used = f.versions.reduce((s, v) => s + pairs(v.id).length, 0);
+              const next = f.versions.flatMap((v) => later(v.id).slice(0, 1).map((l) => ({ v, from: l.from })))[0];
+              const vs = f.versions.length;
               return (
                 <Fragment key={f.key}>
                   <tr>
-                    <td><button className="row-toggle" style={{ fontWeight: 600, minWidth: 150 }} aria-expanded={open === f.key} onClick={() => setOpen(open === f.key ? null : f.key)}><span aria-hidden="true">{open === f.key ? '▾' : '▸'}</span> {c.name}</button>
-                      <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', minWidth: 270, marginTop: 8 }}>
-                        <Link className="btn sm" aria-label={`New version of ${c.name}`} href={routes.builder(scheme, f.latest.id)}>New version</Link>
-                        <button className="btn sm" aria-label={`History of ${c.name}`} onClick={() => setHistory(f.key)}>History ({f.versions.length})</button>
-                        <button className="btn sm" aria-label={`Export ${c.name} to Excel`} title={`v${c.version} as an Excel file with columns to write proposals in`} onClick={() => exportChecklist(S, ix, c)}>Export to Excel</button>
-                        <button className="btn sm" title="A blank copy to fill in by hand. Opens the print dialog: choose Save as PDF." onClick={() => pdf.print({
-                          title: `${c.name} · v${c.version}`, meta: [[S.unit, ''], [S.idLabel, ''], [S.audit, ''], [S.person, ''], ['Date', '']],
-                          questions: questionsOf(ix, c), engine: !sea && !!c.engine, blank: true,
-                        })}>Print a blank copy</button>
-                        {f.removed ? null : <button className="btn sm ghost" style={{ color: 'var(--bad)' }} aria-label={`Delete ${c.name}`} onClick={() => askRemove(f)}>Delete</button>}
-                      </span>
+                    <td>
+                      <button type="button" className="cl-name" aria-expanded={open === f.key} onClick={() => setOpen(open === f.key ? null : f.key)}>{c.name}</button>
+                      <div className="small muted nowrap">
+                        {vs} version{vs === 1 ? '' : 's'} · {f.removed ? <span className="pill neutral">Deleted {fmtDate(c.removed!.on)}</span> : used ? n(used) : 'not in use'}
+                        {next ? <> · <span className="cl-next">v{next.v.version} from {fmtDate(next.from)}</span></> : null}
+                      </div>
                     </td>
-                    <td><span className="mono">v{c.version}</span><div className="small muted">{f.versions.length} version{f.versions.length === 1 ? '' : 's'}</div></td>
+                    <td className="nowrap">
+                      <span className="mono">v{c.version}</span>
+                      {vs > 1 ? (
+                        <VersionPicker label={`Versions of ${c.name}`} mark={!!next} options={f.versions.map((v) => {
+                          const p = pairs(v.id).length, l = later(v.id)[0];
+                          return {
+                            id: v.id, version: v.version, on: v.id === c.id, onSelect: () => setPicked((m) => ({ ...m, [f.key]: v.id })),
+                            state: p ? 'current' : l ? 'upcoming' : v.removed || v.published < c.published ? 'retired' : 'other',
+                            note: p ? `in use · ${n(p)}` : l ? `starts ${fmtDate(l.from)}` : v.removed ? 'deleted' : `not in use · published ${fmtDate(v.published)}`,
+                          };
+                        })} />
+                      ) : null}
+                    </td>
                     <td className="small">{(pairs(c.id).length ? S.auditTypes.map((a) => a.id).filter((a) => pairs(c.id).some((k) => k.endsWith(`|${a}`))) : c.auditTypes).map((a) => atName(S, a)).join(', ')}</td>
-                    <td className="small" style={{ maxWidth: 240 }}>{c.shipTypes.map((t) => typeName(S, t)).join(', ')}</td>
-                    <td className="small num">{sea ? S.parts.filter((p) => byType[p.id]).map((p) => `${byType[p.id]} ${p.name.toLowerCase()}`).join(' · ') : `${c.engine ? 'A. Engine performance + ' : ''}${byType.ranking ?? 0} additional`}</td>
-                    <td className="small">
-                      {f.removed ? <span className="pill neutral">Deleted {fmtDate(c.removed!.on)}</span> : !active.length ? <span className="muted">Not in use</span> : active.map((v) => (
-                        <div key={v.id} style={{ whiteSpace: 'nowrap' }}>
-                          {pairs(v.id).length ? <div className="num">{active.length > 1 ? <span className="mono muted">v{v.version} · </span> : null}{n(pairs(v.id).length)}</div> : null}
-                          {later(v.id).length ? <span className="pill brand">v{v.version} from {fmtDate(later(v.id)[0].from)}</span> : null}
-                        </div>
-                      ))}
+                    <td className="small cl-types">{c.shipTypes.map((t) => typeName(S, t)).join(', ')}</td>
+                    <td className="small nowrap">
+                      {sea ? S.parts.filter((p) => byType[p.id]).map((p) => <span key={p.id} className="tag cl-count">{byType[p.id]} {p.name.toLowerCase()}</span>)
+                        : <span className="tag cl-count">{c.engine ? 'A. Engine + ' : ''}{byType.ranking ?? 0} additional</span>}
+                    </td>
+                    <td className="actions">
+                      {f.removed ? null : <Link className="btn sm" aria-label={`New version of ${c.name}`} href={routes.builder(scheme, f.latest.id)}>New version</Link>}
+                      <RowMenu label={`More actions for ${c.name}`} items={[
+                        { label: `Version history (${vs})`, onSelect: () => setHistory(f.key) },
+                        { label: 'Export to Excel', onSelect: () => exportChecklist(S, ix, c) },
+                        { label: 'Print a blank copy', onSelect: () => printBlank(c) },
+                        !f.removed && { label: 'Delete checklist…', danger: true, onSelect: () => askRemove(f) },
+                      ]} />
                     </td>
                   </tr>
                   {open === f.key ? (
                     <tr>
                       <td colSpan={6} style={{ background: 'var(--surface-2)' }}>
                         <div className="small" style={{ display: 'grid', gap: 6, padding: '4px 0' }}>
+                          <div><b>v{c.version}:</b> {state(c.id)}.</div>
                           <div><b>Source:</b> {c.source ?? 'Checklist builder'}, published {fmtDate(c.published)}{c.by ? ` by ${c.by}` : ''}.</div>
                           <div><b>Ranking points:</b> {lim.max} max{sea ? `, ${lim.min} minimum required` : ''} across {Object.keys(c.limits ?? {}).length} {sea ? 'elements' : 'sections'}.</div>
                           <div style={{ columns: '2 280px', columnGap: 24 }}>
@@ -117,6 +144,7 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
                           </div>
                           {!sea && c.engine ? (
                             <div><b>A. Engine performance, reference:</b>
+                              {/* eslint-disable-next-line @next/next/no-img-element -- static export, a small reference picture */}
                               <img src="/images/engine-emission-limits.png" alt="Emission limits for IWT engines" style={{ display: 'block', maxWidth: 560, width: '100%', marginTop: 6, border: '1px solid var(--border)', borderRadius: 6 }} />
                             </div>
                           ) : null}
@@ -127,7 +155,7 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
                 </Fragment>
               );
             })}
-            {!listed.length ? <tr><td colSpan={6} className="empty">No checklists yet.</td></tr> : null}
+            {!listed.length ? <tr><td colSpan={6} className="empty">{q ? 'No checklist matches.' : 'No checklists yet.'}</td></tr> : null}
           </tbody>
         </table>
       </div>

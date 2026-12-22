@@ -7,7 +7,10 @@ import { publishChecklist } from '@/lib/api-data';
 import { applies, elKey, secKey, type Checklist, type Question, type RequirementType, type SchemeKey } from '@gaf/checklist-schema';
 import { getEngineConfig, limitsFor } from '@gaf/scoring-engine';
 import { familyOf, fullOrder, nextId, nextVersion as versionAfter, putBefore } from '@/lib/checklists';
+import Link from 'next/link';
 import { Icon } from '@/components/Icon';
+import { InfoTip } from '@/components/InfoTip';
+import { Stepper } from '@/components/Stepper';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PageHead } from '@/components/PageHead';
 import { useWorkspace } from '@/lib/platform';
@@ -67,6 +70,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
   const [openEl, setOpenEl] = useState<string | null>(null);
   const [part, setPart] = useState<RequirementType>(sea ? 'basic' : 'ranking');
   const [error, setError] = useState('');
+  const [step, setStep] = useState(0);
   /* First day the new version is used. Never filled in for the user: replacing the old version is their decision. */
   const [from, setFrom] = useState('');
   const later = from > TODAY;
@@ -155,46 +159,68 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
     s.elements.get(ek)!.qs.push(q);
   }
 
+  const steps = ['Scope', 'Requirements', 'Review and publish'];
+  const scoped = !!name.trim() && !!at && sts.length > 0;
+  const applying = pool.filter(relevant).length;
+  const go = (i: number) => { setError(''); setStep(i); window.scrollTo({ top: 0 }); };
+  const errorLine = error ? <div className="pill bad" role="alert" style={{ justifySelf: 'start', whiteSpace: 'normal' }}>{error}</div> : null;
+
   return (
     <>
       <PageHead icon="layers" title={base ? `New version of ${base.name}` : 'Checklist builder'} sub="Choose where the checklist is used, then pick sections, elements or single requirements from the question bank. Publishing creates a fixed version, which replaces the old one on the date you choose." />
-      <div className="card" style={{ padding: 18, display: 'grid', gap: 14 }}>
-        <div className="field" style={{ maxWidth: 460 }}><label htmlFor="bn">Checklist name</label><input className="input" id="bn" placeholder={sea ? 'e.g. Chemical tanker · Ship survey' : 'e.g. Inland navigation · Push boats'} value={name} onChange={(e) => setName(e.target.value)} /></div>
-        <div className="field"><span className="flabel" id="b-ats">{S.audit} type (one)</span><div className="chips" role="radiogroup" aria-labelledby="b-ats">{S.auditTypes.map((t) => <button key={t.id} role="radio" aria-checked={at === t.id} className={`chip${at === t.id ? ' on' : ''}`} onClick={() => setAt(t.id)}>{t.name}</button>)}</div>
-          {base && base.auditTypes.length > 1 ? <span className="hint">v{base.version} is used for {base.auditTypes.map((a) => atName(S, a)).join(', ')}. A new version is for one {S.audit.toLowerCase()} type: pick it here. The others keep the version they have.</span> : <span className="hint">A checklist is for one {S.audit.toLowerCase()} type. Picking another one replaces your choice.</span>}</div>
-        <div className="field"><span className="flabel" id="b-sts">{S.unit} types</span><div className="chips" role="group" aria-labelledby="b-sts">{S.shipTypes.map((t) => <button key={t.id} aria-pressed={sts.includes(t.id)} className={`chip${sts.includes(t.id) ? ' on' : ''}`} onClick={() => toggle(setSts, t.id)}>{t.name}</button>)}</div></div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <button className="btn" onClick={preselect}>Pre-select requirements that apply</button>
-          <span className="hint">{sea ? 'Selects every requirement of the chosen scope (office or ship) tagged for these ship types.' : 'Selects every additional requirement (part B). Part A, engine performance, is always part of an Inland checklist.'}</span>
-        </div>
-        {dropped ? <div className="notice small">{dropped} requirement{dropped === 1 ? '' : 's'} of v{base?.version} {dropped === 1 ? 'is' : 'are'} inactive now and left out of this version.</div> : null}
-        {error ? <div className="pill bad" style={{ justifySelf: 'start' }}>{error}</div> : null}
-      </div>
+      <Stepper steps={steps} current={step} onStep={go} />
 
-      <div className="builder">
-        <div style={{ display: 'grid', gap: 10, minWidth: 0 }}>
+      {step === 0 ? (
+        <div className="card bd-step">
+          <div className="field" style={{ maxWidth: 460 }}><label htmlFor="bn">Name</label><input className="input" id="bn" placeholder={sea ? 'e.g. Chemical tanker · Ship survey' : 'e.g. Inland navigation · Push boats'} value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div className="field">
+            <span className="flabel bd-label" id="b-ats">{S.audit} type
+              <InfoTip label={`About the ${S.audit.toLowerCase()} type`}>
+                A checklist is for one {S.audit.toLowerCase()} type. Picking another one replaces your choice.
+                {base && base.auditTypes.length > 1 ? ` v${base.version} is used for ${base.auditTypes.map((a) => atName(S, a)).join(', ')}: pick the one this version is for. The others keep the version they have.` : ''}
+              </InfoTip>
+            </span>
+            <div className="chips" role="radiogroup" aria-labelledby="b-ats">{S.auditTypes.map((t) => <button key={t.id} type="button" role="radio" aria-checked={at === t.id} className={`chip bd-chip${at === t.id ? ' on' : ''}`} onClick={() => setAt(t.id)}>{at === t.id ? <Icon n="check" s={14} /> : null}{t.name}</button>)}</div>
+          </div>
+          <div className="field">
+            <span className="flabel bd-label" id="b-sts">{S.unit} types</span>
+            <div className="chips" role="group" aria-labelledby="b-sts">{S.shipTypes.map((t) => { const on = sts.includes(t.id); return <button key={t.id} type="button" aria-pressed={on} className={`chip bd-chip${on ? ' on' : ''}`} onClick={() => toggle(setSts, t.id)}>{on ? <Icon n="check" s={14} /> : null}{t.name}</button>; })}</div>
+          </div>
+          {at && sts.length ? <div className="bd-result"><b>{atName(S, at)} · {sts.map((t) => typeName(S, t)).join(', ')}</b> · {applying} requirement{applying === 1 ? '' : 's'} apply</div> : null}
+          {dropped ? <div className="notice small">{dropped} requirement{dropped === 1 ? '' : 's'} of v{base?.version} {dropped === 1 ? 'is' : 'are'} inactive now and left out of this version.</div> : null}
+          {errorLine}
+          <div className="bd-foot">
+            <Link className="btn" href={routes.checklists(scheme)}>Cancel</Link>
+            <button type="button" className="btn primary" disabled={!scoped} onClick={() => go(1)}>Next: choose requirements<Icon n="chevR" s={16} /></button>
+          </div>
+        </div>
+      ) : null}
+
+      {step === 1 ? (
+        <div className="bd-req">
           {sea ? (
-            <>
-              <div className="parts">
-                {S.parts.map((p) => { const ids = pool.filter((q) => q.type === p.id).map((q) => q.id); return (
-                  <button key={p.id} className={`part${part === p.id ? ' on' : ''}`} onClick={() => { setPart(p.id as RequirementType); setOpenSec(null); }}>{p.name} <span className="mono small muted">{ids.filter((id) => sel.has(id)).length}/{ids.length}</span></button>
-                ); })}
-              </div>
-              {!scope ? <div className="notice small">Showing office and ship requirements. Pick an audit type to narrow it down.</div> : null}
-            </>
+            <div className="parts">
+              {S.parts.map((p) => { const ids = pool.filter((q) => q.type === p.id).map((q) => q.id); return (
+                <button key={p.id} type="button" className={`part${part === p.id ? ' on' : ''}`} onClick={() => { setPart(p.id as RequirementType); setOpenSec(null); }}>{p.name} <span className="mono small muted">{ids.filter((id) => sel.has(id)).length}/{ids.length}</span></button>
+              ); })}
+            </div>
           ) : (
             <div className="card" style={{ padding: '12px 16px', display: 'flex', gap: 10, alignItems: 'center' }}>
               <span className="ico"><Icon n="engine" s={16} /></span><div><b>A. Engine performance</b><div className="small muted">Fixed module, always included. Up to {getEngineConfig().max} points.</div></div>
             </div>
           )}
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="bd-tools">
+            <span className="bd-label">
+              <button type="button" className="btn" onClick={preselect}>Pre-select requirements that apply</button>
+              <InfoTip label="About pre-select">{sea ? 'Selects every requirement of the chosen scope (office or ship) tagged for these ship types.' : 'Selects every additional requirement (part B). Part A, engine performance, is always part of an Inland checklist.'}</InfoTip>
+            </span>
             {base ? (
               <div className="seg" role="group" aria-label="Show requirements">
-                {([['all', 'All'], ['in', `In v${base.version}`], ['out', `Not in v${base.version} (${newOnes.length})`]] as const).map(([k, l]) => <button key={k} className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>)}
+                {([['all', 'All'], ['in', `In v${base.version}`], ['out', `Not in v${base.version} (${newOnes.length})`]] as const).map(([k, l]) => <button key={k} type="button" className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>)}
               </div>
             ) : null}
-            {!remote ? <button className="btn" onClick={() => setAdding(true)}><Icon n="plus" s={16} />Add a new requirement or element</button> : null}
-            <span className="hint">Open a section and use ↑ ↓ to change the order. {moved ? <button className="btn ghost sm" onClick={() => { setOrder(base?.items ?? []); setMoved(false); }}>Undo the new order</button> : null}</span>
+            {!remote ? <button type="button" className="btn" onClick={() => setAdding(true)}><Icon n="plus" s={16} />Add a new requirement or element</button> : null}
+            <span className="bd-label small muted">Order<InfoTip label="About the order">Open a section and use ↑ ↓ to change the order.</InfoTip>{moved ? <button type="button" className="btn ghost sm" onClick={() => { setOrder(base?.items ?? []); setMoved(false); }}>Undo the new order</button> : null}</span>
           </div>
           <div className="card">
             {tree.map((s, si) => {
@@ -240,7 +266,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
                               <span>{q.text}</span>
                               <span className="meta">
                                 <span className="mono small muted">{q.code}</span>
-                                {q.type === 'ranking' ? <span className="tag ranking">{q.points} pts</span> : null}
+                                {q.type === 'ranking' ? <span className="tag ptag ptag-ranking">{q.points} pts</span> : null}
                                 {q.alt ? <span className="tag">Alternative</span> : null}
                                 {q.added ? <span className="tag">Added</span> : null}
                                 {base && !inBase.has(q.id) ? <span className="pill brand">Not in v{base.version}</span> : null}
@@ -257,35 +283,54 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
             })}
             {!tree.length ? <div className="empty">{show === 'out' ? `Every requirement of this part is already in v${base?.version}.` : 'No requirements in this part.'}</div> : null}
           </div>
-        </div>
-
-        <div className="card sticky" style={{ display: 'grid' }}>
-          <div className="card-h"><h2>Summary</h2><span className="mono small muted">v{nextVersion}</span></div>
-          <div style={{ padding: '14px 20px', display: 'grid', gap: 8, borderBottom: '1px solid var(--line-2)' }}>
-            <div className="kv"><span>Requirements selected</span><b className="num">{items.length}</b></div>
-            {base ? <div className="kv small"><span className="muted">Compared with v{base.version}</span><span className="num">{items.filter((id) => !inBase.has(id)).length} added · {base.items.filter((id) => !items.includes(id)).length} left out{moved ? ' · new order' : ''}</span></div> : null}
-            {sea ? S.parts.map((p) => <div key={p.id} className="kv small"><span className="muted">{p.name}</span><span className="num">{selected.filter((q) => q.type === p.id).length}</span></div>)
-              : <div className="kv small"><span className="muted">A. Engine performance</span><span>Included</span></div>}
-            <div className="kv small"><span className="muted">{sea ? 'Ranking elements' : 'Sections of part B'}</span><span className="num">{Object.keys(limits).length}</span></div>
-            <div className="kv small"><span className="muted">{sea ? 'Ranking points (max · min)' : 'Points for part B (max)'}</span><span className="num">{totals.max}{sea ? ` · ${totals.min}` : ''}</span></div>
-            <span className="hint">{sea ? 'Element maximums and minimums come from GAF’s score review sheet. If you leave requirements out, the maximum drops to what the selected ones can reach.' : 'Section maximums come from GAF’s score overview.'}</span>
+          {errorLine}
+          <div className="bd-foot card">
+            <button type="button" className="btn" onClick={() => go(0)}><Icon n="chevL" s={16} />Back</button>
+            <span className="small"><b className="num">{items.length}</b> requirement{items.length === 1 ? '' : 's'} selected{sea ? ` · ${S.parts.map((p) => `${selected.filter((q) => q.type === p.id).length} ${p.name.toLowerCase()}`).join(' · ')}` : ''}</span>
+            <button type="button" className="btn primary" disabled={!items.length} onClick={() => go(2)}>Next: review and publish<Icon n="chevR" s={16} /></button>
           </div>
-          <div style={{ padding: '14px 20px', display: 'grid', gap: 8 }}>
-            <div className="field"><label htmlFor="b-from">New version starts on</label><input className="input" type="date" id="b-from" min={TODAY} value={from} onChange={(e) => setFrom(e.target.value)} />
-              <span className="hint">{!from ? 'The old version stays in use until this date.' : later ? `The old version is used for ${S.audits.toLowerCase()} up to and including the day before.` : 'Today: the old version is replaced as soon as you publish.'}</span>
+        </div>
+      ) : null}
+
+      {step === 2 ? (
+        <div className="bd-review">
+          <div className="card" style={{ display: 'grid', alignContent: 'start' }}>
+            <div className="card-h"><h2>{name.trim()}</h2><span className="mono small muted">v{nextVersion}</span></div>
+            <div style={{ padding: '14px 20px', display: 'grid', gap: 8 }}>
+              <div className="kv small"><span className="muted">{S.audit} type</span><span>{at ? atName(S, at) : '–'}</span></div>
+              <div className="kv small"><span className="muted">{S.unit} types</span><span style={{ textAlign: 'right' }}>{sts.map((t) => typeName(S, t)).join(', ')}</span></div>
+              <div className="kv"><span>Requirements selected</span><b className="num">{items.length}</b></div>
+              {base ? <div className="kv small"><span className="muted">Compared with v{base.version}</span><span className="num">{items.filter((id) => !inBase.has(id)).length} added · {base.items.filter((id) => !items.includes(id)).length} left out{moved ? ' · new order' : ''}</span></div> : null}
+              {sea ? S.parts.map((p) => <div key={p.id} className="kv small"><span className="muted">{p.name}</span><span className="num">{selected.filter((q) => q.type === p.id).length}</span></div>)
+                : <div className="kv small"><span className="muted">A. Engine performance</span><span>Included</span></div>}
+              <div className="kv small"><span className="muted">{sea ? 'Ranking elements' : 'Sections of part B'}</span><span className="num">{Object.keys(limits).length}</span></div>
+              <div className="kv small">
+                <span className="muted bd-label">{sea ? 'Ranking points (max · min)' : 'Points for part B (max)'}
+                  <InfoTip label="About the points">{sea ? 'Element maximums and minimums come from GAF’s score review sheet. If you leave requirements out, the maximum drops to what the selected ones can reach.' : 'Section maximums come from GAF’s score overview.'}</InfoTip>
+                </span>
+                <span className="num">{totals.max}{sea ? ` · ${totals.min}` : ''}</span>
+              </div>
+            </div>
+          </div>
+          <div className="card" style={{ padding: '14px 20px', display: 'grid', gap: 10, alignContent: 'start' }}>
+            <div className="field"><label htmlFor="b-from" className="bd-label">New version starts on<InfoTip label="About the start date">The old version stays in use until this date. Once published, this version cannot be edited: changes go into the next version.</InfoTip></label>
+              <input className="input" type="date" id="b-from" min={TODAY} value={from} onChange={(e) => setFrom(e.target.value)} style={{ maxWidth: 220 }} />
+              {from ? <span className="hint">{later ? `The old version is used for ${S.audits.toLowerCase()} up to and including the day before.` : 'Today: the old version is replaced as soon as you publish.'}</span> : null}
             </div>
             <h3>Will be assigned to</h3>
-            {cells.length ? cells.map((c) => (
+            {cells.map((c) => (
               <div key={`${c.t}${c.a}`} className="small"><b>{typeName(S, c.t)}</b> × {atName(S, c.a)}
                 {c.current ? <div className="muted">replaces {c.current.name} v{c.current.version}{from ? ` on ${fmtDate(from)}` : ''}</div> : <div style={{ color: 'var(--good)' }}>had no checklist yet</div>}
               </div>
-            )) : <span className="hint">Pick {S.audit.toLowerCase()} and {S.unit.toLowerCase()} types to see where it will be used.</span>}
-            <button className="btn primary" style={{ justifyContent: 'center', marginTop: 6 }} disabled={saving} onClick={check}>Publish v{nextVersion}</button>
-            {error ? <div className="pill bad" role="alert" style={{ justifySelf: 'start', whiteSpace: 'normal' }}>{error}</div> : null}
-            <span className="hint">Once published, this version cannot be edited. Changes go into the next version.</span>
+            ))}
+          </div>
+          {errorLine}
+          <div className="bd-foot card">
+            <button type="button" className="btn" onClick={() => go(1)}><Icon n="chevL" s={16} />Back</button>
+            <button type="button" className="btn primary" disabled={saving} onClick={check}>Publish v{nextVersion}</button>
           </div>
         </div>
-      </div>
+      ) : null}
       {adding ? <QuestionForm ws={ws} onClose={() => setAdding(false)} onSave={add} /> : null}
       {confirming ? (
         <ConfirmDialog title={`Publish ${name.trim()} v${nextVersion}?`} confirm="Publish" onClose={() => setConfirming(false)} onConfirm={() => void publish()}>

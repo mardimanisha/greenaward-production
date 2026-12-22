@@ -141,6 +141,23 @@ export function removeFamily(sd: SchemeData, key: string, by: string): SchemeDat
   };
 }
 
+/* ---------- versions of a matrix cell ---------- */
+
+/** current: used now · upcoming: takes over on `from` · retired: an older version · other: a newer version not used here. */
+export type VersionState = 'current' | 'upcoming' | 'retired' | 'other';
+export interface CellVersion { list: Checklist; state: VersionState; from?: string }
+
+/** The versions a matrix cell knows: the one in use, the ones scheduled for it and the other versions of the same checklist. */
+export function cellVersions(sd: SchemeData, key: string): CellVersion[] {
+  const current = sd.checklists.find((c) => c.id === sd.assignments[key]);
+  const up = upcoming(sd, key).flatMap((u) => { const list = sd.checklists.find((c) => c.id === u.checklistId); return list ? [{ list, state: 'upcoming' as const, from: u.from }] : []; });
+  const seen = new Set([current?.id, ...up.map((u) => u.list.id)]);
+  const rest = current ? sd.checklists.filter((c) => familyOf(c) === familyOf(current) && !seen.has(c.id) && !c.removed).sort(newestFirst) : [];
+  const newer = rest.filter((c) => newestFirst(c, current!) < 0).map((list) => ({ list, state: 'other' as const }));
+  const older = rest.filter((c) => newestFirst(c, current!) > 0).map((list) => ({ list, state: 'retired' as const }));
+  return [...(current ? [{ list: current, state: 'current' as const }] : []), ...up, ...newer, ...older];
+}
+
 /* ---------- order ---------- */
 
 /** The given order, with every other question put behind its neighbour from the question bank (same element first). */

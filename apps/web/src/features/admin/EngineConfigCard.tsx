@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ENGINE_DEFAULT, type EngineConfig } from '@gaf/scoring-engine';
 import type { EmissionLevel } from '@gaf/checklist-schema';
+import { InfoTip } from '@/components/InfoTip';
 
 /** A list of options the audit sheet offers: rename, remove, add. */
 function ListEditor({ title, hint, items, onChange, idp }: { title: string; hint?: string; items: string[]; onChange: (v: string[]) => void; idp: string }) {
@@ -10,8 +11,7 @@ function ListEditor({ title, hint, items, onChange, idp }: { title: string; hint
   const add = () => { const v = nv.trim(); if (!v || items.includes(v)) return; onChange([...items, v]); setNv(''); };
   return (
     <div className="field">
-      <span className="flabel">{title}</span>
-      {hint ? <span className="hint">{hint}</span> : null}
+      <span className="flabel" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>{title}{hint ? <InfoTip label={`About ${title.toLowerCase()}`}>{hint}</InfoTip> : null}</span>
       <div style={{ display: 'grid', gap: 6 }}>
         {items.map((it, i) => (
           <div key={i} style={{ display: 'flex', gap: 6 }}>
@@ -42,8 +42,8 @@ export function EngineConfigCard({ cfg, onChange, onReset }: { cfg: EngineConfig
     <div className="card" style={{ display: 'grid', marginBottom: 16 }}>
       <div className="card-h">
         <div>
-          <h2>A. Engine performance</h2>
-          <p className="small muted">Scoring table and option lists. <b>Changes apply to the score straight away, also for inspections already started.</b> Points per engine come from its NOx and PM level, weighted by its share of the vessel&apos;s energy use.</p>
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: 4 }}>A. Engine performance<InfoTip label="About the engine table">Scoring table and option lists. Points per engine come from its NOx and PM level, weighted by its share of the vessel&apos;s energy use. A Drive engine with an unknown NOx level always stays a show stopper.</InfoTip></h2>
+          <p className="small muted">Changes apply to the score straight away, also for inspections already started.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {edited ? <span className="pill warn">Edited</span> : null}
@@ -72,7 +72,6 @@ export function EngineConfigCard({ cfg, onChange, onReset }: { cfg: EngineConfig
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button className="btn" disabled={!edited} onClick={onReset}>Reset to GAF defaults</button>
-            <span className="hint">A Drive engine with an unknown NOx level always stays a show stopper.</span>
           </div>
         </div>
       ) : null}
