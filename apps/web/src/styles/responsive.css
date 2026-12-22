@@ -51,3 +51,14 @@
   .sheet-bar-score .tone-dot{display:block}
 }
 @media (prefers-reduced-motion:no-preference){ .q,.btn,.ans,.opt{transition:border-color .15s, background-color .15s} }
+/* Phones (UX spec M1): the dashboard KPIs as a compact 2 x 2 grid, so "Assigned to me" shows right below them */
+@media (max-width:640px){
+  .kpis.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .kpi.kpi-c{padding:9px 10px 9px 12px}
+  .kpi-c .v{font-size:24px}
+  .kpi-c .kpi-ctx,.kpi.kpi-c > .kpi-chev{display:none}
+  .dash-kpis + .card{margin-top:12px}
+  .mine-row{flex-wrap:wrap;gap:10px}
+  .mine-row > .btn{width:100%;justify-content:center}
+  .due-row,.task{flex-wrap:wrap}
+}

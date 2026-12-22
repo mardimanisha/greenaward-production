@@ -8,7 +8,7 @@ import { severityLabel, type SchemeKey } from '@gaf/checklist-schema';
 import { PageHead } from '@/components/PageHead';
 import { ShareDialog } from '@/components/ShareDialog';
 import { can } from '@/lib/access';
-import { fmtDate, statusLabel, statusTone } from '@/lib/format';
+import { fmtDate, statusLabel, statusTone, TODAY } from '@/lib/format';
 import { certificates, certStatusLabel } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
@@ -29,6 +29,9 @@ const pct = (n: number | null | undefined) => (n === null || n === undefined ? '
  * certificates) and its certification record (level, validity, every certificate and its changes). Each can be
  * exported, printed to PDF and emailed to the client's contacts.
  */
+/** The console has one "today" (lib/format.ts): a report is never shown as generated after it. */
+const asOf = (d: string) => (d > TODAY ? TODAY : d);
+
 export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
   const qs = useSearchParams();
   const id = qs.get('id') ?? '';
@@ -72,7 +75,7 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
     if (remote) { apiDownload(`/vessels/${id}/${tab}/export`, `${tab}-${r.vessel.ref}.csv`).catch((e: Error) => toast(e.message, 'error')); return; }
     if (tab === 'benchmark' && b) {
       downloadCsv(`benchmark-${b.vessel.ref}-${b.generated}.csv`, [
-        ['Green Award benchmark', b.vessel.name, b.vessel.ref, b.vessel.type, b.vessel.company], ['Generated', b.generated],
+        ['Green Award benchmark', b.vessel.name, b.vessel.ref, b.vessel.type, b.vessel.company], ['Generated', asOf(b.generated)],
         ['Fleet average %', b.fleet.average, `${b.fleet.vessels} vessels`], [`${b.vessel.type} average %`, b.sameType.average, `${b.sameType.vessels} vessels`],
         ['Rank in the fleet', b.rank ? `${b.rank} of ${b.fleet.vessels}` : ''], [],
         ['Audit', 'Type', 'Date', 'Status', 'Result', 'Score %', 'Fleet average %', 'Difference'],
@@ -80,13 +83,13 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
       ]);
     } else if (tab === 'certification') {
       downloadCsv(`certification-${r.vessel.ref}-${r.generated}.csv`, [
-        ['Green Award certification record', r.vessel.name, r.vessel.ref, r.vessel.type, r.vessel.company], ['Generated', r.generated], ['Status', r.status.label, r.status.detail], [],
+        ['Green Award certification record', r.vessel.name, r.vessel.ref, r.vessel.type, r.vessel.company], ['Generated', asOf(r.generated)], ['Status', r.status.label, r.status.detail], [],
         ['Certificate', 'Level', 'Issued', 'Expires', 'Extended to', 'Valid until', 'Status', 'Version', 'Withdrawn'],
         ...r.certificates.map((c) => [c.number, c.level, c.issued, c.expires, c.extendedTo, c.validUntil, c.status, c.version, c.withdrawn]),
       ]);
     } else if (h) {
       downloadCsv(`history-${h.vessel.ref}-${h.generated}.csv`, [
-        ['Green Award history', h.vessel.name, h.vessel.ref, h.vessel.type, h.vessel.company], ['Generated', h.generated], [],
+        ['Green Award history', h.vessel.name, h.vessel.ref, h.vessel.type, h.vessel.company], ['Generated', asOf(h.generated)], [],
         ['Audit', 'Type', 'Date', 'Status', 'Result', 'Score %', 'Findings'],
         ...h.audits.map((a) => [a.ref, a.type, a.date, a.status, a.result, a.pct, a.findings.length]), [],
         ['Certificate', 'Level', 'Issued', 'Expires', 'Extended to', 'Withdrawn'],
@@ -109,7 +112,7 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
             <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'certification' ? 'Certification' : t === 'history' ? 'History' : 'Benchmark'}</button>
           ))}
         </div>
-        <span className="small muted">Generated {fmtDate(r.generated)}</span>
+        <span className="small muted">Generated {fmtDate(asOf(r.generated))}</span>
       </div>
 
       {tab === 'certification' || !b || !h ? (

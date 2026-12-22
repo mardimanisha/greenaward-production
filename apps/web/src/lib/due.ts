@@ -4,8 +4,8 @@
  * dashboard card and the Due and overdue page.
  */
 import type { SchemeKey } from '@gaf/checklist-schema';
-import { TODAY } from './format';
-import { addDays, type DueRow } from './operations';
+import { fmtDate, relDays, TODAY } from './format';
+import { addDays, daysFrom, type DueRow } from './operations';
 
 export type DueWhen = 'all' | 'overdue' | 'window' | 'this-month' | 'next-month' | '3m' | '6m' | '12m';
 export const DUE_WHEN: { id: DueWhen; label: string }[] = [
@@ -61,3 +61,17 @@ export const filterDue = (rows: DueRow[], f: DueFilter) =>
 
 /** How far ahead to look for a time frame: a year for "next 12 months" and "any time" on the page, otherwise six months. */
 export const horizonFor = (when: DueWhen, page: boolean) => (when === '12m' || (page && when === 'all') ? 366 : 184);
+
+/**
+ * The status text and tone of one row, with the rules of the Status column on the Due and overdue page, so the dashboard
+ * card and the page say the same: planned, overdue, "Window closes in 7 days" once the due date passed, proposed dates,
+ * or "Due" (amber within 30 days).
+ */
+export function dueStatus(r: DueRow): { label: string; tone: string } {
+  const st = dueState(r);
+  if (r.planned) return { label: `Planned ${fmtDate(r.planned.date)} · ${r.planned.person}`, tone: 'good' };
+  if (st === 'Overdue') return { label: 'Overdue', tone: 'bad' };
+  if (r.due < TODAY) return { label: `Window closes ${relDays(r.windowTo)}`, tone: 'warn' };
+  if (st === 'Proposed') return { label: `${r.proposals.length} date${r.proposals.length > 1 ? 's' : ''} proposed`, tone: DUE_TONE.Proposed };
+  return { label: 'Due', tone: daysFrom(r.due) <= 30 ? 'warn' : 'neutral' };
+}

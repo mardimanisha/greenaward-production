@@ -10,7 +10,7 @@ import { ErrorSummary, FormAlert } from '../forms/ErrorSummary';
 import { AuthHeading } from './AuthShell';
 
 /** Email + password. Staff then go to the code step on /sign-in/verify/; clients go straight to `successHref`. */
-export function SignInScreen({ audience, sub, footer, successHref = '/home/' }: { audience: Audience; sub: string; footer: ReactNode; successHref?: string }) {
+export function SignInScreen({ audience, sub, footer, successHref = '/home/', emailPlaceholder }: { audience: Audience; sub: string; footer: ReactNode; successHref?: string; /** An example address in the e-mail field. */ emailPlaceholder?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -46,7 +46,7 @@ export function SignInScreen({ audience, sub, footer, successHref = '/home/' }: 
       <FormAlert message={serverError} />
       <ErrorSummary errors={errors} labels={{ email: 'Email', password: 'Password' }} attempt={attempt} />
       <form className="auth-form" onSubmit={submit} noValidate>
-        <Field id="email" label="Email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} />
+        <Field id="email" label="Email" type="email" autoComplete="username" placeholder={emailPlaceholder} value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} />
         <PasswordField id="password" label="Password" autoComplete="current-password" value={password} onChange={setPassword} error={errors.password} />
         <div className="auth-links"><span /><Link href="/forgot-password/">Forgot your password?</Link></div>
         <button type="submit" className="btn primary block" disabled={busy} aria-busy={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>

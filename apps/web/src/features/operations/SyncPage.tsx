@@ -1,8 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
+import { EmptyState } from '@/components/EmptyState';
+import { Modal } from '@/components/Modal';
 import { PageHead } from '@/components/PageHead';
 import { Kpi } from '@/components/charts';
 import { outbox } from '@/lib/api-data';
@@ -41,6 +43,7 @@ export function SyncPage({ scheme }: { scheme: SchemeKey }) {
   /* With the service on, every audit on the list is copied to this device when the console opens with a connection. */
   const kept = (id: string, date: string) => remote || (ops.offline[id] ?? auto(date));
   const nKept = mine.filter((a) => kept(a.id, a.date)).length;
+  const [help, setHelp] = useState(false);
   const send = async () => {
     const s = await outbox().flush();
     if (s.pending) toast(`${s.pending} change${s.pending === 1 ? ' is' : 's are'} still waiting. Check the connection and try again.`, 'error');
@@ -54,42 +57,62 @@ export function SyncPage({ scheme }: { scheme: SchemeKey }) {
         : `Choose which ${S.audits.toLowerCase()} stay on this device for work without a connection. This is a preview with sample data: nothing is sent.`}>
         {remote ? <button className="btn primary" disabled={!queue.pending || queue.flushing} title={queue.pending ? undefined : 'Nothing is waiting to be sent'} onClick={() => void send()}>{queue.flushing ? 'Sending…' : 'Send now'}</button> : null}
       </PageHead>
-      <div className="kpis">
-        <Kpi label="Kept on this device" icon="clipboard" value={nKept} of={`of ${mine.length} open`} />
-        {remote ? <Kpi label="Waiting to be sent" icon="swap" tone={queue.pending ? 'warn' : ''} value={queue.pending} of={queue.pending ? 'only on this device so far' : queue.at ? `last sent at ${new Date(queue.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'everything is sent'} /> : null}
-        {remote ? <Kpi label="Not applied" icon="alert" tone={queue.conflicts ? 'bad' : ''} value={queue.conflicts} of="changed by someone else" /> : null}
-      </div>
-      <div className="tablewrap" style={{ marginTop: 16 }}>
-        <table>
-          <thead><tr><th>{S.audit}</th><th>Date</th><th>Status</th><th>Answered</th>{remote ? <th>Waiting to be sent</th> : null}<th>On this device</th></tr></thead>
-          <tbody>
-            {mine.map((a) => {
-              const v = S.vessels.find((x) => x.id === a.vesselId);
-              const n = Object.values(a.answers).filter((x) => x?.v).length;
-              const on = kept(a.id, a.date);
-              const waiting = queue.groups[a.id] ?? 0;
-              return (
-                <tr key={a.id}>
-                  <td><Link href={routes.auditSheet(scheme, a.id)} style={{ fontWeight: 600 }}>{v?.name}</Link><div className="small muted">{a.ref} · {atName(S, a.auditType)}</div></td>
-                  <td className="num small">{fmtDate(a.date)}<div className="small muted">{relDays(a.date)}</div></td>
-                  <td><span className={`pill status ${statusTone(a.status)}`} title={statusHelp(a.status)}>{statusLabel(a.status)}</span></td>
-                  <td className="num">{n}</td>
-                  {remote ? <td className="num">{waiting ? <span className="pill warn">{waiting}</span> : '0'}</td> : null}
-                  <td>
-                    {remote ? <span className="pill good">Kept</span> : (
-                      <label className="af-check" style={{ display: 'inline-flex', gap: 8, alignItems: 'center', padding: '4px 10px' }}>
-                        <input type="checkbox" checked={on} onChange={() => { save((o) => ({ ...o, offline: { ...o.offline, [a.id]: !on } })); toast(on ? `${a.ref} removed from this device.` : `${a.ref} kept on this device for offline work.`); }} />
-                        <span className="small">{on ? 'Kept offline' : 'Online only'}{ops.offline[a.id] === undefined && on ? ' (next 14 days)' : ''}</span>
-                      </label>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-            {!mine.length ? <tr><td colSpan={remote ? 6 : 5} className="empty">No open {S.audits.toLowerCase()} assigned to you.</td></tr> : null}
-          </tbody>
-        </table>
-      </div>
+      {!mine.length ? (
+        <div className="card">
+          <EmptyState icon="cloud" title={`No ${S.audits.toLowerCase()} on this device`} text={`${S.audits} assigned to you appear here and keep working without a connection.`}>
+            <Link className="btn primary" href={routes.audits(scheme)}>Go to all {S.audits.toLowerCase()}</Link>
+            <button className="btn" onClick={() => setHelp(true)}>How offline sync works</button>
+          </EmptyState>
+        </div>
+      ) : (
+        <>
+          <div className="kpis">
+            <Kpi label="Kept on this device" icon="clipboard" value={nKept} of={`of ${mine.length} open`} />
+            {remote ? <Kpi label="Waiting to be sent" icon="swap" tone={queue.pending ? 'warn' : ''} value={queue.pending} of={queue.pending ? 'only on this device so far' : queue.at ? `last sent at ${new Date(queue.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'everything is sent'} /> : null}
+            {remote ? <Kpi label="Not applied" icon="alert" tone={queue.conflicts ? 'bad' : ''} value={queue.conflicts} of="changed by someone else" /> : null}
+          </div>
+          <div className="tablewrap" style={{ marginTop: 16 }}>
+            <table>
+              <thead><tr><th>{S.audit}</th><th>Date</th><th>Status</th><th>Answered</th>{remote ? <th>Waiting to be sent</th> : null}<th>On this device</th></tr></thead>
+              <tbody>
+                {mine.map((a) => {
+                  const v = S.vessels.find((x) => x.id === a.vesselId);
+                  const n = Object.values(a.answers).filter((x) => x?.v).length;
+                  const on = kept(a.id, a.date);
+                  const waiting = queue.groups[a.id] ?? 0;
+                  return (
+                    <tr key={a.id}>
+                      <td><Link href={routes.auditSheet(scheme, a.id)} style={{ fontWeight: 600 }}>{v?.name}</Link><div className="small muted">{a.ref} · {atName(S, a.auditType)}</div></td>
+                      <td className="num small">{fmtDate(a.date)}<div className="small muted">{relDays(a.date)}</div></td>
+                      <td><span className={`pill status ${statusTone(a.status)}`} title={statusHelp(a.status)}>{statusLabel(a.status)}</span></td>
+                      <td className="num">{n}</td>
+                      {remote ? <td className="num">{waiting ? <span className="pill warn">{waiting}</span> : '0'}</td> : null}
+                      <td>
+                        {remote ? <span className="pill good">Kept</span> : (
+                          <label className="af-check" style={{ display: 'inline-flex', gap: 8, alignItems: 'center', padding: '4px 10px' }}>
+                            <input type="checkbox" checked={on} onChange={() => { save((o) => ({ ...o, offline: { ...o.offline, [a.id]: !on } })); toast(on ? `${a.ref} removed from this device.` : `${a.ref} kept on this device for offline work.`); }} />
+                            <span className="small">{on ? 'Kept offline' : 'Online only'}{ops.offline[a.id] === undefined && on ? ' (next 14 days)' : ''}</span>
+                          </label>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {help ? (
+        <Modal title="How offline sync works" onClose={() => setHelp(false)}>
+          <ul className="sync-help">
+            <li>Open {S.audits.toLowerCase()} assigned to you are kept on this device{remote ? ' whenever the console opens with a connection' : ' (those in the next 14 days, or the ones you tick)'}.</li>
+            <li>Answer the requirements as usual, also without a connection: the answers are saved on this device first.</li>
+            <li>{remote ? 'As soon as you are back online the answers are sent. "Send now" sends them straight away.' : 'In this preview with sample data nothing is sent.'}</li>
+            <li>If someone else changed the same answer meanwhile, their version stays and you are told.</li>
+          </ul>
+        </Modal>
+      ) : null}
     </>
   );
 }

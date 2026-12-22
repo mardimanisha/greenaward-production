@@ -1,1 +1,66 @@
-/* UX implementation spec, Dec 2026: styles for this work area. */
+/* UX implementation spec, Dec 2026: styles for this work area (dashboard, A4 and C1–C7). */
+
+/* Status line under the title: what needs attention, in its tone */
+.ph-attn{color:inherit;text-decoration:none}
+a.ph-attn:hover{text-decoration:underline}
+.ph-attn.warn{color:var(--warn);font-weight:600}
+.ph-attn.bad{color:var(--bad);font-weight:600}
+.late{color:var(--bad)}
+
+/* C1: compact KPI tiles with a coloured left edge and one line of context */
+.kpi.kpi-c{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:2px 8px;min-height:0;padding:11px 14px 11px 16px;border-left:4px solid var(--line)}
+.kpi.kpi-c > *{grid-column:1}
+.kpi-c .kpi-l{font-size:13.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-c .v{font-size:28px}
+.kpi-c .kpi-ctx{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi.kpi-c > .kpi-chev{grid-column:2;grid-row:1 / span 3;align-self:center;color:var(--brand-ink);opacity:.45;transition:opacity .15s}
+.kpi-c.kpi-link:hover .kpi-chev,.kpi-c.kpi-link:focus-visible .kpi-chev{opacity:1}
+.kpi-c.edge-bad{border-left-color:var(--bad)}
+.kpi-c.edge-warn{border-left-color:var(--warn)}
+.kpi-c.edge-brand{border-left-color:var(--brand)}
+.kpi-c.edge-good{border-left-color:var(--good)}
+
+/* Two columns: the main cards and the side cards; one column when either is empty */
+.dash{margin-top:16px}
+.dash.one{grid-template-columns:minmax(0,1fr)}
+.dash-col{display:grid;gap:16px;align-content:start;min-width:0}
+.dash-kpis + .card{margin-top:16px}
+
+/* C4: "Needs your action" */
+.task{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.task .btn{flex:none}
+
+/* Group headings in a card's list (C5) */
+.list > .list-group{padding:7px 20px;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface-2)}
+
+/* C2: due rows with the Plan button and status */
+.due-act{display:flex;gap:10px;align-items:center;flex:none}
+.card-filters .list-toolbar{margin:0}
+
+/* C7: rows in "Assigned to me" with one action each */
+.mine-row{display:flex;justify-content:space-between;align-items:center;gap:16px;cursor:pointer}
+.mine-row:hover{background:var(--surface-2)}
+.mine-main{flex:1;min-width:0;display:grid;gap:3px}
+.mine-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.mine-title > a{font-weight:600;color:var(--ink);text-decoration:none}
+.mine-title > a:hover{text-decoration:underline}
+.mine-prog{display:flex;gap:10px;align-items:center;margin-top:4px}
+.mine-prog .bar{flex:0 1 50%;min-width:80px}
+.mine-row > .btn{flex:none}
+
+/* C3: bar chart with numbers, average line, tooltip and legend */
+.bc{position:relative}
+.bc svg{display:block;width:100%;height:auto;overflow:visible}
+.bc-bar{outline:none}
+.bc-bar.link{cursor:pointer}
+.bc-bar.hot rect:not([fill="transparent"]){filter:brightness(1.12)}
+.bc-bar:focus-visible rect[fill="transparent"]{stroke:var(--brand);stroke-width:2}
+.bc-tip{position:absolute;transform:translate(-50%,calc(-100% - 24px));background:var(--ink);color:var(--surface);padding:8px 11px;border-radius:8px;font-size:12.5px;line-height:1.45;white-space:nowrap;pointer-events:none;z-index:3;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.bc-tip b{font-weight:650}
+.bc-tip-go{opacity:.8;margin-top:2px}
+.bc-legend{display:flex;gap:16px;flex-wrap:wrap;padding:6px 4px 0}
+.bc-legend span{display:inline-flex;align-items:center;gap:6px}
+.bc-legend i{display:inline-block;width:11px;height:11px;border-radius:3px}
+
+/* Field app sync: the help dialog */
+.sync-help{margin:0;padding-left:18px;display:grid;gap:8px}

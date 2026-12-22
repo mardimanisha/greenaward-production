@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { Kpi } from '@/components/charts';
+import { EmptyState } from '@/components/EmptyState';
 import { PageHead } from '@/components/PageHead';
 import { seesAudit } from '@/lib/access';
 import { fmtDate, statusLabel } from '@/lib/format';
@@ -19,7 +20,16 @@ import { typeName } from '@/lib/schemes';
 export function Co2Page({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user } = useWorkspace(scheme);
   const rows = useMemo(() => co2Registrations(S, sd), [S, sd]);
-  if (scheme !== 'inland') return <div className="card empty">CO₂ registrations are part of the inland scheme. <Link href={routes.dashboard('inland')}>Open Inland</Link></div>;
+  if (scheme !== 'inland') return (
+    <>
+      <PageHead icon="leaf" title="CO₂ registrations" />
+      <div className="card">
+        <EmptyState icon="leaf" title="CO₂ registrations are part of the Inland scheme" text="They are worked out from the engine data recorded at inland inspections.">
+          <Link className="btn primary" href={routes.co2('inland')}>Open CO₂ in Inland</Link>
+        </EmptyState>
+      </div>
+    </>
+  );
   const total = rows.reduce((a, r) => a + r.tonnes, 0);
   const kwh = rows.reduce((a, r) => a + r.kwh, 0);
 
@@ -31,24 +41,31 @@ export function Co2Page({ scheme }: { scheme: SchemeKey }) {
         <Kpi label="CO₂ per year, all vessels" icon="engine" value={`${Math.round(total)} t`} />
         <Kpi label="Average per kWh" icon="grid" value={kwh ? `${Math.round((total * 1000 / kwh) * 1000) / 1000}` : '–'} of="kg CO₂ / kWh" />
       </div>
-      <div className="tablewrap" style={{ marginTop: 16 }}>
-        <table>
-          <thead><tr><th>Vessel</th><th>Inspection</th><th>Fuels</th><th style={{ textAlign: 'right' }}>Energy per year</th><th style={{ textAlign: 'right' }}>CO₂ per year</th><th style={{ textAlign: 'right' }}>kg CO₂ / kWh</th></tr></thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.audit.id}>
-                <td><b>{r.vessel.name}</b><div className="small muted">{typeName(S, r.vessel.type)} · {r.vessel.company}</div></td>
-                <td className="small">{seesAudit(user, r.audit) ? <Link href={routes.auditSheet(scheme, r.audit.id)}>{r.audit.ref}</Link> : r.audit.ref}<div className="small muted">{fmtDate(r.audit.date)} · {statusLabel(r.audit.status)}</div></td>
-                <td><div className="chips">{r.fuels.map((f) => <span key={f} className={`tag${f.includes('HVO') || f.includes('green') ? ' good' : ''}`}>{f}</span>)}</div></td>
-                <td className="num" style={{ textAlign: 'right' }}>{r.kwh.toLocaleString('en-GB')} kWh</td>
-                <td className="num" style={{ textAlign: 'right' }}><b>{r.tonnes.toLocaleString('en-GB')} t</b></td>
-                <td className="num" style={{ textAlign: 'right' }}>{r.perKwh}</td>
-              </tr>
-            ))}
-            {!rows.length ? <tr><td colSpan={6} className="empty">No engine data captured yet.</td></tr> : null}
-          </tbody>
-        </table>
-      </div>
+      {!rows.length ? (
+        <div className="card" style={{ marginTop: 16 }}>
+          <EmptyState icon="engine" title="No engine data yet" text="CO₂ is estimated once an inspection records the engines and their running hours.">
+            <Link className="btn" href={routes.audits(scheme)}>Go to {S.audits.toLowerCase()}</Link>
+          </EmptyState>
+        </div>
+      ) : (
+        <div className="tablewrap" style={{ marginTop: 16 }}>
+          <table>
+            <thead><tr><th>Vessel</th><th>Inspection</th><th>Fuels</th><th style={{ textAlign: 'right' }}>Energy per year</th><th style={{ textAlign: 'right' }}>CO₂ per year</th><th style={{ textAlign: 'right' }}>kg CO₂ / kWh</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.audit.id}>
+                  <td><b>{r.vessel.name}</b><div className="small muted">{typeName(S, r.vessel.type)} · {r.vessel.company}</div></td>
+                  <td className="small">{seesAudit(user, r.audit) ? <Link href={routes.auditSheet(scheme, r.audit.id)}>{r.audit.ref}</Link> : r.audit.ref}<div className="small muted">{fmtDate(r.audit.date)} · {statusLabel(r.audit.status)}</div></td>
+                  <td><div className="chips">{r.fuels.map((f) => <span key={f} className={`tag${f.includes('HVO') || f.includes('green') ? ' good' : ''}`}>{f}</span>)}</div></td>
+                  <td className="num" style={{ textAlign: 'right' }}>{r.kwh.toLocaleString('en-GB')} kWh</td>
+                  <td className="num" style={{ textAlign: 'right' }}><b>{r.tonnes.toLocaleString('en-GB')} t</b></td>
+                  <td className="num" style={{ textAlign: 'right' }}>{r.perKwh}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }
