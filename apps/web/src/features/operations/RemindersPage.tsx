@@ -4,6 +4,9 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { severityLabel, type SchemeKey } from '@gaf/checklist-schema';
 import { PageHead } from '@/components/PageHead';
+import { InfoTip } from '@/components/InfoTip';
+import { RowMenu } from '@/components/RowMenu';
+import { FilterChip, ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { can } from '@/lib/access';
 import { allFindings } from '@/lib/findings';
 import { fmtDate, TODAY } from '@/lib/format';
@@ -15,6 +18,7 @@ import { routes } from '@/lib/routes';
 import { notesOf } from '../findings/FindingNotes';
 
 type Kind = 'certificate' | 'finding';
+type Tab = 'all' | 'now' | 'soon' | 'sent';
 interface Reminder { key: string; kind: Kind; what: string; ship: string; company: string; date: string; days: number; milestone: string; label: string; href: string; subject: string; body: string }
 
 const daysTo = (d: string) => Math.round((Date.parse(d) - Date.parse(TODAY)) / 864e5);
@@ -31,7 +35,9 @@ export function RemindersPage({ scheme }: { scheme: SchemeKey }) {
   const rules: ReminderRules = { ...DEFAULT_REMINDERS, ...ops.reminderRules };
   const sent = ops.remindersSent ?? {};
   const edit = can(user, 'certificates.issue');
-  const [tab, setTab] = useState<'now' | 'soon' | 'sent'>('now');
+  const [tab, setTab] = useState<Tab>('now');
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState<'' | Kind>('');
   const [draft, setDraft] = useState<ReminderRules | null>(null);
 
   const emailOf = (company: string) => {
@@ -91,7 +97,17 @@ export function RemindersPage({ scheme }: { scheme: SchemeKey }) {
   const now = all.filter((r) => r.days <= 0 && !sent[r.key]);
   const soon = all.filter((r) => r.days > 0 && !sent[r.key]);
   const done = Object.entries(sent).map(([key, s]) => ({ key, ...s, r: all.find((x) => x.key === key) })).sort((a, b) => b.on.localeCompare(a.on));
-  const shown = tab === 'now' ? now : soon;
+  /* One list: what to send now, what comes up, and what was sent (newest first), each row with its group. */
+  type Row = { key: string; group: Exclude<Tab, 'all'>; r?: Reminder; sent?: (typeof done)[number] };
+  const needle = q.trim().toLowerCase();
+  const rows = ([
+    ...now.map((r) => ({ key: r.key, group: 'now' as const, r })),
+    ...soon.map((r) => ({ key: r.key, group: 'soon' as const, r })),
+    ...done.map((d) => ({ key: d.key, group: 'sent' as const, r: d.r, sent: d })),
+  ] as Row[]).filter((x) => (!kind || (x.r?.kind ?? x.key.split('|')[0]) === kind)
+    && (!needle || [x.r?.what, x.r?.ship, x.r?.company, x.sent?.to, x.key].filter(Boolean).join(' ').toLowerCase().includes(needle)));
+  const shown = rows.filter((x) => tab === 'all' || x.group === tab);
+  const filtered = !!needle || !!kind || tab !== 'now';
 
   const mark = (r: Reminder) => {
     save((o) => ({ ...o, remindersSent: { ...o.remindersSent, [r.key]: { on: TODAY, by: user.name, to: emailOf(r.company) || r.company } } }));
@@ -111,7 +127,7 @@ export function RemindersPage({ scheme }: { scheme: SchemeKey }) {
       <PageHead icon="bell" title="Client reminders" sub={`The reminders clients get about their expiring certificates and the findings that are due. Set when they go out, then email each one and mark it sent.`} />
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-h">
-          <div><h2>When reminders go out</h2><p className="small muted">{rules.certOn ? `Certificates: ${[...rules.certDays].sort((a, b) => b - a).join(', ')} days before they expire.` : 'Certificates: no reminders.'} {rules.findingOn ? `Findings: ${rules.findingDays} days before the corrective action is due.` : 'Findings: no reminder before the deadline.'} {rules.overdueOn ? 'And once the deadline has passed.' : ''}</p></div>
+          <div><h2 className="ux-h-tip">When reminders go out <InfoTip label="About sending reminders">The system does not email these by itself yet: <b>Email</b> opens a ready message to the client&apos;s addresses in your mail program. Settings and what was sent are kept in this browser until the Green Award service stores them.</InfoTip></h2><p className="small muted">{rules.certOn ? `Certificates: ${[...rules.certDays].sort((a, b) => b - a).join(', ')} days before they expire.` : 'Certificates: no reminders.'} {rules.findingOn ? `Findings: ${rules.findingDays} days before the corrective action is due.` : 'Findings: no reminder before the deadline.'} {rules.overdueOn ? 'And once the deadline has passed.' : ''}</p></div>
           {edit && !draft ? <button type="button" className="btn sm" onClick={() => setDraft(rules)}>Change</button> : null}
         </div>
         {draft ? (
@@ -124,46 +140,37 @@ export function RemindersPage({ scheme }: { scheme: SchemeKey }) {
             <div className="row" style={{ gap: 8, alignItems: 'end', display: 'flex' }}><button type="button" className="btn primary sm" onClick={saveRules}>Save</button><button type="button" className="btn sm" onClick={() => setDraft(null)}>Cancel</button></div>
           </div>
         ) : null}
-        <p className="hint" style={{ margin: '0 20px 16px' }}>The system does not email these by itself yet: <b>Email</b> opens a ready message to the client&apos;s addresses in your mail program. Settings and what was sent are kept in this browser until the Green Award service stores them.</p>
       </div>
 
-      <div className="seg" role="group" aria-label="Reminders" style={{ marginBottom: 12 }}>
-        <button type="button" className={tab === 'now' ? 'on' : ''} aria-pressed={tab === 'now'} onClick={() => setTab('now')}>To send now ({now.length})</button>
-        <button type="button" className={tab === 'soon' ? 'on' : ''} aria-pressed={tab === 'soon'} onClick={() => setTab('soon')}>Coming up ({soon.length})</button>
-        <button type="button" className={tab === 'sent' ? 'on' : ''} aria-pressed={tab === 'sent'} onClick={() => setTab('sent')}>Sent ({done.length})</button>
-      </div>
+      <ListToolbar count={`${shown.length} reminder${shown.length === 1 ? '' : 's'}`} onClear={filtered ? () => { setQ(''); setKind(''); setTab('now'); } : undefined}>
+        <SearchField value={q} onChange={setQ} label="Search reminders" placeholder={`Search ${S.unit.toLowerCase()}, client or certificate`} />
+        <Segments label="Reminders" value={tab} onChange={setTab} options={([['all', 'All'], ['now', 'To send now'], ['soon', 'Coming up'], ['sent', 'Sent']] as [Tab, string][]).map(([id, label]) => ({ id, label, count: id === 'all' ? rows.length : rows.filter((x) => x.group === id).length }))} />
+        <FilterChip label="About" value={kind} onChange={(v) => setKind(v as '' | Kind)} options={[{ value: 'certificate', label: 'Certificates' }, { value: 'finding', label: 'Findings' }]} />
+      </ListToolbar>
 
       <div className="tablewrap">
-        {tab === 'sent' ? (
-          <table>
-            <thead><tr><th>Reminder</th><th>Client</th><th>Sent</th><th>To</th></tr></thead>
-            <tbody>
-              {done.map((d) => (
-                <tr key={d.key}><td>{d.r ? <><Link href={d.r.href} style={{ fontWeight: 600 }}>{d.r.what}</Link><div className="small muted">{d.r.ship} · {d.r.milestone}</div></> : <span className="small">{d.key.split('|').slice(0, 2).join(' ')}</span>}</td><td className="small">{d.r?.company ?? ''}</td><td className="small">{fmtDate(d.on)}<div className="muted">by {d.by}</div></td><td className="small">{d.to}</td></tr>
-              ))}
-              {!done.length ? <tr><td colSpan={4} className="empty">No reminder marked as sent yet.</td></tr> : null}
-            </tbody>
-          </table>
-        ) : (
-          <table>
-            <thead><tr><th>Reminder</th><th>Client</th><th>Why</th><th>{tab === 'now' ? 'Due' : 'Goes out'}</th><th /></tr></thead>
-            <tbody>
-              {shown.map((r) => (
-                <tr key={r.key}>
-                  <td><Link href={r.href} style={{ fontWeight: 600 }}>{r.what}</Link><div className="small muted">{r.ship}</div></td>
-                  <td className="small">{r.company}<div className="muted">{emailOf(r.company) || 'No email address on the register'}</div></td>
-                  <td className="small">{r.label}<div className="muted">{r.milestone}</div></td>
-                  <td className="small">{r.days <= 0 ? <span className={`pill ${r.kind === 'finding' && r.milestone === 'Deadline passed' ? 'bad' : 'warn'}`}>Now</span> : fmtDate(new Date(Date.parse(TODAY) + r.days * 864e5).toISOString().slice(0, 10))}</td>
-                  <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                    <a className="btn sm" href={mail(r)}>Email</a>{' '}
-                    {edit ? <button type="button" className="btn sm" onClick={() => mark(r)}>Mark as sent</button> : null}
-                  </td>
-                </tr>
-              ))}
-              {!shown.length ? <tr><td colSpan={5} className="empty">{tab === 'now' ? 'No reminder to send today.' : 'No reminder in the next 60 days.'}</td></tr> : null}
-            </tbody>
-          </table>
-        )}
+        <table>
+          <thead><tr><th>Reminder</th><th>Client</th><th>Why</th><th>{tab === 'sent' ? 'Sent' : tab === 'soon' ? 'Goes out' : 'When'}</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>
+            {shown.map(({ key, r, sent: d }) => (
+              <tr key={key}>
+                <td>{r ? <><Link href={r.href} style={{ fontWeight: 600 }}>{r.what}</Link><div className="small muted">{r.ship}</div></> : <span className="small">{key.split('|').slice(0, 2).join(' ')}</span>}</td>
+                <td className="small">{r?.company ?? ''}<div className="muted">{d ? `To ${d.to}` : r ? emailOf(r.company) || 'No email address on the register' : ''}</div></td>
+                <td className="small">{r ? <>{r.label}<div className="muted">{r.milestone}</div></> : null}</td>
+                <td className="small nowrap">{d ? <><span className="pill status good">Sent {fmtDate(d.on)}</span><div className="muted">by {d.by}</div></>
+                  : r!.days <= 0 ? <span className={`pill ${r!.kind === 'finding' && r!.milestone === 'Deadline passed' ? 'bad' : 'warn'}`}>Now</span>
+                  : fmtDate(new Date(Date.parse(TODAY) + r!.days * 864e5).toISOString().slice(0, 10))}</td>
+                <td className="actions">
+                  {r && !d ? <>
+                    <a className="btn sm" href={mail(r)}>Email</a>
+                    <RowMenu label={`More actions for ${r.what}`} items={[edit && { label: 'Mark as sent', onSelect: () => mark(r) }]} />
+                  </> : null}
+                </td>
+              </tr>
+            ))}
+            {!shown.length ? <tr><td colSpan={5} className="empty">{filtered && (needle || kind) ? 'No reminders match these filters.' : tab === 'now' ? 'No reminder to send today.' : tab === 'soon' ? 'No reminder in the next 60 days.' : tab === 'sent' ? 'No reminder marked as sent yet.' : 'No reminders.'}</td></tr> : null}
+          </tbody>
+        </table>
       </div>
     </>
   );

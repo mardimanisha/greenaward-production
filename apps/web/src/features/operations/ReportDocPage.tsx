@@ -16,7 +16,8 @@ import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName, personFor, typeName } from '@/lib/schemes';
-import { ReportMail } from './ReportMail';
+import { LockIcon } from './LockIcon';
+import { ReportMail, SENDER } from './ReportMail';
 import { briefName, DOC_STATE_KEY, docCanFinish, docDone, docName, docReady, type DocKind } from './reportKinds';
 
 const AGENDA: Record<'ship' | 'office' | 'inland', [string, string][]> = {
@@ -24,6 +25,23 @@ const AGENDA: Record<'ship' | 'office' | 'inland', [string, string][]> = {
   office: [['09:00', 'Opening meeting with the DPA and management'], ['09:30', 'Management system and procedures'], ['11:00', 'Crewing, training and fleet performance records'], ['13:00', 'Environmental and safety programmes; sample of ship records'], ['15:00', 'Auditor prepares the office audit note'], ['15:30', 'Closing meeting: findings and the audit note handed over']],
   inland: [['08:30', 'Opening with the skipper or terminal manager'], ['09:00', 'Engine room: engine data for List A (power, fuel, after-treatment, hours)'], ['10:30', 'On board or on site: measures for List B'], ['12:00', 'CO₂ data for the CO₂ registration'], ['13:00', 'Inspector prepares the inspection note'], ['13:30', 'Closing: findings and the note handed over']],
 };
+
+/** Where the report is: draft, approval by certification, sent to the client, and who acts next (UX spec G2). */
+function ReportSteps({ step, next }: { step: number; next: string }) {
+  const steps = ['Draft written', 'Approval by certification', 'Sent to client'];
+  return (
+    <div className={`ux-rsteps no-print${step >= 3 ? ' done' : ''}`} role="status">
+      <ol aria-label="Report status">
+        {steps.map((l, i) => (
+          <li key={l} className={i < step ? 'done' : i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}>
+            <span className="ux-rs-dot" aria-hidden>{i < step ? '✓' : ''}</span>{l}
+          </li>
+        ))}
+      </ol>
+      <span className="ux-rs-next">{next}</span>
+    </div>
+  );
+}
 
 export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
   const qs = useSearchParams();
@@ -52,6 +70,7 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
   const done = stateOf(audit)[DOC_STATE_KEY[kind]];
   const mayFinish = kind === 'letter' ? can(user, 'certificates.issue') : canFill(user, audit) || can(user, 'audits.fillAny');
   const doneText = docDone(S, audit, kind);
+  const canFinish = docCanFinish(audit, kind);
   const finish = () => {
     change(audit, { done: kind }).then(() => toast(`${docName(S, audit, kind)} marked as ${doneText.toLowerCase()}.`))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : 'This was not saved. Try again.', 'error'));
@@ -62,13 +81,18 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead back={{ href: routes.reports(scheme), label: 'reports' }} icon="file" title={title} sub={`${audit.ref} · ${vessel.name} · ${fmtDate(audit.date)}`}>
-        <Link className="btn" href={routes.brief(scheme, audit.id)}>{briefName(S, audit)}</Link>
+      <PageHead back={{ href: routes.reports(scheme), label: 'reports' }} icon="file" title={title}
+        status={<>{audit.ref} · {vessel.name} · {fmtDate(audit.date)} · <Link href={routes.brief(scheme, audit.id)}>{briefName(S, audit)}</Link></>}>
         <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>
         {done ? <span className="pill status good">{doneText} · {fmtDate(done)}</span>
-          : mayFinish ? <button className="btn primary" disabled={!docCanFinish(audit, kind)} title={docCanFinish(audit, kind) ? '' : `Possible once the ${S.audit.toLowerCase()} is approved`} onClick={finish}>Mark as {doneText.toLowerCase()}</button> : null}
+          : mayFinish ? (canFinish ? <button className="btn primary" onClick={finish}>Mark as {doneText.toLowerCase()}</button> : (
+            <span className="ux-locked-act">
+              <button className="btn ux-locked" disabled aria-describedby="doc-lock-why"><LockIcon />Mark as {doneText.toLowerCase()}</button>
+              <span id="doc-lock-why" className="small muted">Available after the {S.audit.toLowerCase()} is approved</span>
+            </span>
+          )) : null}
       </PageHead>
-      {mayFinish && !done && docCanFinish(audit, kind) ? <UnsavedNotice title="Marking it does not send the document.">Save it as a PDF and send it yourself.</UnsavedNotice> : null}
+      {mayFinish && !done && canFinish ? <UnsavedNotice title="Marking it does not send the document.">Save it as a PDF and send it yourself.</UnsavedNotice> : null}
       <ReportMail scheme={scheme} audit={audit} vessel={vessel} kind={kind} title={title} />
       {kind === 'note' || kind === 'report' ? (
         <label className="small no-print" style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 10 }}>
@@ -76,7 +100,8 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
           Add signature lines ({office ? 'company representative' : scheme === 'inland' ? 'skipper' : 'master'} and {personFor(S, audit.auditType).toLowerCase()}) when printing. Not needed by default.
         </label>
       ) : null}
-      {kind === 'report' && audit.status !== 'Approved' ? <div className="status-banner warn" role="status"><span className="sb-ico"><i>!</i></span><span className="sb-msg"><b>Draft.</b> The report goes to the client after the certification team approves the {S.audit.toLowerCase()}.</span></div> : null}
+      {kind === 'report' ? <ReportSteps step={done ? 3 : audit.status === 'Approved' ? 2 : audit.status === 'Submitted' ? 1 : 0}
+        next={done ? `Sent to the client on ${fmtDate(done)}` : audit.status === 'Approved' ? `Next: ${SENDER.report.split(',')[0].toLowerCase()} sends it to the client` : audit.status === 'Submitted' ? `Next: the certification team approves the ${S.audit.toLowerCase()}` : `Next: ${audit.person} submits the ${S.audit.toLowerCase()}`} /> : null}
 
       <article className="doc">
         <header className="doc-h">

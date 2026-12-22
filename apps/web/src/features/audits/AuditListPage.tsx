@@ -3,21 +3,29 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/lib/nav-progress';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { AuditStatus, SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
+import { FilterChip, ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { useWorkspace } from '@/lib/platform';
 import { fmtDate, statusHelp, statusLabel, statusTone } from '@/lib/format';
 import { routes } from '@/lib/routes';
 import { can, visibleAudits } from '@/lib/access';
 import { atName, typeName } from '@/lib/schemes';
-import { currentCerts } from '@/lib/operations';
-import { useOps } from '@/lib/ops-store';
 import { SharedCalendar } from './SharedCalendar';
 
 const STATUSES: AuditStatus[] = ['Planned', 'In progress', 'Submitted', 'Approved'];
+
+/** The scoring result in a few words for the list; the full sentence stays in the tooltip. */
+function shortResult(result: string) {
+  return result
+    .replace(/ elements? below minimum$/, ' below min.')
+    .replace(/ basic requirements? not met$/, ' basic not met')
+    .replace(/^Main engine unknown or not certified$/, 'Engine not certified')
+    .replace(/^Meets the requirements$/, 'Meets');
+}
 
 export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, ix, user } = useWorkspace(scheme);
@@ -25,73 +33,73 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
   /* The live result is for reviewers only, so it cannot bias the auditor (same rule as the audit sheet). */
   const showScore = can(user, 'audits.review');
   const router = useRouter();
-  const { ops } = useOps();
-  const certOf = useMemo(() => currentCerts(S, ops, sd), [S, ops, sd]);
   const [calendar, setCalendar] = useState(useSearchParams().get('view') === 'calendar');
-  const [status, setStatus] = useState('all');
-  const [type, setType] = useState('all');
+  const [status, setStatus] = useState<'all' | AuditStatus>('all');
+  const [type, setType] = useState('');
   const [q, setQ] = useState('');
   /* Inland: regular inland vessels, river cruise vessels or river cruise terminals. */
-  const [kind, setKind] = useState('all');
+  const [kind, setKind] = useState('');
   const all = visibleAudits(user, sd.audits);
+  const vesselOf = (id: string) => S.vessels.find((x) => x.id === id);
   const kindOf = (vt: string) => (vt === 'cruise' || vt === 'terminal' ? vt : 'inland');
-  const kindCount = (k: string) => all.filter((a) => kindOf(S.vessels.find((x) => x.id === a.vesselId)?.type ?? '') === k).length;
-  const rows = all
-    .filter((a) => (status === 'all' || a.status === status) && (type === 'all' || a.auditType === type))
-    .filter((a) => kind === 'all' || kindOf(S.vessels.find((x) => x.id === a.vesselId)?.type ?? '') === kind)
-    .filter((a) => { const v = S.vessels.find((x) => x.id === a.vesselId)!; return !q || `${v.name} ${a.ref} ${v.company}`.toLowerCase().includes(q.toLowerCase()); });
+  const kindCount = (k: string) => all.filter((a) => kindOf(vesselOf(a.vesselId)?.type ?? '') === k).length;
+  /* Everything but the status, so the status counts follow the other filters. */
+  const base = all
+    .filter((a) => !type || a.auditType === type)
+    .filter((a) => !kind || kindOf(vesselOf(a.vesselId)?.type ?? '') === kind)
+    .filter((a) => { const v = vesselOf(a.vesselId); const s = q.trim().toLowerCase(); return !s || `${v?.name} ${a.ref} ${v?.company} ${a.person} ${(a.team ?? []).join(' ')}`.toLowerCase().includes(s); });
+  const rows = base.filter((a) => status === 'all' || a.status === status);
+  const filtered = !!(q || type || kind || status !== 'all');
+  const cols = showScore ? 9 : 8;
+  const noun = S.audits.toLowerCase();
 
   return (
     <>
-      <PageHead icon="clipboard" title={mine ? `My ${S.audits.toLowerCase()}` : S.audits} sub={mine ? `${S.audits} assigned to you. Every ${S.audit.toLowerCase()} keeps the checklist version it started with.` : `Every ${S.audit.toLowerCase()} keeps the checklist version it started with.`}>
+      <PageHead icon="clipboard" title={mine ? `My ${noun}` : S.audits} sub={mine ? `${S.audits} assigned to you. Every ${S.audit.toLowerCase()} keeps the checklist version it started with.` : `Every ${S.audit.toLowerCase()} keeps the checklist version it started with.`}>
         {can(user, 'audits.plan') ? <Link className="btn primary" href={routes.newAudit(scheme)}><Icon n="plus" s={16} />Plan {S.audit.toLowerCase()}</Link> : null}
       </PageHead>
       <div className="seg" role="group" aria-label="View" style={{ justifySelf: 'start' }}>
-        <button type="button" className={calendar ? '' : 'on'} aria-pressed={!calendar} onClick={() => setCalendar(false)}>{mine ? `My ${S.audits.toLowerCase()}` : 'List'}</button>
+        <button type="button" className={calendar ? '' : 'on'} aria-pressed={!calendar} onClick={() => setCalendar(false)}>{mine ? `My ${noun}` : 'List'}</button>
         <button type="button" className={calendar ? 'on' : ''} aria-pressed={calendar} onClick={() => setCalendar(true)}>Shared calendar</button>
       </div>
       {calendar ? <SharedCalendar scheme={scheme} /> : <>
-      <div className="toolbar">
-        <input className="input" id="aq" aria-label={`Search ${S.audits.toLowerCase()}`} placeholder={`Search ${S.unit.toLowerCase()}, reference, company`} value={q} onChange={(e) => setQ(e.target.value)} />
-        <select className="input" id="ast" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="all">All statuses</option>{STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
-        </select>
-        <select className="input" id="aat" aria-label={`${S.audit} type`} value={type} onChange={(e) => setType(e.target.value)}>
-          <option value="all">All {S.audit.toLowerCase()} types</option>{S.auditTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
+      <ListToolbar count={`${rows.length} ${rows.length === 1 ? S.audit.toLowerCase() : noun}`} onClear={filtered ? () => { setQ(''); setType(''); setKind(''); setStatus('all'); } : undefined}>
+        <SearchField value={q} onChange={setQ} label={`Search ${noun}`} placeholder={`Search ${S.unit.toLowerCase()}, reference, company or person`} />
+        <Segments label="Status" value={status} onChange={setStatus}
+          options={[{ id: 'all', label: 'All', count: base.length }, ...STATUSES.map((s) => ({ id: s, label: statusLabel(s), count: base.filter((a) => a.status === s).length }))]} />
+        <FilterChip label={`${S.audit} type`} value={type} onChange={setType} options={S.auditTypes.map((t) => ({ value: t.id, label: t.name }))} />
         {scheme === 'inland' ? (
-          <select className="input" id="akind" aria-label="Vessel kind" value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="all">All vessels and terminals</option>
-            <option value="inland">Inland vessels ({kindCount('inland')})</option>
-            <option value="cruise">River cruise vessels ({kindCount('cruise')})</option>
-            <option value="terminal">River cruise terminals ({kindCount('terminal')})</option>
-          </select>
+          <FilterChip label="Kind" value={kind} onChange={setKind} options={[
+            { value: 'inland', label: `Inland vessels (${kindCount('inland')})` },
+            { value: 'cruise', label: `River cruise vessels (${kindCount('cruise')})` },
+            { value: 'terminal', label: `River cruise terminals (${kindCount('terminal')})` },
+          ]} />
         ) : null}
-      </div>
-      <div className="tablewrap">
-        <table>
-          <thead><tr><th>Reference</th><th>{S.unit}</th><th>{S.audit} type</th><th>Checklist</th><th>{scheme === 'sea' ? 'Auditor or surveyor' : S.person}</th><th>Date</th><th>Certificate issued</th><th>Progress</th>{showScore ? <th>Result</th> : null}<th>Status</th></tr></thead>
+      </ListToolbar>
+      <div className="tablewrap rl">
+        <table className="ux-audits">
+          <thead><tr><th>Reference</th><th>{S.unit}</th><th>{S.audit} type</th><th>{scheme === 'sea' ? 'Auditor or surveyor' : S.person}</th><th>Date</th><th>Progress</th>{showScore ? <th>Result</th> : null}<th>Status</th><th aria-label="Open" /></tr></thead>
           <tbody>
             {rows.map((a) => {
-              const v = S.vessels.find((x) => x.id === a.vesselId)!;
+              const v = vesselOf(a.vesselId)!;
               const cl = sd.checklists.find((c) => c.id === a.checklistId);
               const r = scoreAudit(scheme, ix, cl, a, v);
+              const pct = r.total ? Math.round((r.answered / r.total) * 100) : 0;
               return (
                 <tr key={a.id} className="click" onClick={() => router.push(routes.auditSheet(scheme, a.id))}>
-                  <td className="mono small"><Link href={routes.auditSheet(scheme, a.id)} onClick={(e) => e.stopPropagation()}>{a.ref}</Link></td>
-                  <td><div style={{ fontWeight: 600 }}>{v.name}</div><div className="small muted">{typeName(S, v.type)}</div></td>
-                  <td>{atName(S, a.auditType)}</td>
-                  <td className="small">{cl?.name ?? '–'} <span className="mono muted">{cl ? `v${cl.version}` : ''}</span></td>
-                  <td>{a.person}{a.team?.length ? <div className="small muted">with {a.team.join(', ')}</div> : null}</td>
-                  <td className="num">{fmtDate(a.date)}</td>
-                  <td className="num small">{certOf.get(a.vesselId) ? fmtDate(certOf.get(a.vesselId)!.issued) : <span className="muted">–</span>}</td>
-                  <td style={{ minWidth: 110 }}><div className="bar"><i style={{ width: `${r.total ? (r.answered / r.total) * 100 : 0}%` }} /></div><div className="small muted num">{r.answered}/{r.total}</div></td>
-                  {showScore ? <td>{r.answered ? <span className={`pill ${r.tone}`}>{r.result}</span> : <span className="muted">–</span>}</td> : null}
-                  <td><span className={`pill status ${statusTone(a.status)}`} title={statusHelp(a.status)}>{statusLabel(a.status)}</span></td>
+                  <td data-label="Reference" className="mono small nowrap"><Link href={routes.auditSheet(scheme, a.id)} onClick={(e) => e.stopPropagation()}>{a.ref}</Link></td>
+                  <td data-label={S.unit}><div style={{ fontWeight: 600 }}>{v.name}</div><div className="small muted">{typeName(S, v.type)}</div></td>
+                  <td data-label={`${S.audit} type`}>{atName(S, a.auditType)}{cl ? <div className="small muted ux-cl" title={`${cl.name} v${cl.version}`}>{cl.name} <span className="mono">v{cl.version}</span></div> : null}</td>
+                  <td data-label={scheme === 'sea' ? 'Auditor or surveyor' : S.person}>{a.person}{a.team?.length ? <div className="small muted">with {a.team.join(', ')}</div> : null}</td>
+                  <td data-label="Date" className="num nowrap">{fmtDate(a.date)}</td>
+                  <td data-label="Progress" className="ux-prog" title={`${r.answered} of ${r.total} answered`}><div className="bar"><i style={{ width: `${pct}%` }} /></div><div className="small muted num">{pct} %</div></td>
+                  {showScore ? <td data-label="Result">{r.answered ? <span className={`pill ${r.tone} nowrap`} title={r.result}>{shortResult(r.result)}</span> : <span className="muted">–</span>}</td> : null}
+                  <td data-label="Status"><span className={`pill status ${statusTone(a.status)} nowrap`} title={statusHelp(a.status)}>{statusLabel(a.status)}</span></td>
+                  <td data-label="" className="ux-chev" aria-hidden><Icon n="chevR" s={16} /></td>
                 </tr>
               );
             })}
-            {!rows.length ? <tr><td colSpan={showScore ? 10 : 9} className="empty">{all.length ? `No ${S.audits.toLowerCase()} match these filters.` : can(user, 'audits.plan') ? `No ${S.audits.toLowerCase()} yet. Choose “Plan ${S.audit.toLowerCase()}” to add the first one.` : `No ${S.audits.toLowerCase()} are assigned to you yet.`}</td></tr> : null}
+            {!rows.length ? <tr><td data-label="" colSpan={cols} className="empty">{all.length ? `No ${noun} match these filters.` : can(user, 'audits.plan') ? `No ${noun} yet. Choose “Plan ${S.audit.toLowerCase()}” to add the first one.` : `No ${noun} are assigned to you yet.`}</td></tr> : null}
           </tbody>
         </table>
       </div>

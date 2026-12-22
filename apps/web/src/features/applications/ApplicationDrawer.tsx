@@ -180,6 +180,9 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
             ))}
           </div>
         ) : null}
+        {canDecide && next.includes('Accepted') && !asking && (check.otherCompany || (reviewing && !reviewed)) ? (
+          <p className="small ux-reason">{check.otherCompany ? 'Accept is locked: the ship is on the register under another company.' : `Accept is locked until all ${REVIEW_STEPS.length} initial review steps are ticked.`}</p>
+        ) : null}
         {canDecide && next.includes('Accepted') && !asking ? <p className="hint">The client is emailed as soon as you accept, ask for information or reject.{fee ? ` Accepting also creates the application fee invoice (${money(fee)}) and puts it on Finance’s to-do list.` : ''}</p> : null}
       </div>
     </div>

@@ -1,6 +1,8 @@
 'use client';
 
+import type { SchemeKey } from '@gaf/checklist-schema';
 import { fmtDate } from '@/lib/format';
+import { InfoTip } from './InfoTip';
 
 const DAY = 864e5;
 const at = (d: string) => Date.parse(`${d}T00:00:00Z`);
@@ -41,6 +43,22 @@ export function SurveyWindow({ from, to, due, on, compact, planned }: { from: st
       {compact ? null : <span className="small muted">Window {fmtDate(from)} – {fmtDate(to)}</span>}
     </div>
   );
+}
+
+/** How the survey window works and how to read the bar, behind an (i) (UX spec S2). */
+export function WindowHelp({ scheme }: { scheme: SchemeKey }) {
+  return (
+    <InfoTip label="About the survey window" align="end">
+      Window: {scheme === 'sea' ? 'annual and intermediate surveys from 3 months before to 3 months after the due date; initial and renewal surveys in the 3 months up to the due date' : 'the 3 months up to the due date'}.
+      The coloured part is the window, the line is the due date and the marker is today (or the planned date).
+    </InfoTip>
+  );
+}
+
+/** Just the window status as a pill ("Window open, 7 days left"), for cards and lists without room for the bar. */
+export function WindowPill({ from, to, on, planned }: { from: string; to: string; on: string; planned?: boolean }) {
+  const w = windowOf(from, to, on, planned);
+  return <span className={`pill status ${w.tone}`} title={`Window ${fmtDate(from)} – ${fmtDate(to)}`}>{w.label}</span>;
 }
 
 /** A link to the ship's current position on a public AIS map, by IMO number (or ENI / name for inland vessels). */

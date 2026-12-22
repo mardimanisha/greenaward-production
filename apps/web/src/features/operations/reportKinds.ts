@@ -29,3 +29,17 @@ export function docReady(a: Audit, k: DocKind): { ok: boolean; why?: string } {
 }
 /** Whether the document can be marked done (a report is only sent once the certification team approved). */
 export const docCanFinish = (a: Audit, k: DocKind) => (k === 'report' || k === 'letter' ? a.status === 'Approved' : docReady(a, k).ok);
+
+/** What a document's cell on the Reports page says (UX spec G1). */
+export type DocStateKey = 'sent' | 'send' | 'draft' | 'final' | 'locked';
+export interface DocState { key: DocStateKey; label: string; date?: string }
+/**
+ * Sent (with the date) once it is done; "send" when it can be finished now; a report the reviewer still has to approve
+ * is a draft while the audit is in progress and final once it is submitted; otherwise it is locked until a step.
+ */
+export function docState(a: Audit, k: DocKind, done?: string | null): DocState {
+  if (done) return { key: 'sent', label: k === 'note' ? 'Handed over' : 'Sent', date: done };
+  if (docCanFinish(a, k)) return { key: 'send', label: k === 'note' ? 'Hand over' : 'Send' };
+  if (docReady(a, k).ok) return a.status === 'In progress' ? { key: 'draft', label: 'Draft' } : { key: 'final', label: 'Final' };
+  return { key: 'locked', label: k === 'letter' ? 'after approval' : 'after start' };
+}

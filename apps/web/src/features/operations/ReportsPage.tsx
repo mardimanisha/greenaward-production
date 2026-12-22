@@ -2,66 +2,100 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import type { SchemeKey } from '@gaf/checklist-schema';
+import type { Audit, SchemeKey } from '@gaf/checklist-schema';
 import { PageHead } from '@/components/PageHead';
+import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { can, visibleAudits } from '@/lib/access';
 import { useAuditDocuments } from '@/lib/audit-documents';
 import { fmtDate, statusHelp, statusLabel, statusTone } from '@/lib/format';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName } from '@/lib/schemes';
-import { DOC_KINDS, DOC_STATE_KEY, docName, docReady, type DocKind } from './reportKinds';
+import { LockIcon } from './LockIcon';
+import { DOC_KINDS, DOC_STATE_KEY, docName, docReady, docState, type DocKind } from './reportKinds';
+
+type Show = 'all' | 'todo' | 'waiting' | 'done';
+const HEAD: Record<DocKind, string> = { agenda: 'Agenda', note: 'Note', report: 'Report', letter: 'Letter (SLT)' };
+const short = (d: string) => fmtDate(d).replace(/ \d{4}$/, '');
 
 /** Agendas, survey notes, survey reports and certification letters for each audit. */
 export function ReportsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user } = useWorkspace(scheme);
   const { stateOf } = useAuditDocuments(scheme);
-  const [show, setShow] = useState<'todo' | 'all'>('todo');
+  const [show, setShow] = useState<Show>('todo');
+  const [q, setQ] = useState('');
   const letters = can(user, 'certificates.issue');
   const kinds: DocKind[] = DOC_KINDS.filter((k) => k !== 'letter' || letters || can(user, 'audits.viewAll'));
-  const audits = visibleAudits(user, sd.audits).sort((a, b) => b.date.localeCompare(a.date));
-  const open = (id: string, k: DocKind) => { const a = sd.audits.find((x) => x.id === id)!; return docReady(a, k).ok && !stateOf(a)[DOC_STATE_KEY[k]]; };
-  const rows = audits.filter((a) => show === 'all' || kinds.some((k) => open(a.id, k)));
   const own = !can(user, 'audits.viewAll');
+  const needle = q.trim().toLowerCase();
+  const audits = visibleAudits(user, sd.audits).sort((a, b) => b.date.localeCompare(a.date))
+    .filter((a) => !needle || `${S.vessels.find((x) => x.id === a.vesselId)?.name ?? ''} ${a.ref} ${a.person}`.toLowerCase().includes(needle));
+
+  /* To do: a document can be prepared or sent now. Waiting: what is left is locked until a step. Done: every document is done. */
+  const groupOf = (a: Audit): Exclude<Show, 'all'> => {
+    const st = stateOf(a);
+    if (kinds.some((k) => docReady(a, k).ok && !st[DOC_STATE_KEY[k]])) return 'todo';
+    return kinds.every((k) => st[DOC_STATE_KEY[k]]) ? 'done' : 'waiting';
+  };
+  /** The one line that says what is left for the audit. */
+  const leftOf = (a: Audit): { text: string; tone?: 'warn' } => {
+    const st = stateOf(a);
+    const states = kinds.map((k) => docState(a, k, st[DOC_STATE_KEY[k]]));
+    const toSend = states.filter((s) => s.key === 'send').length;
+    if (toSend) return { text: `${toSend} document${toSend === 1 ? '' : 's'} to ${toSend === 1 && states.find((s) => s.key === 'send')!.label === 'Hand over' ? 'hand over' : 'send'}`, tone: 'warn' };
+    if (states.every((s) => s.key === 'sent')) return { text: 'All done' };
+    if (a.status === 'Submitted') return { text: 'Waiting for approval' };
+    if (states.some((s) => s.key === 'draft')) return { text: 'Report in draft' };
+    return { text: a.status === 'Planned' ? `Waiting for the ${S.audit.toLowerCase()} to start` : 'Waiting for approval' };
+  };
+  const count = (s: Show) => (s === 'all' ? audits.length : audits.filter((a) => groupOf(a) === s).length);
+  const rows = audits.filter((a) => show === 'all' || groupOf(a) === show);
+  const noun = (n: number) => `${n} ${S.audit.toLowerCase()}${n === 1 ? '' : 's'}`;
 
   return (
     <>
       <PageHead icon="file" title="Reports" sub={own
         ? `Documents for your ${S.audits.toLowerCase()}: the agenda you send before, the note you hand over at the end, and the report the client gets after approval.`
         : `Agendas, notes and reports for every ${S.audit.toLowerCase()}${letters ? ', and the certification letter (SLT) once approved' : ''}.`} />
-      <div className="toolbar">
-        <div className="seg" role="group" aria-label="Show">
-          <button className={show === 'todo' ? 'on' : ''} onClick={() => setShow('todo')}>To do</button>
-          <button className={show === 'all' ? 'on' : ''} onClick={() => setShow('all')}>All</button>
-        </div>
-        <span className="small muted">{rows.length} {S.audit.toLowerCase()}{rows.length === 1 ? '' : 's'}</span>
-      </div>
+      <ListToolbar count={noun(rows.length)} onClear={needle || show !== 'todo' ? () => { setQ(''); setShow('todo'); } : undefined}>
+        <SearchField value={q} onChange={setQ} label="Search reports" placeholder={`Search ${S.unit.toLowerCase()}, reference or person`} />
+        <Segments label="Show" value={show} onChange={setShow} options={([['all', 'All'], ['todo', 'To do'], ['waiting', 'Waiting'], ['done', 'Done']] as [Show, string][]).map(([id, label]) => ({ id, label, count: count(id) }))} />
+      </ListToolbar>
       <div className="tablewrap">
-        <table>
-          <thead><tr><th>{S.audit}</th><th>Status</th>{kinds.map((k) => <th key={k}>{k === 'agenda' ? 'Agenda' : k === 'note' ? 'Note' : k === 'report' ? 'Report' : 'Letter (SLT)'}</th>)}</tr></thead>
+        <table className="ux-reports">
+          <thead><tr><th>{S.audit}</th><th>Status</th>{kinds.map((k) => <th key={k}>{HEAD[k]}</th>)}</tr></thead>
           <tbody>
             {rows.map((a) => {
               const v = S.vessels.find((x) => x.id === a.vesselId);
               const st = stateOf(a);
+              const left = leftOf(a);
               return (
                 <tr key={a.id}>
-                  <td><Link href={routes.brief(scheme, a.id)} style={{ fontWeight: 600 }}>{v?.name}</Link><div className="small muted">{a.ref} · {atName(S, a.auditType)} · {fmtDate(a.date)}{own ? '' : ` · ${a.person}`}</div></td>
-                  <td><span className={`pill status ${statusTone(a.status)}`} title={statusHelp(a.status)}>{statusLabel(a.status)}</span></td>
+                  <td>
+                    <Link href={routes.brief(scheme, a.id)} style={{ fontWeight: 600 }}>{v?.name}</Link>
+                    <div className="small muted">{a.ref} · {atName(S, a.auditType)} · {fmtDate(a.date)}{own ? '' : ` · ${a.person}`}</div>
+                    <div className={`small${left.tone ? ' ux-left' : ''}`}>{left.text}</div>
+                  </td>
+                  <td><span className={`pill status ${statusTone(a.status)} nowrap`} title={statusHelp(a.status)}>{statusLabel(a.status)}</span></td>
                   {kinds.map((k) => {
-                    const done = st[DOC_STATE_KEY[k]];
-                    const r = docReady(a, k);
+                    const raw = docState(a, k, st[DOC_STATE_KEY[k]]);
+                    /* Only whoever issues certificates sends the letter; others see that it is ready. */
+                    const s = raw.key === 'send' && k === 'letter' && !letters ? { key: 'final' as const, label: 'Ready' } : raw;
+                    const href = routes.reportDoc(scheme, a.id, k);
+                    const name = docName(S, a, k);
                     return (
-                      <td key={k}>
-                        {done ? <Link className="pill status good" href={routes.reportDoc(scheme, a.id, k)} title={docName(S, a, k)}>Done {fmtDate(done)}</Link>
-                          : r.ok ? <Link className="btn sm" href={routes.reportDoc(scheme, a.id, k)} title={docName(S, a, k)}>Prepare</Link>
-                          : <span className="small muted">{r.why}</span>}
+                      <td key={k} className="nowrap">
+                        {s.key === 'sent' ? <Link className="pill status good" href={href} title={`${name}: ${s.label.toLowerCase()} ${fmtDate(s.date!)}`}>{s.label} {short(s.date!)}</Link>
+                          : s.key === 'send' ? <Link className="btn sm" href={href} title={name}>{s.label}</Link>
+                          : s.key === 'locked' ? <span className="small muted ux-lock" title={`${name} can be prepared ${docReady(a, k).why?.toLowerCase() ?? s.label}`}><LockIcon />{s.label}</span>
+                          : <Link className={`ux-doc ${s.key}`} href={href} title={s.key === 'final' ? `${name}: final, sent after approval` : `${name}: draft until the ${S.audit.toLowerCase()} is submitted`}>{s.label}</Link>}
                       </td>
                     );
                   })}
                 </tr>
               );
             })}
-            {!rows.length ? <tr><td colSpan={2 + kinds.length} className="empty">{show === 'todo' ? 'Nothing to prepare.' : `No ${S.audits.toLowerCase()} yet.`}</td></tr> : null}
+            {!rows.length ? <tr><td colSpan={2 + kinds.length} className="empty">{needle ? 'No reports match this search.' : show === 'todo' ? 'Nothing to prepare.' : show === 'all' ? `No ${S.audits.toLowerCase()} yet.` : 'Nothing here.'}</td></tr> : null}
           </tbody>
         </table>
       </div>

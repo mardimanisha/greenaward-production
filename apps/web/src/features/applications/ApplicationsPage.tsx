@@ -6,14 +6,15 @@ import { useMemo, useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import type { SchemeKey, WasteRecord } from '@gaf/checklist-schema';
 import { decideApplication, loadInvoices } from '@/lib/api-data';
-import { applicationFee, currentCerts, invoices, money } from '@/lib/operations';
+import { applicationFee, currentCerts, daysFrom, invoices, money } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
 import { useLocalRegister } from '@/lib/register-local';
 import { PageHead } from '@/components/PageHead';
+import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { can } from '@/lib/access';
 import { useWorkspace } from '@/lib/platform';
 import {
-  APPLICATION_STATUSES, applicationStatusLabel, applicationTitle, applicationTone, decide, isOpen, programmeLabel, sameCompany, sameShip, vesselFrom,
+  applicationStatusLabel, applicationTitle, applicationTone, decide, isOpen, sameCompany, sameShip, vesselFrom,
   type Application, type ApplicationKind, type ApplicationStatus,
 } from '@/lib/applications';
 import { fmtDate, TODAY } from '@/lib/format';
@@ -32,6 +33,21 @@ function withWasteFrom(records: WasteRecord[], a: Application): WasteRecord[] {
   return [...records, newWaste({ id: `sw-${a.id}`, imo: ship.number, name: ship.name, type: ship.type, company: a.company, applicationRef: a.ref, certificate: 'none' }, TODAY)];
 }
 
+type StatusFilter = 'open' | 'all' | 'closed' | ApplicationStatus;
+/** "All open" first (the inbox), then each open status, the closed ones, and every application. */
+const STATUS_FILTERS: [StatusFilter, string][] = [['open', 'All open'], ['New', 'New'], ['Under review', 'Under review'], ['More information needed', 'More info'], ['closed', 'Closed'], ['all', 'All']];
+const byStatus = (s: StatusFilter) => (a: Application) => s === 'all' || (s === 'open' ? isOpen(a) : s === 'closed' ? !isOpen(a) : a.status === s);
+
+/** Days the application has waited: since it arrived, or since the client last replied (their latest entry in the history). */
+const waitingDays = (a: Application) => {
+  const last = [...a.history].reverse().find((h) => h.by === a.contact)?.date ?? a.received;
+  return Math.max(0, -daysFrom(last));
+};
+
+/** The one visible verb on a row: what the reviewer does next from this status. */
+const rowVerb = (a: Application, canDecide: boolean) =>
+  !canDecide || !isOpen(a) ? 'View' : a.status === 'New' ? 'Screen' : a.status === 'Under review' ? 'Continue' : 'Open';
+
 /** Ships waiting to be registered, and companies waiting to be approved. */
 export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user, update, toast, remote, setInvoices } = useWorkspace(scheme);
@@ -42,17 +58,19 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
   const openId = useSearchParams().get('id');
   const selected = sd.applications.find((a) => a.id === openId);
   const [tab, setTab] = useState<ApplicationKind>(selected?.kind ?? 'ship');
-  const [status, setStatus] = useState<'open' | 'all' | ApplicationStatus>('open');
+  const [status, setStatus] = useState<StatusFilter>('open');
   // Seagoing ships apply for certification or for the Ship Waste module; both arrive in this list.
   const [programme, setProgramme] = useState<'all' | 'certification' | 'waste'>('all');
   const [q, setQ] = useState('');
 
   const openCount = (kind: ApplicationKind) => sd.applications.filter((a) => a.kind === kind && isOpen(a)).length;
+  const canDecide = can(user, 'applications.decide');
+  const matches = (a: Application) => !q || `${applicationTitle(a)} ${a.company} ${a.ref} ${a.ship?.number ?? ''}`.toLowerCase().includes(q.toLowerCase());
   const rows = sd.applications
-    .filter((a) => a.kind === tab)
-    .filter((a) => a.kind !== 'ship' || programme === 'all' || !!a.shipWaste === (programme === 'waste'))
-    .filter((a) => status === 'all' || (status === 'open' ? isOpen(a) : a.status === status))
-    .filter((a) => !q || `${applicationTitle(a)} ${a.company} ${a.ref} ${a.ship?.number ?? ''}`.toLowerCase().includes(q.toLowerCase()))
+    .filter((a) => remote || a.kind === tab)
+    .filter((a) => a.kind !== 'ship' || scheme !== 'sea' || programme === 'all' || !!a.shipWaste === (programme === 'waste'))
+    .filter(byStatus(status))
+    .filter(matches)
     .sort((a, b) => b.received.localeCompare(a.received));
 
   /**
@@ -121,77 +139,89 @@ export function ApplicationsPage({ scheme }: { scheme: SchemeKey }) {
   // In the API a company is registered together with its ship, so there is no separate company inbox.
   const ship = remote || tab === 'ship';
   const programmes = ship && scheme === 'sea';
+  const help = ship
+    ? (remote
+      ? `The ${S.unit.toLowerCase()} is on the ${S.units} register as soon as the client applies. Accepting completes the initial review, so its first ${S.audit.toLowerCase()} can be planned.`
+      : `Accepting an application adds the ${S.unit.toLowerCase()} to the ${S.units} register, ready for its first ${S.audit.toLowerCase()}. ${scheme === 'inland' ? 'Vessels apply again every 3 years: such a renewal uses the vessel’s own record and leads to its next inspection.' : `If the ${S.idLabel} number is already there, the application uses that record: nothing is added twice.`}`) + (programmes ? ' A Ship Waste module application leads to an onboard verification instead.' : '')
+    : 'Approving a company confirms that Green Award has checked the organisation. It does not register any ships.';
+
+  /* Each filter's counts follow the search, the tab and the other filter. */
+  const inTab = sd.applications.filter((a) => remote || a.kind === tab).filter(matches);
+  const byProgramme = (a: Application) => !programmes || programme === 'all' || !!a.shipWaste === (programme === 'waste');
+  const statusPool = inTab.filter(byProgramme);
+  const programmePool = inTab.filter(byStatus(status));
+  const filtered = !!q || status !== 'open' || programme !== 'all';
+  const noun = ship ? 'application' : 'registration';
 
   return (
     <>
-      <PageHead icon="inbox" title="Applications" sub={remote ? `${S.units} that asked to join Green Award. Each starts with the initial review.` : `${S.units} and companies that asked to join Green Award. Each starts with the initial review.`} />
-      <div className="toolbar">
-        {remote ? null : (
-          <div className="seg" role="group" aria-label="Application type">
-            <button className={ship ? 'on' : ''} onClick={() => setTab('ship')}>{S.unit} applications ({openCount('ship')})</button>
-            <button className={!ship ? 'on' : ''} onClick={() => setTab('company')}>Company registrations ({openCount('company')})</button>
-          </div>
-        )}
-        <input className="input" id="apq" aria-label="Search applications" placeholder={ship ? `Search ${S.unit.toLowerCase()}, company, ${S.idLabel}` : 'Search company or reference'} value={q} onChange={(e) => setQ(e.target.value)} />
+      <PageHead icon="inbox" title="Applications" sub={`${remote ? `${S.units} that asked to join Green Award.` : `${S.units} and companies that asked to join Green Award.`} Each starts with the initial review. ${help}`} />
+      {remote ? null : (
+        <div className="ux-tabs" role="tablist" aria-label="Application type">
+          <button type="button" role="tab" aria-selected={ship} className={ship ? 'on' : ''} onClick={() => setTab('ship')}>{S.units}<span className="lt-n">{openCount('ship')}</span></button>
+          <button type="button" role="tab" aria-selected={!ship} className={!ship ? 'on' : ''} onClick={() => setTab('company')}>Companies<span className="lt-n">{openCount('company')}</span></button>
+        </div>
+      )}
+      <ListToolbar count={`${rows.length} ${noun}${rows.length === 1 ? '' : 's'}`} onClear={filtered ? () => { setQ(''); setStatus('open'); setProgramme('all'); } : undefined}>
+        <SearchField value={q} onChange={setQ} label="Search applications" placeholder={ship ? `Search ${S.unit.toLowerCase()}, company or ${S.idLabel}` : 'Search company or reference'} />
         {programmes ? (
-          <select className="input" id="app" aria-label="Programme" value={programme} onChange={(e) => setProgramme(e.target.value as typeof programme)}>
-            <option value="all">All programmes</option>
-            <option value="certification">Certification</option>
-            <option value="waste">Ship Waste module</option>
-          </select>
+          <Segments label="Programme" value={programme} onChange={setProgramme} options={[
+            { id: 'all', label: 'All', count: programmePool.length },
+            { id: 'certification', label: 'Certification', count: programmePool.filter((a) => !a.shipWaste).length },
+            { id: 'waste', label: 'Ship Waste', count: programmePool.filter((a) => a.shipWaste).length },
+          ]} />
         ) : null}
-        <select className="input" id="aps" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as 'open' | 'all' | ApplicationStatus)}>
-          <option value="open">Open applications</option>
-          <option value="all">All statuses</option>
-          {APPLICATION_STATUSES.map((s) => <option key={s} value={s}>{applicationStatusLabel(s)}</option>)}
-        </select>
-      </div>
+        <Segments label="Status" value={status} onChange={setStatus} options={STATUS_FILTERS.map(([id, label]) => ({ id, label, count: statusPool.filter(byStatus(id)).length }))} />
+      </ListToolbar>
       <div className="tablewrap">
         <table>
           <thead>
             <tr>
               <th>Reference</th>
-              {ship ? <><th>{S.unit}</th><th>{S.idLabel}</th><th>Company</th>{programmes ? <th>Programme</th> : null}</> : <><th>Company</th><th>Organisation type</th><th>Country</th></>}
-              <th>Received</th><th>Source</th><th>Status</th>
+              {ship ? <><th>{S.unit}</th><th>Company</th>{programmes ? <th>Programme</th> : null}</> : <><th>Company</th><th>Organisation type</th><th>Country</th></>}
+              <th>Received</th><th>Waiting</th><th>Status</th><th aria-label="Actions" />
             </tr>
           </thead>
           <tbody>
-            {rows.map((a) => (
-              <tr key={a.id} className="click" onClick={() => show(a.id)}>
-                <td className="mono small">
-                  <button type="button" className="btn ghost sm mono" style={{ padding: 0 }} onClick={(e) => { e.stopPropagation(); show(a.id); }}>{a.ref}</button>
-                </td>
-                {a.ship ? (
-                  <>
-                    <td><div style={{ fontWeight: 600 }}>{a.ship.name}</div><div className="small muted">{typeName(S, a.ship.type)}{a.ship.flag ? ` · ${a.ship.flag}` : ''}</div>{flag(a) ? <span className={`pill ${flag(a) === 'Renewal' ? 'brand' : 'warn'}`}>{flag(a)}</span> : null}</td>
-                    <td className="mono small">{a.ship.number}</td>
-                    <td>{a.company}</td>
-                    {programmes ? <td>{a.shipWaste ? <span className="pill neutral">{programmeLabel(a)}</span> : programmeLabel(a)}</td> : null}
-                  </>
-                ) : (
-                  <>
-                    <td style={{ fontWeight: 600 }}>{a.company}</td>
-                    <td>{a.organisation?.type}</td>
-                    <td>{a.organisation?.country}</td>
-                  </>
-                )}
-                <td className="num small">{fmtDate(a.received)}</td>
-                <td className="small">{a.source}</td>
-                <td><span className={`pill status ${applicationTone(a.status)}`}>{applicationStatusLabel(a.status)}</span></td>
-              </tr>
-            ))}
-            {!rows.length ? <tr><td colSpan={programmes ? 8 : 7} className="empty">{!sd.applications.some((a) => a.kind === tab) ? 'No applications yet.' : q || status !== 'open' || (ship && programme !== 'all') ? 'No applications match these filters.' : 'No open applications. Choose “All statuses” to see the earlier ones.'}</td></tr> : null}
+            {rows.map((a) => {
+              const days = isOpen(a) ? waitingDays(a) : null;
+              const fl = flag(a);
+              return (
+                <tr key={a.id} className="click" onClick={() => show(a.id)}>
+                  <td className="mono small nowrap">{a.ref}</td>
+                  {a.ship ? (
+                    <>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{a.ship.name}</div>
+                        <div className="small muted">{[typeName(S, a.ship.type), a.ship.flag, a.ship.number.toUpperCase().startsWith(S.idLabel.toUpperCase()) ? a.ship.number : `${S.idLabel} ${a.ship.number}`].filter(Boolean).join(' · ')}</div>
+                        {fl ? <span className={`pill ${fl === 'Renewal' ? 'brand' : 'warn'}`}>{fl}</span> : null}
+                      </td>
+                      <td>{a.company}</td>
+                      {programmes ? <td>{a.shipWaste ? <span className="tag">Ship Waste</span> : 'Certification'}</td> : null}
+                    </>
+                  ) : (
+                    <>
+                      <td style={{ fontWeight: 600 }}>{a.company}</td>
+                      <td>{a.organisation?.type}</td>
+                      <td>{a.organisation?.country}</td>
+                    </>
+                  )}
+                  <td className="small"><div className="nowrap">{fmtDate(a.received)}</div><div className="muted">{a.source}</div></td>
+                  <td>{days === null ? <span className="muted">–</span> : <span className={`ux-wait${days > 14 ? ' bad' : days >= 7 ? ' warn' : ''}`} title="Days since the application arrived or the client last replied">{days === 0 ? 'today' : `${days} day${days === 1 ? '' : 's'}`}</span>}</td>
+                  <td><span className={`pill status ${applicationTone(a.status)} nowrap`}>{applicationStatusLabel(a.status)}</span></td>
+                  <td className="actions">
+                    <button type="button" className={`btn sm${a.status === 'New' && canDecide ? ' primary' : ''}`} onClick={(e) => { e.stopPropagation(); show(a.id); }}>{rowVerb(a, canDecide)}</button>
+                  </td>
+                </tr>
+              );
+            })}
+            {!rows.length ? <tr><td colSpan={programmes ? 8 : 7} className="empty">{!sd.applications.some((a) => remote || a.kind === tab) ? 'No applications yet.' : filtered ? 'No applications match these filters.' : 'No open applications. Choose “All” to see the earlier ones.'}</td></tr> : null}
           </tbody>
         </table>
       </div>
-      <p className="hint">{ship
-        ? (remote
-          ? `The ${S.unit.toLowerCase()} is on the ${S.units} register as soon as the client applies. Accepting completes the initial review, so its first ${S.audit.toLowerCase()} can be planned.`
-          : `Accepting an application adds the ${S.unit.toLowerCase()} to the ${S.units} register, ready for its first ${S.audit.toLowerCase()}. ${scheme === 'inland' ? 'Vessels apply again every 3 years: such a renewal uses the vessel’s own record and leads to its next inspection.' : `If the ${S.idLabel} number is already there, the application uses that record: nothing is added twice.`}`) + (programmes ? ' A Ship Waste module application leads to an onboard verification instead.' : '')
-        : 'Approving a company confirms that Green Award has checked the organisation. It does not register any ships.'}</p>
 
       {selected ? <ApplicationDrawer key={selected.id} S={S} app={selected} check={check(selected)} fee={!remote && scheme === 'sea' && selected.ship && !selected.shipWaste ? applicationFee(scheme, ops) : 0}
-        invoice={can(user, 'invoices.view') ? invoices(S, sd, ops).find((i) => i.what === `${selected.ref} · application fee`) : undefined} canDecide={can(user, 'applications.decide')} canPlan={can(user, 'audits.plan')} onClose={() => show()} onDecide={onDecide} /> : null}
+        invoice={can(user, 'invoices.view') ? invoices(S, sd, ops).find((i) => i.what === `${selected.ref} · application fee`) : undefined} canDecide={canDecide} canPlan={can(user, 'audits.plan')} onClose={() => show()} onDecide={onDecide} /> : null}
     </>
   );
 }

@@ -1,1 +1,64 @@
-/* UX implementation spec, Dec 2026: styles for this work area. */
+/* UX implementation spec, Dec 2026: styles for this work area (lists agent: audits, applications, findings, reports, due, reminders). */
+
+/* Rows that open on click end with a chevron. */
+td.ux-chev{width:1%;padding-left:4px;padding-right:12px;color:var(--muted)}
+tr.click:hover td.ux-chev{color:var(--brand-ink)}
+
+/* A5 Audits: fits 1440 px; progress as a bar with a percentage. */
+.ux-audits td{vertical-align:middle}
+.ux-audits td.ux-prog{min-width:96px;width:110px}
+.ux-audits td.ux-prog .bar{margin-bottom:3px}
+
+/* D1 Applications: tabs above the toolbar, waiting time. */
+.ux-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.ux-tabs button{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;padding:8px 14px;font:inherit;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}
+.ux-tabs button.on{color:var(--brand-ink);border-bottom-color:var(--brand);font-weight:600}
+.ux-tabs button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.ux-wait{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;white-space:nowrap;background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+.ux-wait.warn{background:var(--warn-tint);color:var(--warn);border-color:transparent}
+.ux-wait.bad{background:var(--bad-tint);color:var(--bad);border-color:transparent;font-weight:600}
+.ux-reason{margin:0;color:var(--muted)}
+
+/* F1 Findings: grouped by audit; one severity scale. */
+.ux-findings td.ux-ftitle{min-width:300px}
+.ux-findings tr.ux-group td{background:var(--surface-2);padding:6px 10px}
+.ux-findings tr.ux-group button{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;font:inherit;font-size:13px;color:inherit;cursor:pointer;padding:2px 4px;text-align:left}
+.ux-findings tr.ux-group button:focus-visible{outline:2px solid var(--brand);border-radius:4px}
+.ux-caret{display:inline-flex;transition:transform .15s}
+.ux-caret.shut{transform:rotate(-90deg)}
+.ux-sev{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;border:1px solid transparent}
+.ux-sev.critical{background:var(--bad);color:#fff}
+.ux-sev.major{border-color:var(--bad);color:var(--bad);background:transparent}
+.ux-sev.minor{background:var(--warn-tint);color:var(--warn)}
+.ux-sev.observation{background:var(--surface-2);color:var(--muted);border-color:var(--line)}
+.ux-sev.improvementnote{background:var(--brand-tint);color:var(--brand-ink)}
+.ux-late{color:var(--bad);font-weight:600}
+
+/* G1 Reports: document state per cell; what is left per row. */
+.ux-left{color:var(--warn);font-weight:600}
+.ux-lock{display:inline-flex;align-items:center;gap:5px}
+.ux-doc{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;text-decoration:none;white-space:nowrap}
+.ux-doc.draft{background:var(--warn-tint);color:var(--warn)}
+.ux-doc.final{background:var(--good-tint);color:var(--good)}
+.ux-doc:hover{text-decoration:underline}
+
+/* G2 Report page: a locked main action with its reason, and the report's status steps. */
+.ux-locked-act{display:inline-grid;justify-items:end;gap:3px}
+.btn.ux-locked,.btn.ux-locked:disabled{display:inline-flex;align-items:center;gap:6px;background:var(--surface-2);color:var(--muted);border:1px dashed var(--line);cursor:not-allowed;opacity:1}
+.ux-rsteps{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--warn-tint);border:1px solid var(--line);border-radius:10px;padding:10px 16px;margin-bottom:12px}
+.ux-rsteps.done{background:var(--good-tint)}
+.ux-rsteps ol{display:flex;align-items:center;gap:10px;margin:0;padding:0;list-style:none;flex-wrap:wrap}
+.ux-rsteps li{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:14px}
+.ux-rsteps li + li::before{content:'';width:36px;height:2px;background:var(--line);margin-right:3px}
+.ux-rsteps li.done{color:var(--good)}
+.ux-rsteps li.on{color:var(--warn);font-weight:600}
+.ux-rs-dot{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;border:2px solid currentColor;font-size:11px;line-height:1}
+.ux-rs-next{font-size:13px;color:var(--warn)}
+.ux-rsteps.done .ux-rs-next{color:var(--good)}
+
+/* Reminders: an (i) next to a card heading. */
+.ux-h-tip{display:inline-flex;align-items:center;gap:6px}
+.ux-audits .ux-cl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.ux-due td:first-child{min-width:170px}
+.ux-due th,.ux-due td{padding-left:10px;padding-right:10px}
+.ux-due th{white-space:normal}
