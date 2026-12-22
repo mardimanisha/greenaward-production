@@ -1,1 +1,31 @@
 /* UX implementation spec, Dec 2026: styles for this work area. */
+/* A2: clicking a row opens the details; the name is also a button for keyboard users. */
+tr.ux-click{cursor:pointer}
+tr.ux-click:hover td{background:var(--surface-2)}
+.ux-rowlink{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--ink);cursor:pointer;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.ux-rowlink:hover{color:var(--brand-ink);text-decoration:underline}
+.ux-rowlink:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:3px}
+.ux-chev{display:inline-grid;place-items:center;color:var(--muted);vertical-align:middle}
+.co-table td.act.actions{width:auto}
+/* H4: every ship row stays one row high; long names and companies are cut with an ellipsis. */
+.ux-ships{table-layout:fixed;width:100%}
+.ux-ships th:nth-child(1){width:30%}
+.ux-ships th:nth-last-child(1){width:120px}
+.ux-ships td{vertical-align:middle}
+.ux-one{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ux-ships td .co-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.ux-contact{display:inline-flex;align-items:center;gap:4px;color:var(--brand-ink)}
+.ux-contact.muted{color:var(--muted)}
+/* A6: short scheme tags */
+.ux-tags{display:inline-flex;gap:4px;flex-wrap:nowrap}
+.ux-tags .tag{font-size:11.5px;letter-spacing:.04em}
+.ux-users td{vertical-align:middle}
+/* H5: column headings with their "Add" button; coverage that still needs a checklist */
+.ux-typehead{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:40px}
+.ux-typehead h2{margin:0;font-size:16px}
+.ux-warn{color:var(--warn-ink,#8A4B00);font-weight:600}
+@media (max-width:640px){
+  .ux-ships{table-layout:auto}
+  .ux-ships th{width:auto !important}
+  .ux-one{white-space:normal}
+}

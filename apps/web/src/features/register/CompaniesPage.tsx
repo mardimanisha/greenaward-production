@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { PageHead } from '@/components/PageHead';
-import { Icon } from '@/components/Icon';
+import { FilterChip, ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { Modal } from '@/components/Modal';
 import { useWorkspace } from '@/lib/platform';
 import { can } from '@/lib/access';
@@ -21,7 +21,7 @@ import { CompanyForm } from './CompanyForm';
 import { VesselContacts } from './VesselContacts';
 
 type Filter = 'active' | 'inactive' | 'all';
-const FILTERS: [Filter, string][] = [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All companies']];
+const FILTERS: [Filter, string][] = [['all', 'All'], ['active', 'Active'], ['inactive', 'Inactive']];
 
 /**
  * The company register: addresses, invoicing details and contacts of the companies whose ships Green Award certifies.
@@ -55,7 +55,8 @@ export function CompaniesPage({ scheme }: { scheme: SchemeKey }) {
   };
   const inState = every.filter((c) => filter === 'all' || companyState(c) === filter);
   const terminals = inState.filter((c) => typesOf(c).includes('terminal')).length;
-  const list = inState.filter((c) => type === 'all' || (type === 'vessels' ? !typesOf(c).length || typesOf(c).some((t) => t !== 'terminal') : typesOf(c).includes(type)));
+  const ofType = (c: Company) => type === 'all' || (type === 'vessels' ? !typesOf(c).length || typesOf(c).some((t) => t !== 'terminal') : typesOf(c).includes(type));
+  const list = inState.filter(ofType);
   const openId = useSearchParams().get('id');
   const [company, setCompany] = useState<Company | 'new' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -156,11 +157,16 @@ export function CompaniesPage({ scheme }: { scheme: SchemeKey }) {
   };
 
   const needle = q.trim().toLowerCase();
-  const shown = list.filter((c) => !needle || [c.name, c.country, ...fleetAll.filter((v) => v.companyId === c.id || v.company === c.name).map((v) => `${v.name} ${v.ref} ${v.owner ?? ''}`), c.vat, c.email, ...(c.moreEmails ?? []), ...typesOf(c).map((t) => typeName(S, t)), ...(c.contacts ?? []).map((x) => `${x.name} ${x.email}`)].join(' ').toLowerCase().includes(needle));
+  const matches = (c: Company) => !needle || [c.name, c.country, ...fleetAll.filter((v) => v.companyId === c.id || v.company === c.name).map((v) => `${v.name} ${v.ref} ${v.owner ?? ''}`), c.vat, c.email, ...(c.moreEmails ?? []), ...typesOf(c).map((t) => typeName(S, t)), ...(c.contacts ?? []).map((x) => `${x.name} ${x.email}`)].join(' ').toLowerCase().includes(needle);
+  const shown = list.filter(matches);
+  /** Each status option counts the companies the other filters leave. */
+  const countOf = (f: Filter) => every.filter((c) => (f === 'all' || companyState(c) === f) && ofType(c) && matches(c)).length;
+  const typeOptions = scheme === 'sea' ? S.shipTypes.map((t) => ({ value: t.id, label: t.name }))
+    : [{ value: 'vessels', label: 'Companies with vessels' }, { value: 'terminal', label: `River cruise terminals (${terminals})` }];
 
   return (
     <>
-      <PageHead icon="building" title="Companies" sub={`The companies whose ${S.units.toLowerCase()} Green Award certifies in the ${S.name.toLowerCase()} scheme: addresses, invoicing details and contacts.`}
+      <PageHead icon="building" title="Companies" sub={`The companies whose ${S.units.toLowerCase()} Green Award certifies in the ${S.name.toLowerCase()} scheme: addresses, invoicing details and contacts. Click a row to see the company.${remote ? '' : ' Preview: company changes are kept in this browser.'}`}
         admin={manage ? <button className="btn primary" onClick={() => openForm('new')}>Add company</button> : null} />
 
       {company ? (
@@ -176,20 +182,11 @@ export function CompaniesPage({ scheme }: { scheme: SchemeKey }) {
         </Modal>
       ) : null}
 
-      <div className="co-toolbar">
-        <div className="seg" role="group" aria-label="Company status">
-          {FILTERS.map(([id, label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? 'on' : ''} onClick={() => setFilter(id)}>{label}</button>)}
-        </div>
-        <select className="input co-type" id="cotype" aria-label={scheme === 'sea' ? 'Ship type' : 'Vessels or terminals'} value={type} onChange={(e) => setType(e.target.value)}>
-          {scheme === 'sea' ? <><option value="all">All ship types</option>{S.shipTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</>
-            : <><option value="all">Vessels and terminals</option><option value="vessels">Companies with vessels</option><option value="terminal">River cruise terminals ({terminals})</option></>}
-        </select>
-        <div className="co-search">
-          <Icon n="search" s={17} />
-          <input className="input" id="coq" aria-label="Search companies" placeholder={`Search company, owner, ${S.unit.toLowerCase()}, country, contact`} value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-      </div>
-      <p className="co-note">Showing {shown.length} of {every.length} companies{filter === 'all' ? '' : ` (${filter} only)`}.{remote ? '' : ' Preview: company changes are kept in this browser.'}</p>
+      <ListToolbar count={`${shown.length} ${shown.length === 1 ? 'company' : 'companies'}`} onClear={filter !== 'active' || type !== 'all' || needle ? () => { setFilter('active'); setType('all'); setQ(''); } : undefined}>
+        <SearchField value={q} onChange={setQ} placeholder={`Search company, ${S.unit.toLowerCase()} or contact`} label="Search companies" />
+        <Segments label="Company status" value={filter} onChange={setFilter} options={FILTERS.map(([id, label]) => ({ id, label, count: countOf(id) }))} />
+        <FilterChip label={scheme === 'sea' ? 'Ship type' : 'Kind'} value={type === 'all' ? '' : type} onChange={(v) => setType(v || 'all')} options={typeOptions} />
+      </ListToolbar>
 
       <CompaniesTable companies={shown} lookup={every} typesOf={typesOf} typeName={(t) => typeName(S, t)} unit={S.units}
         certified={can(user, 'certificates.view') ? { ship: cert.ship, office: scheme === 'sea' ? cert.office : undefined } : undefined} vessels={fleetAll} showInactive={filter !== 'active'} resetKey={`${q}|${filter}|${type}`} openId={openId}

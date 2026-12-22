@@ -40,7 +40,7 @@ export function CertifiedBadge({ is }: { is: Certified }) {
 }
 type Row = Company;
 
-/** The company register: one fixed-height row per company, paged. "Details" opens the company in a side panel. */
+/** The company register: one fixed-height row per company, paged. Clicking a row opens the company in a side panel; "Edit" opens the form. */
 export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf, typeName, certified, showInactive = true, openId, resetKey, empty, onEdit, onSetAccess, shipContacts, tagOf }: {
   /** A short tag after the company's name, such as "Ship Waste only". */
   tagOf?: (c: Company) => string | undefined;
@@ -89,34 +89,34 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
 
   return (
     <>
-      <div className="tablewrap">
+      <div className="tablewrap rl">
         <table className="co-table">
           <colgroup>
             <col style={{ width: '24%' }} /><col style={{ width: 112 }} />{certified ? <col style={{ width: 172 }} /> : null}
-            <col style={{ width: '10%' }} /><col style={{ width: '18%' }} /><col style={{ width: '15%' }} /><col style={{ width: 84 }} /><col style={{ width: onEdit ? 176 : 112 }} />
+            <col style={{ width: '10%' }} /><col style={{ width: '18%' }} /><col style={{ width: '15%' }} /><col style={{ width: 84 }} /><col style={{ width: onEdit ? 112 : 56 }} />
           </colgroup>
-          <thead><tr><th>Company</th><th>Status</th>{certified ? <th>{certified.office ? 'Office certificate' : 'Certified'}</th> : null}<th>Country</th><th>Contact</th><th>Owner</th><th className="num">{unit}</th><th className="act pin"><span className="sr-only">Details</span></th></tr></thead>
+          <thead><tr><th>Company</th><th>Status</th>{certified ? <th>{certified.office ? 'Office certificate' : 'Certified'}</th> : null}<th>Country</th><th>Contact</th><th>Owner</th><th className="num">{unit}</th><th className="act pin"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {rows.map((c) => {
               const main = c.contacts?.find((x) => x.main) ?? c.contacts?.[0];
               const fleet = fleetOf(c);
               const owners = ownersOf(fleet);
               return (
-                <tr key={c.id} id={`co-row-${c.id}`}>
-                  <td><div className="co-cell" title={[c.name, typesText(c)].filter(Boolean).join(' · ')}><span className="p">{c.name}{tagOf?.(c) ? <> <span className="pill neutral" title="Its ships only take part in the Ship Waste module, not in Green Award certification">{tagOf(c)}</span></> : null}</span><span className="s">{typesText(c) || 'No type recorded'}</span></div></td>
-                  <td><StatusBadge state={companyState(c)} /></td>
-                  {certified ? <td>{certified.office ? <CertifiedBadge is={certified.office(c)} /> : <CertifiedCount fleet={fleet} of={certified.ship} />}</td> : null}
-                  <td><div className="co-one" title={c.country ?? ''}>{c.country ?? '–'}</div></td>
-                  <td>{main ? <div className="co-cell" title={`${main.name} ${main.email}`}><span>{main.name}</span><span className="s">{main.email || main.phone || ''}</span></div> : <span className="muted">–</span>}</td>
-                  <td>{owners.length ? (
+                <tr key={c.id} id={`co-row-${c.id}`} className="ux-click" onClick={() => setOpen(c.id)}>
+                  <td data-label="Company"><div className="co-cell" title={[c.name, typesText(c)].filter(Boolean).join(' · ')}><span className="p"><button type="button" className="ux-rowlink" aria-label={`Details of ${c.name}`} onClick={(e) => { e.stopPropagation(); setOpen(c.id); }}>{c.name}</button>{tagOf?.(c) ? <> <span className="pill neutral" title="Its ships only take part in the Ship Waste module, not in Green Award certification">{tagOf(c)}</span></> : null}</span><span className="s">{typesText(c) || 'No type recorded'}</span></div></td>
+                  <td data-label="Status"><StatusBadge state={companyState(c)} /></td>
+                  {certified ? <td data-label={certified.office ? 'Office certificate' : 'Certified'}>{certified.office ? <CertifiedBadge is={certified.office(c)} /> : <CertifiedCount fleet={fleet} of={certified.ship} />}</td> : null}
+                  <td data-label="Country"><div className="co-one" title={c.country ?? ''}>{c.country ?? '–'}</div></td>
+                  <td data-label="Contact">{main ? <div className="co-cell" title={`${main.name} ${main.email}`}><span>{main.name}</span><span className="s">{main.email || main.phone || ''}</span></div> : <span className="muted">–</span>}</td>
+                  <td data-label="Owner">{owners.length ? (
                     <div className="co-owner"><span className="co-one" title={owners.join(', ')}>{owners[0]}</span>{owners.length > 1 ? <span className="tag" title={owners.join(', ')}>+{owners.length - 1}</span> : null}</div>
                   ) : <span className="muted">–</span>}</td>
-                  <td className="num">{fleet.length}</td>
-                  <td className="act pin">{onEdit ? <><button className="btn sm" onClick={() => onEdit(c)} aria-label={`Edit ${c.name}`}>Edit</button>{' '}</> : null}<button className="btn sm" onClick={() => setOpen(c.id)} aria-label={`Details of ${c.name}`}>Details <Icon n="caretR" s={14} /></button></td>
+                  <td data-label={unit} className="num">{fleet.length}</td>
+                  <td data-label="" className="act pin actions">{onEdit ? <button className="btn sm" onClick={(e) => { e.stopPropagation(); onEdit(c); }} aria-label={`Edit ${c.name}`}>Edit</button> : null}<span className="ux-chev" aria-hidden="true"><Icon n="caretR" s={16} /></span></td>
                 </tr>
               );
             })}
-            {!companies.length && empty ? <tr><td colSpan={certified ? 8 : 7} className="empty" style={{ height: 80, textAlign: 'center' }}>{empty}</td></tr> : null}
+            {!companies.length && empty ? <tr><td data-label="" colSpan={certified ? 8 : 7} className="empty" style={{ height: 80, textAlign: 'center' }}>{empty}</td></tr> : null}
           </tbody>
         </table>
       </div>

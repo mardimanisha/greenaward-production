@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { Drawer } from '@/components/Drawer';
 import { Icon } from '@/components/Icon';
+import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
 import { fmtDate, TODAY } from '@/lib/format';
@@ -54,39 +55,36 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
     ...rows.map((p) => [p.name, p.kind, p.country ?? '', p.incentive, p.levels ?? '', p.website ?? '', p.contact ?? '', p.email ?? '', p.onWebsite ? 'yes' : 'no', p.amendments ? 'yes' : 'no', p.active ? 'yes' : 'no', p.validUntil ?? '', p.note ?? '', p.updatedOn, p.updatedBy]),
   ]);
 
-  const shows: [Show, string][] = [['active', 'Active'], ['website', 'On the website'], ['amendments', 'Get the amendment list'], ['inactive', 'No longer active'], ['all', 'All']];
+  const shows: [Show, string][] = [['all', 'All'], ['active', 'Active'], ['website', 'On the website'], ['amendments', 'Get the amendment list'], ['inactive', 'No longer active']];
 
   return (
     <>
-      <PageHead icon="award" title="Incentive providers" sub="Ports, charterers and others that give Green Award ships an incentive, and the text of each incentive. Kept here in the system; export the ones marked for the website.">
+      <PageHead icon="award" title="Incentive providers" sub="Ports, charterers and others that give Green Award ships an incentive, and the text of each incentive. Kept here in the system (in this browser for now); export the ones marked for the website. Providers marked “Gets the amendment list” are the ones the monthly certificate changes go to (Certificates, Monthly amendments).">
+        <button className="btn" onClick={exportCsv} disabled={!rows.length}><Icon n="download" s={16} />Export to Excel (CSV)</button>
         {edit ? <button className="btn primary" onClick={() => setForm(blank(scheme, user.name))}><Icon n="plus" s={16} />Add provider</button> : null}
       </PageHead>
-      <div className="seg" role="group" aria-label="Show" style={{ justifySelf: 'start', flexWrap: 'wrap' }}>
-        {shows.map(([k, l]) => <button key={k} type="button" className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => setShow(k)}>{l} ({count(k)})</button>)}
-      </div>
-      <div className="toolbar">
-        <input className="input" aria-label="Search incentive providers" placeholder="Search name, country, incentive" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn" onClick={exportCsv} disabled={!rows.length}>Export to Excel (CSV)</button>
-      </div>
-      <p className="small muted">Kept in this browser for now. Providers marked &quot;Gets the amendment list&quot; are the ones the monthly certificate changes go to (Certificates, Monthly amendments).</p>
-      <div className="tablewrap">
+      <ListToolbar count={`${rows.length} ${rows.length === 1 ? 'provider' : 'providers'}`} onClear={show !== 'active' || q ? () => { setShow('active'); setQ(''); } : undefined}>
+        <SearchField value={q} onChange={setQ} placeholder="Search name, country or incentive" label="Search incentive providers" />
+        <Segments label="Show" value={show} onChange={setShow} options={shows.map(([k, l]) => ({ id: k, label: l, count: count(k) }))} />
+      </ListToolbar>
+      <div className="tablewrap rl">
         <table>
           <thead><tr><th>Provider</th><th>Incentive</th><th>Website and amendments</th><th>Updated</th>{edit ? <th><span className="sr-only">Edit</span></th> : null}</tr></thead>
           <tbody>
             {rows.map((p) => (
               <tr key={p.id}>
-                <td><b>{p.name}</b><div className="small muted">{p.kind}{p.country ? ` · ${p.country}` : ''}{p.schemes.length > 1 ? ' · Seagoing and Inland' : ''}</div>{!p.active ? <span className="pill status neutral">No longer active</span> : null}</td>
-                <td className="small" style={{ maxWidth: 420, whiteSpace: 'pre-wrap' }}>{p.incentive}{p.levels ? <div className="muted">For: {p.levels}</div> : null}{p.validUntil ? <div className="muted">Valid until {fmtDate(p.validUntil)}</div> : null}</td>
-                <td className="small" style={{ display: 'grid', gap: 4 }}>
+                <td data-label="Provider"><b>{p.name}</b><div className="small muted">{p.kind}{p.country ? ` · ${p.country}` : ''}{p.schemes.length > 1 ? ' · Seagoing and Inland' : ''}</div>{!p.active ? <span className="pill status neutral">No longer active</span> : null}</td>
+                <td data-label="Incentive" className="small" style={{ maxWidth: 420, whiteSpace: 'pre-wrap' }}>{p.incentive}{p.levels ? <div className="muted">For: {p.levels}</div> : null}{p.validUntil ? <div className="muted">Valid until {fmtDate(p.validUntil)}</div> : null}</td>
+                <td data-label="Website and amendments" className="small" style={{ display: 'grid', gap: 4 }}>
                   <span className={`pill status ${p.onWebsite ? 'good' : 'neutral'}`}>{p.onWebsite ? 'On the website' : 'Not on the website'}</span>
                   <span className={`pill status ${p.amendments ? 'brand' : 'neutral'}`}>{p.amendments ? 'Gets the amendment list' : 'No amendment list'}</span>
                   {p.website ? <a href={p.website.startsWith('http') ? p.website : `https://${p.website}`} target="_blank" rel="noreferrer">{p.website}</a> : null}
                 </td>
-                <td className="small">{fmtDate(p.updatedOn)}<div className="muted">{p.updatedBy}</div></td>
-                {edit ? <td><button className="btn sm ghost" onClick={() => setForm(p)}>Edit</button></td> : null}
+                <td data-label="Updated" className="small">{fmtDate(p.updatedOn)}<div className="muted">{p.updatedBy}</div></td>
+                {edit ? <td data-label="" className="actions"><button className="btn sm" aria-label={`Edit ${p.name}`} onClick={() => setForm(p)}>Edit</button></td> : null}
               </tr>
             ))}
-            {!rows.length ? <tr><td colSpan={edit ? 5 : 4} className="empty">{mine.length ? 'No providers match.' : edit ? 'No incentive providers yet. Add the first one.' : 'No incentive providers yet.'}</td></tr> : null}
+            {!rows.length ? <tr><td data-label="" colSpan={edit ? 5 : 4} className="empty">{mine.length ? 'No providers match.' : edit ? 'No incentive providers yet. Add the first one.' : 'No incentive providers yet.'}</td></tr> : null}
           </tbody>
         </table>
       </div>

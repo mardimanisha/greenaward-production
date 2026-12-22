@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo } from 'react';
 import { apiDownload } from '@gaf/auth';
 import type { SchemeKey, Vessel } from '@gaf/checklist-schema';
+import { scoreAudit } from '@gaf/scoring-engine';
 import { Drawer } from '@/components/Drawer';
 import { can, canOpen, seesAudit } from '@/lib/access';
 import { useAuditDocuments } from '@/lib/audit-documents';
@@ -28,7 +29,7 @@ const Sent = ({ on, label = 'Sent', not = 'Not sent yet' }: { on?: string | null
  * person's roles include.
  */
 export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; vessel: Vessel; onClose: () => void }) {
-  const { S, sd, user, remote, toast } = useWorkspace(scheme);
+  const { S, sd, ix, user, remote, toast } = useWorkspace(scheme);
   const { ops } = useOps();
   const { stateOf } = useAuditDocuments(scheme);
   const audits = sd.audits.filter((a) => a.vesselId === vessel.id && seesAudit(user, a)).sort((a, b) => b.date.localeCompare(a.date));
@@ -41,6 +42,11 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
   const cycle = useMemo(() => dueList(S, sd, ops, 100000).find((r) => r.vessel.id === vessel.id), [S, sd, ops, vessel.id]);
   const current = certs.find((c) => !c.revoked && !c.interim) ?? certs.find((c) => !c.revoked);
   const lastInvoice = invs.filter((i) => i.status !== 'To raise').sort((a, b) => b.date.localeCompare(a.date))[0];
+  /* Moved here from the Ships list (UX spec H4): how many audits the ship has had, and the result of the last one. */
+  const allAudits = sd.audits.filter((a) => a.vesselId === vessel.id);
+  const lastAudit = allAudits.find((a) => a.status === 'Approved' || a.status === 'Submitted');
+  const lastList = lastAudit ? sd.checklists.find((c) => c.id === lastAudit.checklistId) : undefined;
+  const lastResult = lastAudit && lastList ? scoreAudit(scheme, ix, lastList, lastAudit, vessel) : null;
   const docCount = audits.reduce((n, a) => n + DOC_KINDS.filter((k) => stateOf(a)[DOC_STATE_KEY[k]]).length, 0);
 
   return (
@@ -78,6 +84,8 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
         <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px 16px', margin: 0 }}>
           <div><dt className="small muted">{S.idLabel}</dt><dd className="mono" style={{ margin: 0 }}>{vessel.ref}</dd></div>
           {can(user, 'certificates.view') ? <div><dt className="small muted">Green Award certificate number</dt><dd className="mono" style={{ margin: 0 }}>{current ? `${current.no} (version ${current.version})` : 'None yet'}</dd></div> : null}
+          <div><dt className="small muted">Number of {S.audits.toLowerCase()}</dt><dd className="num" style={{ margin: 0 }}>{allAudits.length}</dd></div>
+          <div><dt className="small muted">Last {S.audit.toLowerCase()} result</dt><dd style={{ margin: 0 }}>{lastResult ? <span className={`pill ${lastResult.tone}`}>{lastResult.result}</span> : <span className="muted">–</span>}</dd></div>
           <div><dt className="small muted">Cycle indication code</dt><dd style={{ margin: 0 }}>{cycle ? <><b className="mono">{cycle.code}</b> · {cycle.kind}<div className="small muted">due {fmtDate(cycle.due)}{cycle.planned ? ' · planned' : cycle.overdue ? ' · overdue' : ''}</div></> : <span className="muted">Nothing due</span>}</dd></div>
           {ops.reportMail?.[vessel.id] ? <div><dt className="small muted">Reports go to (own addresses)</dt><dd className="small" style={{ margin: 0 }}>{ops.reportMail[vessel.id].emails.join(', ')}{ops.reportMail[vessel.id].note ? <div className="muted">{ops.reportMail[vessel.id].note}</div> : null}</dd></div> : null}
           {can(user, 'invoices.view') ? <div><dt className="small muted">Latest invoice number</dt><dd className="mono" style={{ margin: 0 }}>{lastInvoice ? lastInvoice.no : 'None yet'}{invs.length > 1 ? <div className="small muted">{invs.length} invoices in all</div> : null}</dd></div> : null}

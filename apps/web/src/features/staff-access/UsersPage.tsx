@@ -4,16 +4,21 @@ import { useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
+import { FilterChip, ListToolbar, SchemeToggle, SearchField, Segments, type SchemeFilter } from '@/components/ListToolbar';
 import { PageHead } from '@/components/PageHead';
+import { RowMenu } from '@/components/RowMenu';
 import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { staffTwoStep } from '@gaf/auth';
 import { fmtDate, TODAY } from '@/lib/format';
 import { SCHEMES } from '@/lib/schemes';
-import { inviteToken, resetTwoFactor, roleName, useStaff, type StaffStatus, type StaffUser } from '@/lib/staff';
+import { inviteToken, resetTwoFactor, roleDisplay, roleName, ROLES, useStaff, type StaffStatus, type StaffUser } from '@/lib/staff';
 import { UserForm } from './UserForm';
 
 const TONE: Record<StaffStatus, string> = { Active: 'good', Invited: 'warn', Requested: 'warn', Declined: 'bad', Deactivated: 'neutral' };
+/** Short scheme tags for the list. */
+const TAG: Record<SchemeKey, string> = { sea: 'SEA', inland: 'INL' };
+type StatusFilter = 'all' | Exclude<StaffStatus, 'Requested'>;
 
 /** Administrators approve sign-up requests, invite staff, set their roles per workspace, reset two-factor sign-in and deactivate accounts. */
 export function UsersPage({ scheme }: { scheme: SchemeKey }) {
@@ -30,11 +35,27 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
     if (ok) toast(message); else toast('The change was not saved. The reason is at the top of this page.', 'error');
     return ok;
   };
-  const [scope, setScope] = useState<'here' | 'all'>('here');
+  /* The list spans both schemes: All · Seagoing · Inland, then the status, the role and a search. */
+  const [scope, setScope] = useState<SchemeFilter>('all');
+  const [status, setStatusFilter] = useState<StatusFilter>('all');
+  const [role, setRole] = useState('');
+  const [q, setQ] = useState('');
   const [editing, setEditing] = useState<StaffUser | 'new' | null>(null);
-  const inScope = users.filter((u) => scope === 'all' || u.schemes.includes(scheme));
+  const inScope = users.filter((u) => scope === 'all' || u.schemes.includes(scope));
   const requests = inScope.filter((u) => u.status === 'Requested');
-  const shown = inScope.filter((u) => u.status !== 'Requested');
+  const needle = q.trim().toLowerCase();
+  const matchesText = (u: StaffUser) => !needle || `${u.name} ${u.email} ${jobOf(u) ?? ''}`.toLowerCase().includes(needle);
+  const matchesRole = (u: StaffUser) => !role || u.roles.includes(role as StaffUser['roles'][number]);
+  /** Accounts in the list (requests have their own card), before the status filter. */
+  const listed = inScope.filter((u) => u.status !== 'Requested' && matchesText(u) && matchesRole(u));
+  const shown = listed.filter((u) => status === 'all' || u.status === status);
+  const statusCount = (k: StatusFilter) => listed.filter((u) => k === 'all' || u.status === k).length;
+  const statusOptions = (['all', 'Active', 'Invited', 'Deactivated', 'Declined'] as StatusFilter[])
+    .filter((k) => k === 'all' || k === 'Active' || k === status || statusCount(k) > 0)
+    .map((k) => ({ id: k, label: k === 'all' ? 'All' : k, count: statusCount(k) }));
+  const schemeCount = (k: SchemeFilter) => users.filter((u) => u.status !== 'Requested' && (k === 'all' || u.schemes.includes(k))).length;
+  const roleOptions = ROLES.filter((r) => users.some((u) => u.roles.includes(r.id))).map((r) => ({ value: r.id, label: roleDisplay(r.id).title }));
+  const filtered = scope !== 'all' || status !== 'all' || !!role || !!needle;
   const isMe = (u: StaffUser) => u.name === user.name;
 
   const inviteLink = (u: StaffUser) => `${window.location.origin}/invite/?token=${inviteToken(u)}`;
@@ -85,7 +106,7 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="users" title="Users and roles" sub="Green Award staff accounts. Staff join by invitation from an administrator; roles decide which pages and actions each person gets, per scheme."
+      <PageHead icon="users" title="Users and roles" sub="Green Award staff accounts. Staff join by invitation from an administrator; roles decide which pages and actions each person gets, per scheme. Deactivated accounts cannot sign in but are kept, so names stay on past audits and in the audit log. Every change here is recorded in the audit log."
         admin={<button className="btn primary" onClick={() => setEditing('new')}><Icon n="plus" s={16} />Invite staff member</button>} />
 
       {error ? <div className="status-banner bad" role="alert"><span className="sb-ico"><i>!</i></span><span className="sb-msg">{error}</span></div> : null}
@@ -99,13 +120,12 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
           </div>
         </section>
       ) : null}
-      <div className="toolbar">
-        <div className="seg" role="group" aria-label="Show">
-          <button className={scope === 'here' ? 'on' : ''} onClick={() => setScope('here')}>{S.name}</button>
-          <button className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>All staff</button>
-        </div>
-        <span className="small muted">{shown.length} {shown.length === 1 ? 'person' : 'people'}</span>
-      </div>
+      <ListToolbar count={`${shown.length} ${shown.length === 1 ? 'person' : 'people'}`} onClear={filtered ? () => { setScope('all'); setStatusFilter('all'); setRole(''); setQ(''); } : undefined}>
+        <SearchField value={q} onChange={setQ} placeholder="Search name or e-mail" />
+        <SchemeToggle value={scope} onChange={setScope} counts={{ all: schemeCount('all'), sea: schemeCount('sea'), inland: schemeCount('inland') }} />
+        <Segments label="Status" value={status} onChange={setStatusFilter} options={statusOptions} />
+        <FilterChip label="Role" value={role} onChange={setRole} options={roleOptions} />
+      </ListToolbar>
 
       {requests.length ? (
         <section className="card requests" aria-labelledby="req-title">
@@ -136,39 +156,41 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
         </section>
       ) : null}
 
-      <div className="tablewrap">
-        <table>
-          <thead><tr><th>Name</th><th>Roles</th><th>Schemes</th><th>Status</th><th>Last sign-in</th><th>Actions</th></tr></thead>
+      <div className="tablewrap rl">
+        <table className="ux-users">
+          <thead><tr><th>Name</th><th>Role</th><th>Schemes</th><th>Status</th><th>Last sign-in</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
-            {shown.map((u) => (
-              <tr key={u.id}>
-                <td><div style={{ fontWeight: 600 }}>{u.name}{isMe(u) ? <span className="small muted"> (you)</span> : null}</div>{jobOf(u) ? <div className="small">{jobOf(u)}</div> : null}<div className="small muted">{u.email}</div></td>
-                <td><div className="chips">{u.roles.map((r) => <span key={r} className="tag">{roleName(r, u.schemes)}</span>)}</div></td>
-                <td className="small">{u.schemes.map((k) => SCHEMES[k].name).join(', ')}</td>
-                <td><span className={`pill status ${TONE[u.status]}`}>{u.status}</span>{u.status === 'Invited' ? <div className="small muted">since {fmtDate(u.invitedAt)}</div> : null}{u.status === 'Declined' && u.decidedBy ? <div className="small muted">by {u.decidedBy}</div> : null}</td>
-                <td className="small num">{u.lastSignIn ? fmtDate(u.lastSignIn) : '–'}</td>
-                <td>
-                  <div className="q-actions">
-                    {u.status === 'Active' || u.status === 'Invited' ? <button className="btn sm" aria-label={`Edit ${u.name}`} onClick={() => setEditing(u)}>Edit user</button> : null}
-                    {u.status === 'Invited' ? (
-                      <>
-                        <button className="btn sm ghost" aria-label={`Send the invitation to ${u.name} again`} onClick={() => void commit((l) => l.map((x) => (x.id === u.id ? { ...x, invitedAt: TODAY } : x)), `Sent the invitation to ${u.email} again.`)}>Resend</button>
-                        <button className="btn sm ghost" aria-label={`Copy the invitation link of ${u.name}`} onClick={() => copyLink(u)}>Copy link</button>
-                      </>
-                    ) : null}
-                    {staffTwoStep && u.status === 'Active' && !isMe(u) && !u.roles.includes('admin') ? <button className="btn sm ghost" disabled={resetting === u.id} aria-label={`Reset two-step sign-in of ${u.name}`} onClick={() => setAsking({ kind: 'reset', u })}>{resetting === u.id ? 'Resetting…' : 'Reset two-step sign-in'}</button> : null}
-                    {(u.status === 'Active' || u.status === 'Invited') && !isMe(u) ? <button className="btn sm ghost" style={{ color: 'var(--bad)' }} aria-label={`Deactivate ${u.name}`} onClick={() => setAsking({ kind: 'deactivate', u })}>Deactivate</button> : null}
+            {shown.map((u) => {
+              const live = u.status === 'Active' || u.status === 'Invited';
+              const parts = u.roles.map((r) => roleDisplay(r, u.schemes));
+              const departments = [...new Set(parts.map((p) => p.department).filter(Boolean))];
+              return (
+                <tr key={u.id}>
+                  <td data-label="Name"><div style={{ fontWeight: 600 }}>{u.name}{isMe(u) ? <span className="small muted"> (you)</span> : null}</div>{jobOf(u) ? <div className="small">{jobOf(u)}</div> : null}<div className="small muted">{u.email}</div></td>
+                  <td data-label="Role"><div style={{ fontWeight: 500 }}>{parts.map((p) => p.title).join(', ')}</div>{departments.length ? <div className="small muted">{departments.join(', ')}</div> : null}</td>
+                  <td data-label="Schemes"><span className="ux-tags">{u.schemes.map((k) => <span key={k} className="tag mono" title={SCHEMES[k].name}>{TAG[k]}</span>)}</span></td>
+                  <td data-label="Status"><span className={`pill status ${TONE[u.status]}`}>{u.status}</span>{u.status === 'Declined' && u.decidedBy ? <div className="small muted">by {u.decidedBy}</div> : null}</td>
+                  <td data-label="Last sign-in" className="small num">{u.status === 'Invited' ? `Invited ${fmtDate(u.invitedAt)}` : u.lastSignIn ? fmtDate(u.lastSignIn) : '–'}</td>
+                  <td data-label="" className="actions">
+                    {live ? <button className="btn sm" aria-label={`Edit ${u.name}`} onClick={() => setEditing(u)}>Edit</button> : null}
                     {u.status === 'Deactivated' ? <button className="btn sm" aria-label={`Reactivate ${u.name}`} onClick={() => void setStatus(u, 'Active', `Reactivated ${u.name}.`)}>Reactivate</button> : null}
-                    {u.status === 'Deactivated' || u.status === 'Declined' ? <button className="btn sm ghost" style={{ color: 'var(--bad)' }} aria-label={`Delete ${u.name}`} onClick={() => setAsking({ kind: 'delete', u })}>Delete</button> : null}
                     {u.status === 'Declined' ? <button className="btn sm" aria-label={`Review the request from ${u.name} again`} onClick={() => setEditing(u)}>Review again</button> : null}
-                  </div>
-                </td>
-              </tr>
-            ))}
+                    <RowMenu label={`More actions for ${u.name}`} items={[
+                      u.status === 'Invited' && { label: 'Resend invitation', onSelect: () => void commit((l) => l.map((x) => (x.id === u.id ? { ...x, invitedAt: TODAY } : x)), `Sent the invitation to ${u.email} again.`) },
+                      u.status === 'Invited' && { label: 'Copy invitation link', onSelect: () => void copyLink(u) },
+                      live && { label: 'Change role…', onSelect: () => setEditing(u) },
+                      staffTwoStep && u.status === 'Active' && !isMe(u) && !u.roles.includes('admin') && { label: resetting === u.id ? 'Resetting…' : 'Reset two-step sign-in…', disabled: resetting === u.id, onSelect: () => setAsking({ kind: 'reset', u }) },
+                      live && { label: `Deactivate ${u.name}…`, danger: true, disabled: isMe(u), reason: isMe(u) ? 'You cannot deactivate yourself.' : undefined, onSelect: () => setAsking({ kind: 'deactivate', u }) },
+                      (u.status === 'Deactivated' || u.status === 'Declined') && { label: `Delete ${u.name}…`, danger: true, onSelect: () => setAsking({ kind: 'delete', u }) },
+                    ]} />
+                  </td>
+                </tr>
+              );
+            })}
+            {!shown.length ? <tr><td colSpan={6} className="empty">{users.length ? 'No one matches your search and filters.' : 'No staff accounts yet.'}</td></tr> : null}
           </tbody>
         </table>
       </div>
-      <p className="hint">Deactivated accounts cannot sign in but are kept, so names stay on past audits and in the audit log. Every change here is recorded in the audit log.</p>
 
       {asking ? (
         <ConfirmDialog title={`${ASK[asking.kind].title} ${asking.u.name}?`} confirm={ASK[asking.kind].confirm} danger onClose={() => setAsking(null)} onConfirm={() => ASK[asking.kind].run(asking.u)}>

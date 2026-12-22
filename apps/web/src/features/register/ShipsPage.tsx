@@ -5,8 +5,10 @@ import { useSearchParams } from 'next/navigation';
 import { ShipDocuments } from './ShipDocuments';
 import { useMemo, useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
-import { scoreAudit } from '@gaf/scoring-engine';
+import { Icon } from '@/components/Icon';
+import { FilterChip, ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { PageHead } from '@/components/PageHead';
+import { RowMenu } from '@/components/RowMenu';
 import { Modal } from '@/components/Modal';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
@@ -20,19 +22,27 @@ import { useLocalRegister } from '@/lib/register-local';
 import { SHIP_GROUPS } from '@/lib/ship-details';
 import { wasteOnlyShips } from '@/lib/ship-waste';
 import { SAMPLE_WASTE } from '@/lib/ship-waste-sample';
-import { fmtDate, realToday } from '@/lib/format';
+import { realToday } from '@/lib/format';
 import { VesselContacts } from './VesselContacts';
 import { MoreRows } from './Pager';
-import { CertifiedBadge, StatusBadge } from './CompanyForms';
+import { StatusBadge } from './CompanyForms';
+import type { Certified } from '@/lib/certified';
 import { EMAIL, EmailList, emailsIn } from './Fields';
+
+/** One pill for the certificate: "Valid · to 01 Nov 2028", or "Not certified" with the reason on hover. */
+function CertPill({ is }: { is: Certified }) {
+  const to = is.detail?.replace(/^until /, 'to ');
+  const label = is.yes ? `${is.tone === 'warn' ? 'Interim' : 'Valid'}${to ? ` · ${to}` : ''}` : is.label;
+  return <span className={`co-badge ${is.tone}`} title={is.yes ? undefined : is.detail}>{label}</span>;
+}
 
 interface ShipDraft { id?: string; name: string; ref: string; type: string; companyId: string; newCompany: string; flag: string; built: string; homePort: string; owner: string; active: boolean; invoiceEmails: string[] }
 
-const FILTERS = [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']] as const;
+const FILTERS = [['all', 'All'], ['active', 'Active'], ['inactive', 'Inactive']] as const;
 type Filter = (typeof FILTERS)[number][0];
 
 export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
-  const { S, sd, ix, user, remote, update, companies, setRegister, toast } = useWorkspace(scheme);
+  const { S, sd, user, remote, update, companies, setRegister, toast } = useWorkspace(scheme);
   const { ops, save } = useOps();
   /** More ship data (gross tonnage, dimensions …) being edited in the form. */
   const [details, setDetails] = useState<Record<string, string>>({});
@@ -183,13 +193,19 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
   const terminals = inState.filter((v) => v.type === 'terminal').length;
   const ofType = (v: RegisterVessel) => type === 'all' || (type === 'vessels' ? v.type !== 'terminal' : type === 'inland' ? v.type !== 'terminal' && v.type !== 'cruise' : v.type === type);
   const cruise = inState.filter((v) => v.type === 'cruise').length;
-  const matches = inState.filter((v) => ofType(v) && (held === 'all' || !seesCerts || cert.ship(v).yes === (held === 'yes')) && (!q || `${v.name} ${v.ref} ${v.company} ${companyOf(v)?.name ?? ''} ${v.owner ?? ''}`.toLowerCase().includes(q.toLowerCase())));
+  /** Type, certificate and search: everything except the status, so each status option can show its count. */
+  const passes = (v: RegisterVessel) => ofType(v) && (held === 'all' || !seesCerts || cert.ship(v).yes === (held === 'yes')) && (!q || `${v.name} ${v.ref} ${v.company} ${companyOf(v)?.name ?? ''} ${v.owner ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  const matches = inState.filter(passes);
+  const countOf = (f: Filter) => (S.vessels as RegisterVessel[]).filter((v) => (f === 'all' || isActive(v) === (f === 'active')) && passes(v)).length;
+  const typeOptions = scheme === 'sea' ? S.shipTypes.map((t) => ({ value: t.id, label: t.name }))
+    : [{ value: 'vessels', label: 'All vessels (no terminals)' }, { value: 'inland', label: `Inland vessels (${inState.length - cruise - terminals})` }, { value: 'cruise', label: `River cruise vessels (${cruise})` }, { value: 'terminal', label: `River cruise terminals (${terminals})` }];
+  const reset = () => setCount(STEP);
   const shown = matches.slice(0, count);
   const canSave = !!ship && ship.name.trim().length >= 2 && !!ship.type && ship.ref.trim().length >= 3 && (ship.companyId !== 'new' ? !!ship.companyId : ship.newCompany.trim().length >= 2);
 
   return (
     <>
-      <PageHead icon="ship" title={S.units} sub={`The ${S.name.toLowerCase()} ${S.unit.toLowerCase()} register. The ${S.unit.toLowerCase()} type recorded here decides which checklist is used.`}
+      <PageHead icon="ship" title={S.units} sub={`The ${S.name.toLowerCase()} ${S.unit.toLowerCase()} register. The ${S.unit.toLowerCase()} type recorded here decides which checklist is used. Click a row for the ${S.unit.toLowerCase()}'s data, ${S.audits.toLowerCase()}, documents, certificates and invoices.`}
         admin={manage ? <button className="btn primary" onClick={() => { setTried(false); setDraftContacts([]); setDetails({}); setShip(blank()); }}>Register {S.unit.toLowerCase()}</button> : null} />
 
       {ship ? (
@@ -244,42 +260,46 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
         </Modal>
       ) : null}
 
-      <div className="toolbar"><div className="seg" role="group" aria-label="Status">{FILTERS.map(([id, label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? 'on' : ''} onClick={() => { setFilter(id); setCount(STEP); }}>{label}</button>)}</div>
-        <select className="input co-type" id="shtype" aria-label={scheme === 'sea' ? 'Ship type' : 'Vessels or terminals'} value={type} onChange={(e) => { setType(e.target.value); setCount(STEP); }}>
-          {scheme === 'sea' ? <><option value="all">All ship types</option>{S.shipTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</>
-            : <><option value="all">Vessels and terminals</option><option value="vessels">All vessels (no terminals)</option><option value="inland">Inland vessels ({inState.length - cruise - terminals})</option><option value="cruise">River cruise vessels ({cruise})</option><option value="terminal">River cruise terminals ({terminals})</option></>}
-        </select>
-        {seesCerts ? <select className="input co-type" id="shcert" aria-label="Certified" value={held} onChange={(e) => { setHeld(e.target.value as typeof held); setCount(STEP); }}>
-          <option value="all">Certified or not</option><option value="yes">Certified</option><option value="no">Not certified</option>
-        </select> : null}
-        <input className="input" id="shq" aria-label={`Search ${S.units.toLowerCase()}`} placeholder={`Search ${S.units.toLowerCase()}, ${S.idLabel}, company`} value={q} onChange={(e) => { setQ(e.target.value); setCount(STEP); }} /></div>
-      <div className="tablewrap">
-        <table>
-          <thead><tr><th>{S.unit}</th>{seesCerts ? <th>Certified</th> : null}<th>Type</th><th>{S.idLabel}</th><th>Company</th><th>Contact</th><th>Number of {S.audits.toLowerCase()}</th><th>Last {S.audit.toLowerCase()} result</th><th className="pin"><span className="sr-only">Actions</span></th></tr></thead>
+      <ListToolbar count={`${matches.length} ${matches.length === 1 ? S.unit.toLowerCase() : S.units.toLowerCase()}`}
+        onClear={filter !== 'active' || type !== 'all' || held !== 'all' || q ? () => { setFilter('active'); setType('all'); setHeld('all'); setQ(''); reset(); } : undefined}>
+        <SearchField value={q} onChange={(v) => { setQ(v); reset(); }} placeholder={`Search ${S.unit.toLowerCase()}, ${S.idLabel} or company`} label={`Search ${S.units.toLowerCase()}`} />
+        <Segments label="Status" value={filter} onChange={(v) => { setFilter(v); reset(); }} options={FILTERS.map(([id, label]) => ({ id, label, count: countOf(id) }))} />
+        <FilterChip label={scheme === 'sea' ? 'Ship type' : 'Kind'} value={type === 'all' ? '' : type} onChange={(v) => { setType(v || 'all'); reset(); }} options={typeOptions} />
+        {seesCerts ? <FilterChip label="Certificate" value={held === 'all' ? '' : held} onChange={(v) => { setHeld((v || 'all') as typeof held); reset(); }} options={[{ value: 'yes', label: 'Certified' }, { value: 'no', label: 'Not certified' }]} /> : null}
+      </ListToolbar>
+      <div className="tablewrap rl">
+        <table className="ux-ships">
+          <thead><tr><th>{S.unit}</th><th>Company</th>{seesCerts ? <th>Certificate</th> : null}<th>Contacts</th><th className="pin"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {shown.map((v) => {
-              const audits = sd.audits.filter((a) => a.vesselId === v.id);
-              const last = audits.find((a) => a.status === 'Approved' || a.status === 'Submitted');
-              const cl = last ? sd.checklists.find((c) => c.id === last.checklistId) : undefined;
-              const r = last && cl ? scoreAudit(scheme, ix, cl, last, v) : null;
               const rv = v as RegisterVessel;
+              const co = companyOf(rv);
+              const own = contactsOf(rv);
+              const via = own.find((x) => x.main) ?? own[0] ?? mainOf(co);
               return (
-                <tr key={v.id}>
-                  <td style={{ fontWeight: 600 }}><button type="button" className="linkish" style={{ background: 'none', border: 0, padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--brand)', cursor: 'pointer', textAlign: 'left' }} title={`${S.unit} data, checklists, documents${seesCerts ? ', certificates' : ''} and invoices of ${v.name}`} onClick={() => setDocsOf(v)}>{v.name}</button>{isActive(v) ? null : <> <StatusBadge state="inactive" /></>}{wasteOnly.has(v.id) ? <> <span className="pill neutral" title="Only in the Ship Waste module, not in Green Award certification">Ship Waste only</span></> : null}</td>
-                  {seesCerts ? <td><CertifiedBadge is={cert.ship(v)} />{cert.ship(v).issued ? <div className="small muted">issued {fmtDate(cert.ship(v).issued!)}</div> : null}</td> : null}
-                  <td>{typeName(S, v.type)}</td>
-                  <td className="mono small">{v.ref}</td>
-                  <td>{(() => { const co = companyOf(rv); return co ? <Link href={routes.companies(scheme, co.id)} title={`Open ${co.name} in Companies`}>{co.name}</Link> : v.company; })()}</td>
-                  <td>{(() => { const own = contactsOf(rv).find((x) => x.main) ?? contactsOf(rv)[0]; const via = own ?? mainOf(companyOf(rv)); return via ? <>{via.name}{own ? null : <span className="muted small"> · company</span>}</> : <span className="muted">–</span>; })()}</td>
-                  <td className="num">{audits.length}</td>
-                  <td>{r ? <span className={`pill ${r.tone}`}>{r.result}</span> : <span className="muted">–</span>}</td>
-                  <td className="pin" style={{ whiteSpace: 'nowrap' }}>
-                    {manage ? <button className="btn sm" aria-label={`Edit ${v.name}`} onClick={() => edit(rv)}>Edit</button> : null}
+                <tr key={v.id} className="ux-click" onClick={() => setDocsOf(v)}>
+                  <td data-label={S.unit}>
+                    <div className="ux-one"><button type="button" className="ux-rowlink" title={`${S.unit} data, checklists, documents${seesCerts ? ', certificates' : ''} and invoices of ${v.name}`} onClick={(e) => { e.stopPropagation(); setDocsOf(v); }}>{v.name}</button>
+                      {isActive(v) ? null : <> <StatusBadge state="inactive" /></>}{wasteOnly.has(v.id) ? <> <span className="pill neutral" title="Only in the Ship Waste module, not in Green Award certification">Ship Waste only</span></> : null}</div>
+                    <div className="small muted ux-one">{typeName(S, v.type)} · {v.type === 'terminal' ? 'Site' : S.idLabel} <span className="mono">{v.ref}</span></div>
+                  </td>
+                  <td data-label="Company"><div className="ux-one">{co ? <Link href={routes.companies(scheme, co.id)} title={`Open ${co.name} in Companies`} onClick={(e) => e.stopPropagation()}>{co.name}</Link> : v.company}</div></td>
+                  {seesCerts ? <td data-label="Certificate"><CertPill is={cert.ship(v)} /></td> : null}
+                  <td data-label="Contacts">{via ? (
+                    <span className={`ux-contact${own.length ? '' : ' muted'}`} title={`${via.name}${via.email ? ` · ${via.email}` : ''}${own.length ? '' : ' (company contact)'}`} aria-label={`Contact: ${via.name}${own.length ? '' : ', company contact'}`}>
+                      <Icon n={own.length ? 'users' : 'building'} s={16} />{own.length > 1 ? <span className="small">{own.length}</span> : null}
+                    </span>) : <span className="muted">–</span>}</td>
+                  <td data-label="" className="pin actions">
+                    {manage ? <button className="btn sm" aria-label={`Edit ${v.name}`} onClick={(e) => { e.stopPropagation(); edit(rv); }}>Edit</button> : null}
+                    <RowMenu label={`More actions for ${v.name}`} items={[
+                      { label: `Open ${S.unit.toLowerCase()} details`, onSelect: () => setDocsOf(v) },
+                      co ? { label: 'Open company', href: routes.companies(scheme, co.id) } : null,
+                    ]} />
                   </td>
                 </tr>
               );
             })}
-            {!shown.length ? <tr><td colSpan={9} className="empty">{S.vessels.length ? `No ${S.units.toLowerCase()} match your search and filters.` : `No ${S.units.toLowerCase()} registered yet.`}</td></tr> : null}
+            {!shown.length ? <tr><td data-label="" colSpan={seesCerts ? 5 : 4} className="empty">{S.vessels.length ? `No ${S.units.toLowerCase()} match your search and filters.` : `No ${S.units.toLowerCase()} registered yet.`}</td></tr> : null}
           </tbody>
         </table>
       </div>

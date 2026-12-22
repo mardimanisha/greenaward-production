@@ -46,6 +46,14 @@ export const roleName = (id: RoleId, schemes: readonly SchemeKey[] = []) => {
   if (id === 'surveyor' && schemes.length === 1) return `Surveys and Office Audits (${schemes[0] === 'inland' ? 'Inspector Inland Shipping' : 'Surveyor'})`;
   return ROLES.find((r) => r.id === id)?.name ?? id;
 };
+/**
+ * For lists: the job title first, the department apart (shown muted). "Management (Certification Manager)" gives
+ * { title: 'Certification Manager', department: 'Management' }; a role without a title gives its name and no department.
+ */
+export const roleDisplay = (id: RoleId, schemes: readonly SchemeKey[] = []): { title: string; department?: string } => {
+  const m = /^(.*) \((.*)\)$/.exec(roleName(id, schemes));
+  return m ? { title: m[2], department: m[1] } : { title: roleName(id, schemes) };
+};
 /** Roles staff can ask for when they sign up. Administrator is only ever given by another administrator. */
 /** Roles shown in the console's lists right now (see role-visibility.ts). */
 export const VISIBLE_ROLES = ROLES.filter((r) => !isHiddenRole(r.id));
@@ -83,7 +91,7 @@ export interface StaffUser {
 export const inviteToken = (u: StaffUser) => u.inviteToken ?? `inv_${encodeURIComponent(u.email.trim().toLowerCase())}`;
 
 const SEED: StaffUser[] = [
-  { id: 's1', name: 'Manisha Mardi', email: ADMIN_EMAIL, roles: ['admin'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: '2026-01-12', lastSignIn: TODAY },
+  { id: 's1', name: 'Sample Administrator', email: 'admin@example.org', roles: ['admin'], schemes: ['sea', 'inland'], status: 'Active', invitedAt: '2026-01-12', lastSignIn: TODAY },
   { id: 's2', name: 'Sofia Marino', email: 'sofia.marino@example.org', roles: ['cert-manager'], schemes: ['sea'], status: 'Active', invitedAt: '2026-01-12', lastSignIn: '2026-11-23' },
   { id: 's3', name: 'Rahul Menon', email: 'rahul.menon@example.org', roles: ['surveyor'], schemes: ['sea'], status: 'Active', invitedAt: '2026-02-03', lastSignIn: '2026-11-21' },
   { id: 's4', name: 'Grace Okafor', email: 'grace.okafor@example.org', roles: ['surveyor'], schemes: ['sea'], status: 'Active', invitedAt: '2026-02-03', lastSignIn: '2026-11-18' },
