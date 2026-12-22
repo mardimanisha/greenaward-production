@@ -331,7 +331,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                   <span className="small muted">The client may use them while the certificate is valid. The email explains this.</span>
                 </div>
                 <div className="chips">
-                  {dispatch(review) ? <span className="pill status good">Reviewed {fmtDate(dispatch(review)!.reviewed)}</span> : <button className="btn primary" disabled={busy} onClick={() => markReviewed(review)}>Mark as reviewed</button>}
+                  {dispatch(review) ? <span className="pill status good">Reviewed {fmtDate(dispatch(review)!.reviewed)}</span> : issue ? <button className="btn primary" disabled={busy} onClick={() => markReviewed(review)}>Mark as reviewed</button> : null}
                   <button className="btn" onClick={() => certPrint.print(sheetOf(review))}>Print or save as PDF</button>
                   {remote ? <button className="btn" onClick={() => download(review)}>Download PDF</button> : null}
                   <button className="btn ghost" onClick={() => setReview(null)}>Close</button>

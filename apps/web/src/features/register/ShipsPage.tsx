@@ -17,7 +17,7 @@ import { addContact, changeContact, removeContact } from '@/lib/contacts';
 import { useOps } from '@/lib/ops-store';
 import { isActive, addVesselContact, createCompany, createVessel, getVessel, registerTools, removeVesselContact, updateVessel, updateVesselContact, type ContactInfo, type ContactInput, type RegisterVessel, type VesselInput } from '@/lib/api-data';
 import { useLocalRegister } from '@/lib/register-local';
-import { SHIP_FIELDS } from '@/lib/ship-details';
+import { SHIP_GROUPS } from '@/lib/ship-details';
 import { wasteOnlyShips } from '@/lib/ship-waste';
 import { SAMPLE_WASTE } from '@/lib/ship-waste-sample';
 import { fmtDate, realToday } from '@/lib/format';
@@ -220,14 +220,16 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
           </div>
           <details open={!!ship.id} style={{ margin: '4px 0 12px' }}>
             <summary><b>More {S.unit.toLowerCase()} data</b> <span className="small muted">as in the Access database</span></summary>
-            <div className="rg-two" style={{ marginTop: 10 }}>
-              {SHIP_FIELDS[scheme].map((fd) => (
+            {SHIP_GROUPS[scheme].map((g) => <section key={g.title} style={{ marginTop: 12 }}><h3 className="small">{g.title}</h3>
+            <div className="rg-two" style={{ marginTop: 6 }}>
+              {g.fields.map((fd) => (
                 <div className="field" key={fd.key}><label htmlFor={`sd-${fd.key}`}>{fd.label}</label>
-                  <input className="input" id={`sd-${fd.key}`} inputMode={fd.numeric ? 'decimal' : undefined} value={details[fd.key] ?? ''}
-                    onChange={(e) => { const val = fd.numeric ? e.target.value.replace(/[^\d.,]/g, '') : e.target.value; setDetails((d) => ({ ...d, [fd.key]: val })); }} />
+                  {fd.type === 'long' ? <textarea className="input" id={`sd-${fd.key}`} rows={2} value={details[fd.key] ?? ''} onChange={(e) => { const val = e.target.value; setDetails((d) => ({ ...d, [fd.key]: val })); }} />
+                    : <input className="input" id={`sd-${fd.key}`} type={fd.type === 'date' ? 'date' : 'text'} inputMode={fd.numeric ? 'decimal' : undefined} value={details[fd.key] ?? ''}
+                      onChange={(e) => { const val = fd.numeric ? e.target.value.replace(/[^\d.,]/g, '') : e.target.value; setDetails((d) => ({ ...d, [fd.key]: val })); }} />}
                   {fd.hint ? <span className="hint">{fd.hint}</span> : null}</div>
               ))}
-            </div>
+            </div></section>)}
             {remote ? <p className="hint">These fields are kept in this browser for now; colleagues see them once the Green Award service stores them.</p> : null}
           </details>
           <VesselContacts embedded unit={S.unit} title={ship.name || S.unit.toLowerCase()} canEdit={manage} busy={busy}
@@ -253,7 +255,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
         <input className="input" id="shq" aria-label={`Search ${S.units.toLowerCase()}`} placeholder={`Search ${S.units.toLowerCase()}, ${S.idLabel}, company`} value={q} onChange={(e) => { setQ(e.target.value); setCount(STEP); }} /></div>
       <div className="tablewrap">
         <table>
-          <thead><tr><th>{S.unit}</th>{seesCerts ? <th>Certified</th> : null}<th>Type</th><th>{S.idLabel}</th><th>Company</th><th>Contact</th><th>Flag</th><th>Number of {S.audits.toLowerCase()}</th><th>Last {S.audit.toLowerCase()} result</th><th className="pin"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>{S.unit}</th>{seesCerts ? <th>Certified</th> : null}<th>Type</th><th>{S.idLabel}</th><th>Company</th><th>Contact</th><th>Number of {S.audits.toLowerCase()}</th><th>Last {S.audit.toLowerCase()} result</th><th className="pin"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {shown.map((v) => {
               const audits = sd.audits.filter((a) => a.vesselId === v.id);
@@ -263,13 +265,12 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
               const rv = v as RegisterVessel;
               return (
                 <tr key={v.id}>
-                  <td style={{ fontWeight: 600 }}><button type="button" className="linkish" style={{ background: 'none', border: 0, padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--brand)', cursor: 'pointer', textAlign: 'left' }} title={`All checklists, documents${seesCerts ? ', certificates' : ''} and invoices of ${v.name}`} onClick={() => setDocsOf(v)}>{v.name}</button>{isActive(v) ? null : <> <StatusBadge state="inactive" /></>}{wasteOnly.has(v.id) ? <> <span className="pill neutral" title="Only in the Ship Waste module, not in Green Award certification">Ship Waste only</span></> : null}</td>
+                  <td style={{ fontWeight: 600 }}><button type="button" className="linkish" style={{ background: 'none', border: 0, padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--brand)', cursor: 'pointer', textAlign: 'left' }} title={`${S.unit} data, checklists, documents${seesCerts ? ', certificates' : ''} and invoices of ${v.name}`} onClick={() => setDocsOf(v)}>{v.name}</button>{isActive(v) ? null : <> <StatusBadge state="inactive" /></>}{wasteOnly.has(v.id) ? <> <span className="pill neutral" title="Only in the Ship Waste module, not in Green Award certification">Ship Waste only</span></> : null}</td>
                   {seesCerts ? <td><CertifiedBadge is={cert.ship(v)} />{cert.ship(v).issued ? <div className="small muted">issued {fmtDate(cert.ship(v).issued!)}</div> : null}</td> : null}
                   <td>{typeName(S, v.type)}</td>
                   <td className="mono small">{v.ref}</td>
                   <td>{(() => { const co = companyOf(rv); return co ? <Link href={routes.companies(scheme, co.id)} title={`Open ${co.name} in Companies`}>{co.name}</Link> : v.company; })()}</td>
                   <td>{(() => { const own = contactsOf(rv).find((x) => x.main) ?? contactsOf(rv)[0]; const via = own ?? mainOf(companyOf(rv)); return via ? <>{via.name}{own ? null : <span className="muted small"> · company</span>}</> : <span className="muted">–</span>; })()}</td>
-                  <td>{v.flag}</td>
                   <td className="num">{audits.length}</td>
                   <td>{r ? <span className={`pill ${r.tone}`}>{r.result}</span> : <span className="muted">–</span>}</td>
                   <td className="pin" style={{ whiteSpace: 'nowrap' }}>
@@ -278,7 +279,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
                 </tr>
               );
             })}
-            {!shown.length ? <tr><td colSpan={10} className="empty">{S.vessels.length ? `No ${S.units.toLowerCase()} match your search and filters.` : `No ${S.units.toLowerCase()} registered yet.`}</td></tr> : null}
+            {!shown.length ? <tr><td colSpan={9} className="empty">{S.vessels.length ? `No ${S.units.toLowerCase()} match your search and filters.` : `No ${S.units.toLowerCase()} registered yet.`}</td></tr> : null}
           </tbody>
         </table>
       </div>

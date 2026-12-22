@@ -77,7 +77,6 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
     { label: t('nav.register'), items: [
       { id: 'companies', label: t('nav.companies'), icon: 'building', href: routes.companies(scheme), badge: companyCount, counts: 'companies' },
       { id: 'ships', label: t(`${scheme}.units`), icon: 'ship', href: routes.ships(scheme), badge: S.vessels.filter(isActive).length, counts: S.units.toLowerCase() },
-      { id: 'types', label: t(`nav.types.${scheme}`), icon: 'info', href: routes.types(scheme) },
       { id: 'incentives', label: t('nav.incentives'), icon: 'award', href: routes.incentives(scheme) },
     ] },
     { label: t('nav.insights'), items: [
@@ -91,6 +90,8 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       { id: 'matrix' as PageId, label: t('nav.matrix'), icon: 'table' as IconName, href: routes.matrix(scheme), badge: gaps || '', counts: `${S.unit.toLowerCase()} and ${S.audit.toLowerCase()} types without a checklist`, tone: 'warn' },
     ] }, { label: t('nav.administration'), items: [
       { id: 'users' as PageId, label: t('nav.users'), icon: 'users' as IconName, href: routes.users(scheme), badge: requests || '', counts: 'access requests', tone: 'warn' },
+      // Not used from day to day, so last in the menu.
+      { id: 'types' as PageId, label: t(`nav.types.${scheme}`), icon: 'info' as IconName, href: routes.types(scheme) },
     ] },
   ];
   // Certification works from the companies and ships all day: for those roles the register comes right after the overview.

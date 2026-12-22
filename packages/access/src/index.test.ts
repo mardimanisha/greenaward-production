@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { PERMISSIONS, permissionsFor, ROLE_IDS } from './index';
 
 describe('permissionsFor', () => {
-  it('gives the administrator everything', () => expect(permissionsFor(['admin']).sort()).toEqual([...PERMISSIONS].sort()));
+  it('gives the administrator everything except planning audits', () => expect(permissionsFor(['admin']).sort()).toEqual(PERMISSIONS.filter((p) => p !== 'audits.plan').sort()));
+  it('lets only surveyors, inspectors, office auditors and the certification roles plan audits', () => {
+    expect(ROLE_IDS.filter((r) => permissionsFor([r]).includes('audits.plan'))).toEqual(['cert-manager', 'cert-officer', 'surveyor', 'office-auditor']);
+  });
+  it('does not let research issue certificates', () => expect(permissionsFor(['research'])).not.toContain('certificates.issue'));
   it('adds up several roles without repeats', () => {
     const p = permissionsFor(['surveyor', 'viewer']);
     expect(p).toContain('audits.fillOwn');

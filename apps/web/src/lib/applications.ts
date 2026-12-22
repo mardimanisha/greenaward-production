@@ -49,6 +49,16 @@ export const programmeLabel = (a: Application) => (a.shipWaste ? 'Ship Waste mod
 
 export const isOpen = (a: Application) => a.status !== 'Accepted' && a.status !== 'Rejected';
 
+/** What certification checks in the initial review, before an application can be accepted. */
+export const REVIEW_STEPS: [id: string, label: string][] = [
+  ['form', 'Application form is complete'],
+  ['documents', 'Documents received and checked'],
+  ['parties', 'Company, owner and other parties checked'],
+];
+/** The ship's certification application that certification has not finished reviewing, if any. Ship Waste applications do not hold up a survey. */
+export const underReview = (applications: Application[], ref: string): Application | undefined =>
+  applications.find((a) => a.kind === 'ship' && !a.shipWaste && isOpen(a) && !!a.ship && sameShip(a.ship.number, ref));
+
 export const applicationTitle = (a: Application) => a.ship?.name ?? a.company;
 
 /** What a reviewer can do next from each status. */

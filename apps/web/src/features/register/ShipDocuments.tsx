@@ -13,7 +13,7 @@ import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
-import { SHIP_FIELDS } from '@/lib/ship-details';
+import { SHIP_GROUPS, shipFieldText } from '@/lib/ship-details';
 import type { RegisterVessel } from '@/lib/api-data';
 import { DOC_KINDS, DOC_STATE_KEY, docDone, docName, docReady } from '@/features/operations/reportKinds';
 
@@ -48,6 +48,31 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
       <h2>{vessel.name}</h2>
       <p className="small muted">{S.idLabel} {vessel.ref} · {vessel.company} · {audits.length} {(audits.length === 1 ? S.audit : S.audits).toLowerCase()}, {docCount} document{docCount === 1 ? '' : 's'} done{certs.length ? `, ${certs.length} certificate${certs.length === 1 ? '' : 's'}` : ''}{invs.length ? `, ${invs.length} invoice${invs.length === 1 ? '' : 's'}` : ''}</p>
       <p className="small muted">Emails to the client go out from the system itself (from the Green Award address, not through the client portal). The dates below show when each was sent.</p>
+      {(() => {
+        const rv = vessel as RegisterVessel;
+        const more = ops.shipDetails?.[vessel.id] ?? {};
+        const groups: { title: string; rows: [string, string][] }[] = [
+          { title: 'Register', rows: [
+            ['Name', vessel.name], [vessel.type === 'terminal' ? 'Site ID' : S.idLabel, vessel.ref], ['Type', typeName(S, vessel.type)], ['Company', vessel.company], ['Owner', rv.owner || '–'],
+            ['Flag', vessel.flag || '–'], ['Year built', rv.built ? String(rv.built) : '–'], ...(scheme === 'inland' ? [['Home port', rv.homePort || '–'] as [string, string]] : []),
+          ] },
+          ...SHIP_GROUPS[scheme].filter((g) => !g.title.startsWith('Other') || g.fields.some((f) => more[f.key])).map((g) => ({ title: g.title, rows: g.fields.map((f) => [f.label, shipFieldText(f, more[f.key])] as [string, string]) })),
+        ];
+        return (
+          <section className="card" aria-label={`${S.unit} data`} style={{ padding: 12, margin: '8px 0 12px' }}>
+            <h3 style={{ marginTop: 0 }}>{S.unit} data</h3>
+            {groups.map((g) => (
+              <div key={g.title} style={{ marginBottom: 12 }}>
+                <h4 className="small" style={{ margin: '0 0 6px' }}>{g.title}</h4>
+                <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px 16px', margin: 0 }}>
+                  {g.rows.map(([k, v]) => <div key={k}><dt className="small muted">{k}</dt><dd style={{ margin: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{v}</dd></div>)}
+                </dl>
+              </div>
+            ))}
+            <p className="small muted" style={{ margin: 0 }}>{more.updatedOn ? `Last changed by ${more.updatedBy}, ${fmtDate(more.updatedOn)}.` : `Fill in the empty fields with Edit on the ${S.units} page.`}</p>
+          </section>
+        );
+      })()}
       <section className="card" aria-label="Numbers" style={{ padding: 12, margin: '8px 0 12px' }}>
         <h3 style={{ marginTop: 0 }}>Numbers</h3>
         <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px 16px', margin: 0 }}>
@@ -59,25 +84,6 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
         </dl>
         <p className="small muted" style={{ margin: '8px 0 0' }}>Certificate and invoice numbers are given by the system in order (one series per year). The cycle code is the next survey: {scheme === 'sea' ? 'I initial, A1 and A2 annual, IM intermediate, R renewal' : 'I initial inspection, RI re-inspection'}. Search for any of these numbers in the search bar at the top.</p>
       </section>
-      {(() => {
-        const rv = vessel as RegisterVessel;
-        const more = ops.shipDetails?.[vessel.id] ?? {};
-        const rows: [string, string][] = [
-          ['Type', typeName(S, vessel.type)], ['Company', vessel.company], ...(rv.owner ? [['Owner', rv.owner] as [string, string]] : []),
-          ...(vessel.flag ? [['Flag', vessel.flag] as [string, string]] : []), ...(rv.built ? [['Year built', String(rv.built)] as [string, string]] : []),
-          ...(rv.homePort ? [['Home port', rv.homePort] as [string, string]] : []),
-          ...SHIP_FIELDS[scheme].filter((fd) => more[fd.key]).map((fd) => [fd.label, more[fd.key]] as [string, string]),
-        ];
-        return (
-          <section className="card" aria-label={`${S.unit} data`} style={{ padding: 12, margin: '0 0 12px' }}>
-            <h3 style={{ marginTop: 0 }}>{S.unit} data</h3>
-            <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px 16px', margin: 0 }}>
-              {rows.map(([k, v]) => <div key={k}><dt className="small muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></div>)}
-            </dl>
-            {more.updatedOn ? <p className="small muted" style={{ margin: '8px 0 0' }}>Last changed by {more.updatedBy}, {fmtDate(more.updatedOn)}.</p> : <p className="small muted" style={{ margin: '8px 0 0' }}>Gross tonnage and the other data from the Access database are added with Edit on the {S.units} page.</p>}
-          </section>
-        );
-      })()}
       <div className="chips" style={{ margin: '8px 0 16px' }}>
         {canOpen(user, 'vessel') ? <Link className="btn sm" href={routes.vesselReport(scheme, vessel.id, 'history')}>Benchmark and history</Link> : null}
         {canOpen(user, 'vessel') && can(user, 'certificates.view') ? <Link className="btn sm" href={routes.vesselReport(scheme, vessel.id, 'certification')}>Certification record</Link> : null}

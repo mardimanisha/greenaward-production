@@ -182,7 +182,8 @@ describe('audits', { timeout: 90_000 }, () => {
     const { shipType } = await a.t.prisma.vessel.findUniqueOrThrow({ where: { id: vesselId }, include: { shipType: true } });
     const matrix = async () => (await call('get', '/v1/sea/matrix')).body as { cells: { shipType: string; auditType: string; checklistId: string }[]; scheduled: { checklistId: string; from: string }[] };
     const inUse = async () => (await matrix()).cells.find((c) => c.shipType === shipType.code && c.auditType === auditType())!.checklistId;
-    const plan = async (plannedDate: string) => (await call('post', '/v1/sea/audits', { vesselId, auditType: auditType(), plannedDate, notifyClient: false })).body.checklistId;
+    // The administrator looks after the checklists; planning is done by the certification team.
+    const plan = async (plannedDate: string) => (await http().post('/v1/sea/audits').set('Authorization', await as(MANAGER)).send({ vesselId, auditType: auditType(), plannedDate, notifyClient: false })).body.checklistId;
     const old = await inUse();
     const items = (await call('get', '/v1/sea/bank')).body.questions.filter((q: { scope: string }) => q.scope === 'ship').slice(0, 5).map((q: { id: string }) => q.id);
     const body = { name: 'Ship survey', from: old, items, auditTypes: [auditType()], shipTypes: [shipType.code] };

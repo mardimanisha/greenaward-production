@@ -122,6 +122,10 @@ export interface OpsState {
   /** Client reminders sent, by `kind|id|milestone`. */
   remindersSent?: Record<string, { on: string; by: string; to: string }>;
   wasteListsSent: { on: string; by: string; to: string }[];
+  /** Job title of a staff member, by email address. */
+  jobTitles?: Record<string, string>;
+  /** What certification ticked in the initial review of an application, by application id. */
+  initialReviews?: Record<string, { done: string[]; by: string; on: string }>;
   /** Certificate id → extra events added in the console. */
   certEvents: Record<string, { date: string; kind: 'Extension' | 'Date change' | 'Revoked' | 'Issued' | 'Level change'; note: string;
     /** Level change: the new level and Platinum labels. */

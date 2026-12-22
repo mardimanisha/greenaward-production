@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { apiDownload } from '@gaf/auth';
 import { useDialog } from '@/components/use-dialog';
-import { applicationStatusLabel, applicationTitle, applicationTone, isOpen, needsNote, sameShip, NEXT_STATUSES, type Application, type ApplicationStatus } from '@/lib/applications';
-import { fmtDate } from '@/lib/format';
+import { applicationStatusLabel, applicationTitle, applicationTone, isOpen, needsNote, sameShip, NEXT_STATUSES, REVIEW_STEPS, type Application, type ApplicationStatus } from '@/lib/applications';
+import { fmtDate, TODAY } from '@/lib/format';
+import { useOps } from '@/lib/ops-store';
+import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { money, type Invoice } from '@/lib/operations';
 import { typeName, type SchemeConfig } from '@/lib/schemes';
@@ -31,6 +33,16 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const next = NEXT_STATUSES[app.status];
+  /* The initial review: every step is ticked by certification before a ship's application can be accepted. */
+  const { user } = useWorkspace(S.key);
+  const { ops, save } = useOps();
+  const review = ops.initialReviews?.[app.id];
+  const reviewing = app.kind === 'ship' && next.includes('Accepted');
+  const reviewed = REVIEW_STEPS.every(([id]) => review?.done.includes(id));
+  const tick = (id: string) => save((o) => {
+    const done = o.initialReviews?.[app.id]?.done ?? [];
+    return { ...o, initialReviews: { ...o.initialReviews, [app.id]: { done: done.includes(id) ? done.filter((x) => x !== id) : [...done, id], by: user.name, on: TODAY } } };
+  });
   /* A river cruise terminal is a site, not a vessel. */
   const site = app.ship?.type === 'terminal';
   const vessel = app.ship ? S.vessels.find((v) => sameShip(v.ref, app.ship!.number)) : undefined;
@@ -107,6 +119,20 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
           </div>
         ) : null}
 
+        {reviewing ? (
+          <fieldset className="af-group">
+            <legend>Initial review</legend>
+            <div style={{ display: 'grid', gap: 8 }}>
+              {REVIEW_STEPS.map(([id, label]) => (
+                <label key={id} className={`af-check${review?.done.includes(id) ? ' on' : ''}`}>
+                  <input type="checkbox" checked={!!review?.done.includes(id)} disabled={!canDecide} onChange={() => tick(id)} /><span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="small muted" style={{ marginTop: 8 }}>{reviewed ? `Review complete, ${review!.by}, ${fmtDate(review!.on)}. The application can be accepted.` : `Certification ticks all ${REVIEW_STEPS.length} before the application can be accepted.${app.shipWaste ? '' : ` Until then no first ${S.audit.toLowerCase()} can be planned.`}`}</p>
+          </fieldset>
+        ) : app.kind === 'ship' && app.status === 'Accepted' && review ? <p className="small muted" style={{ margin: 0 }}>Initial review completed by {review.by}, {fmtDate(review.on)}.</p> : null}
+
         <div style={{ display: 'grid', gap: 8 }}>
           <h3>History</h3>
           {app.history.map((h, i) => (
@@ -148,7 +174,7 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
                 <button type="button" className="btn" onClick={() => { setAsking(null); setError(''); }}>Back</button>
               </>
             ) : next.map((s, i) => (
-              <button key={s} type="button" className={`btn${i === 0 ? ' primary' : ''}`} style={s === 'Rejected' ? { color: 'var(--bad)' } : undefined} disabled={busy || (s === 'Accepted' && check.otherCompany)} onClick={() => void act(s)}>
+              <button key={s} type="button" className={`btn${i === 0 ? ' primary' : ''}`} style={s === 'Rejected' ? { color: 'var(--bad)' } : undefined} disabled={busy || (s === 'Accepted' && (check.otherCompany || (reviewing && !reviewed)))} onClick={() => void act(s)}>
                 {actionLabel(app.status, s, app.kind)}
               </button>
             ))}

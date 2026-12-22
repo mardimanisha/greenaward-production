@@ -16,6 +16,8 @@ import { fmtDate, realToday, TODAY } from '@/lib/format';
 import { engineScore } from '@gaf/scoring-engine';
 import { checklistOn, inMatrix, upcoming } from '@/lib/assignments';
 import { useOps } from '@/lib/ops-store';
+import { applicationStatusLabel, underReview } from '@/lib/applications';
+import { certification } from '@/lib/certified';
 import { isActive, planAudit } from '@/lib/api-data';
 import { dueList, portOf } from '@/lib/operations';
 import { SurveyWindow, positionUrl } from '@/components/SurveyWindow';
@@ -63,6 +65,12 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   /* The survey or inspection the ship is due for, so the type to be performed is marked, with its window. */
   const dueRow = vessel ? dueList(S, sd, ops, 4000).find((r) => r.vessel.id === vessel.id) : undefined;
   const isDue = (atId: string) => !!dueRow && CYCLE[atId] === dueRow.code;
+  /* A ship moves on to its survey only once certification has finished the initial review of its application. A ship
+     that is certified already keeps its yearly surveys while a renewal application is being reviewed. */
+  const cert = certification(S, sd, ops);
+  const waiting = vessel ? underReview(sd.applications, vessel.ref) : undefined;
+  const certified = !!vessel && cert.ship(vessel).yes;
+  const blocked = (atId: string) => !!waiting && (!certified || ['initial', 'interim', 'renewal', 'reinsp'].includes(atId));
   const [team, setTeam] = useState<string[]>([]);
   const place = placeEdit ?? (usual ? { port: usual.name, cc: usual.cc } : { port: '', cc: '' });
   const placeText = formatPlace(place.port, place.cc);
@@ -95,7 +103,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const who = at ? personFor(S, at) : S.person;
   const planning = useRef(false);
   const create = async () => {
-    if (!vessel || !at || !res || !person || !placeOk || past || res.startsLater || planning.current) return;
+    if (!vessel || !at || !res || !person || !placeOk || past || res.startsLater || blocked(at) || planning.current) return;
     if (remote) {
       planning.current = true;
       // Saved in the Green Award API, which pins the checklist from the matrix and gives the reference.
@@ -143,6 +151,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
                   <div className="row"><h3>{v.name}</h3><span className="tag">{typeName(S, v.type)}</span></div>
                   <div className="small muted">{v.company}</div>
                   <div className="small mono muted">{v.type === 'terminal' ? 'Site ID' : S.idLabel} {v.ref} · {v.flag}</div>
+                  {underReview(sd.applications, v.ref) ? <div className="small" style={{ color: 'var(--warn)' }}>Initial review not completed yet</div> : null}
                   {has ? null : <div className="small" style={{ color: 'var(--warn)' }}>No checklist for this type yet</div>}
                 </button>
               );
@@ -158,11 +167,17 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             <div><b>{vessel.name}</b> <span className="muted">· {typeName(S, vessel.type)} · {vessel.company}</span></div>
             <button className="btn sm" onClick={() => setStep(1)}>Change {S.unit.toLowerCase()}</button>
           </div>
+          {waiting ? (
+            <div className="notice small" role="status">
+              <b>Initial review not completed.</b> Application {waiting.ref} of {vessel.name} is still “{applicationStatusLabel(waiting.status)}”. {certified ? `Certification has to finish the review before the renewal can be planned.${scheme === 'sea' ? ' The yearly surveys go on as usual.' : ''}` : `No ${S.audit.toLowerCase()} can be planned until certification has finished the review and accepted the application.`}{' '}
+              {can(user, 'applications.view') ? <Link href={routes.applications(scheme, waiting.id)}>Open the application</Link> : null}
+            </div>
+          ) : null}
           <div className="pick">
             {S.auditTypes.map((t) => {
               const r = resolve(t.id);
               return (
-                <button key={t.id} className={`opt${at === t.id ? ' on' : ''}`} disabled={!r} onClick={() => { setAt(t.id); setStep(3); }}>
+                <button key={t.id} className={`opt${at === t.id ? ' on' : ''}`} disabled={!r || blocked(t.id)} onClick={() => { setAt(t.id); setStep(3); }}>
                   <div className="row"><h3>{t.name}</h3>{isDue(t.id) ? <span className="pill status warn">To be performed</span> : null}</div>
                   <div className="small muted">{t.where}. {t.when}.</div>
                   {isDue(t.id) && dueRow ? <SurveyWindow from={dueRow.windowFrom} to={dueRow.windowTo} due={dueRow.due} on={TODAY} compact /> : null}

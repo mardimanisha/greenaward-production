@@ -159,7 +159,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   return (
     <>
       <PageHead icon="grid" title={p.own ? `My ${S.audits.toLowerCase()}` : opensAudits ? `${S.audit} overview` : 'Overview'} sub={`${fmtDate(TODAY)} · ${scheme === 'sea' ? 'Seagoing' : 'Inland'} scheme · ${user.role} · ${sub}`}>
-        {p.register ? <Link className="btn" href={routes.types(scheme)}><Icon n="compass" s={16} />See {S.unit.toLowerCase()} and {S.audit.toLowerCase()} types</Link> : null}
+        {p.checklists ? <Link className="btn" href={routes.types(scheme)}><Icon n="compass" s={16} />See {S.unit.toLowerCase()} and {S.audit.toLowerCase()} types</Link> : null}
         {p.plan ? <Link className="btn primary" href={routes.newAudit(scheme)}><Icon n="plus" s={16} />Plan {S.audit.toLowerCase()}</Link> : null}
       </PageHead>
 

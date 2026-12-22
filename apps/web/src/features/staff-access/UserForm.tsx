@@ -9,14 +9,15 @@ import { SCHEMES, SCHEME_KEYS } from '@/lib/schemes';
 import { ASSIGNABLE_ROLES, isAdminAccount, ROLES, roleName, VISIBLE_ROLES, type RoleId, type StaffUser } from '@/lib/staff';
 
 /** Drawer to invite a staff member, change their roles and workspaces, or review a sign-up request. */
-export function UserForm({ initial, defaultScheme, existing, onClose, onSave, onDecline }: {
-  initial: StaffUser | null; defaultScheme: SchemeKey; existing: StaffUser[]; onClose: () => void; onSave: (u: StaffUser) => void;
+export function UserForm({ initial, defaultScheme, existing, jobTitle, onClose, onSave, onDecline }: {
+  initial: StaffUser | null; defaultScheme: SchemeKey; existing: StaffUser[]; /** The job title on record. */ jobTitle?: string; onClose: () => void; onSave: (u: StaffUser, jobTitle: string) => void;
   /** Review mode only: turn the request down. */
   onDecline?: (u: StaffUser) => void;
 }) {
   const review = initial?.status === 'Requested' || initial?.status === 'Declined';
   const [name, setName] = useState(initial?.name ?? '');
   const [email, setEmail] = useState(initial?.email ?? '');
+  const [job, setJob] = useState(jobTitle ?? '');
   const [roles, setRoles] = useState<RoleId[]>(initial?.roles ?? []);
   const [schemes, setSchemes] = useState<SchemeKey[]>(initial?.schemes ?? [defaultScheme]);
   const [error, setError] = useState('');
@@ -33,7 +34,7 @@ export function UserForm({ initial, defaultScheme, existing, onClose, onSave, on
     if (!schemes.length) return setError('Choose at least one scheme.');
     onSave(initial
       ? { ...initial, name: name.trim(), roles, schemes, ...(review ? { status: 'Active' as const } : {}) }
-      : { id: `s-${email.trim().toLowerCase()}`, name: name.trim(), email: email.trim(), roles, schemes, status: 'Invited', invitedAt: TODAY });
+      : { id: `s-${email.trim().toLowerCase()}`, name: name.trim(), email: email.trim(), roles, schemes, status: 'Invited', invitedAt: TODAY }, job.trim());
   };
 
   return (
@@ -52,6 +53,7 @@ export function UserForm({ initial, defaultScheme, existing, onClose, onSave, on
         ) : null}
         <div className="field"><label htmlFor="u-name">Full name (required)</label><input className="input" id="u-name" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div className="field"><label htmlFor="u-email">Work email{initial ? '' : ' (required)'}</label><input className="input" id="u-email" type="email" autoComplete="off" value={email} disabled={!!initial} onChange={(e) => setEmail(e.target.value)} /></div>
+        <div className="field"><label htmlFor="u-job">Job title</label><input className="input" id="u-job" autoComplete="off" maxLength={80} placeholder="For example Certification Officer" value={job} onChange={(e) => setJob(e.target.value)} /><span className="hint">For information only: the roles below decide what the person can do.</span></div>
         <fieldset className="af-group">
           <legend>Roles</legend>
           <div style={{ display: 'grid', gap: 8 }}>

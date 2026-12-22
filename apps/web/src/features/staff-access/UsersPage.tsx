@@ -5,6 +5,7 @@ import type { SchemeKey } from '@gaf/checklist-schema';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
+import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { staffTwoStep } from '@gaf/auth';
 import { fmtDate, TODAY } from '@/lib/format';
@@ -18,6 +19,9 @@ const TONE: Record<StaffStatus, string> = { Active: 'good', Invited: 'warn', Req
 export function UsersPage({ scheme }: { scheme: SchemeKey }) {
   const { S, user, toast } = useWorkspace(scheme);
   const { users, save, error } = useStaff();
+  /* Job titles are kept here until the Green Award service stores them with the account. */
+  const { ops, save: saveOps } = useOps();
+  const jobOf = (u: StaffUser) => ops.jobTitles?.[u.email.toLowerCase()];
   /** Something that takes access away, waiting for a yes. */
   const [asking, setAsking] = useState<{ kind: 'deactivate' | 'decline' | 'delete' | 'reset'; u: StaffUser } | null>(null);
   /** Shows the message only once the change is saved. When it is refused, the banner at the top says why. */
@@ -42,13 +46,14 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
 
   const remove = (u: StaffUser) => commit((list) => list.filter((x) => x.id !== u.id), `Deleted ${u.name}.`);
 
-  const onSave = async (u: StaffUser) => {
+  const onSave = async (u: StaffUser, jobTitle?: string) => {
     const before = users.find((x) => x.id === u.id);
     const approved = !!before && (before.status === 'Requested' || before.status === 'Declined') && u.status === 'Active';
     const next = approved ? { ...u, decidedBy: user.name, decidedAt: TODAY } : u;
     setEditing(null);
     const ok = await commit((list) => (before ? list.map((x) => (x.id === u.id ? next : x)) : [...list, next]), approved ? `Approved ${u.name}. They can now sign in to ${u.schemes.map((k) => SCHEMES[k].name).join(' and ')}.`
       : before ? `Saved ${u.name}. New roles apply at their next sign-in.` : `Invitation created for ${u.email}. The link works for 7 days.`);
+    if (ok && jobTitle !== undefined) saveOps((o) => ({ ...o, jobTitles: { ...o.jobTitles, [u.email.trim().toLowerCase()]: jobTitle } }));
     if (ok && !before) setLinkFor(u.email.toLowerCase());
   };
   // The newest invitation: its link is shown at the top (the token arrives from the API a moment after saving).
@@ -137,7 +142,7 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
           <tbody>
             {shown.map((u) => (
               <tr key={u.id}>
-                <td><div style={{ fontWeight: 600 }}>{u.name}{isMe(u) ? <span className="small muted"> (you)</span> : null}</div><div className="small muted">{u.email}</div></td>
+                <td><div style={{ fontWeight: 600 }}>{u.name}{isMe(u) ? <span className="small muted"> (you)</span> : null}</div>{jobOf(u) ? <div className="small">{jobOf(u)}</div> : null}<div className="small muted">{u.email}</div></td>
                 <td><div className="chips">{u.roles.map((r) => <span key={r} className="tag">{roleName(r, u.schemes)}</span>)}</div></td>
                 <td className="small">{u.schemes.map((k) => SCHEMES[k].name).join(', ')}</td>
                 <td><span className={`pill status ${TONE[u.status]}`}>{u.status}</span>{u.status === 'Invited' ? <div className="small muted">since {fmtDate(u.invitedAt)}</div> : null}{u.status === 'Declined' && u.decidedBy ? <div className="small muted">by {u.decidedBy}</div> : null}</td>
@@ -170,7 +175,7 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
           {ASK[asking.kind].text(asking.u.name)}
         </ConfirmDialog>
       ) : null}
-      {editing ? <UserForm initial={editing === 'new' ? null : editing} defaultScheme={scheme} existing={users} onClose={() => setEditing(null)} onSave={(u) => void onSave(u)} onDecline={(u) => setAsking({ kind: 'decline', u })} /> : null}
+      {editing ? <UserForm initial={editing === 'new' ? null : editing} defaultScheme={scheme} existing={users} jobTitle={editing === 'new' ? undefined : jobOf(editing)} onClose={() => setEditing(null)} onSave={(u, job) => void onSave(u, job)} onDecline={(u) => setAsking({ kind: 'decline', u })} /> : null}
     </>
   );
 }

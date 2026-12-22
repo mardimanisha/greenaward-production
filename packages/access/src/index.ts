@@ -46,7 +46,8 @@ export const PERMISSIONS: Permission[] = [
 const FIELD: Permission[] = ['audits.plan', 'audits.fillOwn', 'findings.view', 'register.view', 'planning.own', 'reports.write', 'library.view'];
 
 export const ROLE_PERMISSIONS: Record<RoleId, Permission[]> = {
-  admin: PERMISSIONS,
+  /* The administrator manages users, checklists and settings; planning is for the surveyors, inspectors, auditors and the certification team. */
+  admin: PERMISSIONS.filter((p) => p !== 'audits.plan'),
   'cert-manager': ['applications.view', 'applications.decide', 'audits.plan', 'audits.viewAll', 'audits.review', 'findings.view', 'register.view', 'register.manage', 'results.view',
     'library.view', 'certificates.view', 'certificates.issue', 'certificates.ghg', 'invoices.view', 'invoices.manage'],
   'cert-officer': ['applications.view', 'applications.decide', 'audits.plan', 'audits.viewAll', 'findings.view', 'register.view', 'register.manage', 'library.view', 'certificates.view', 'certificates.issue', 'certificates.ghg', 'invoices.view'],
