@@ -171,7 +171,7 @@ main.page:focus{outline:none}
 .rowmenu{position:relative;display:inline-flex;vertical-align:middle}
 .rowmenu-btn{border:1px solid var(--btn-line,#9AAABF);background:var(--surface);color:var(--muted);border-radius:7px;width:30px;height:28px;display:grid;place-items:center}
 .rowmenu-btn:hover,.rowmenu-btn[aria-expanded=true]{border-color:var(--brand);color:var(--brand-ink)}
-.rowmenu-list{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:210px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 34px rgba(0,0,0,.18);padding:5px;display:grid;gap:1px;text-align:left}
+.rowmenu-list{position:fixed;z-index:60;min-width:210px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 34px rgba(0,0,0,.18);padding:5px;display:grid;gap:1px;text-align:left}
 .rowmenu-item{display:grid;gap:1px;border:0;background:transparent;text-align:left;padding:7px 10px;border-radius:7px;font-size:13.5px;color:var(--ink);text-decoration:none;white-space:nowrap}
 .rowmenu-item:hover,.rowmenu-item:focus-visible{background:var(--nav-active);outline:none}
 .rowmenu-item.danger{color:var(--bad)}
