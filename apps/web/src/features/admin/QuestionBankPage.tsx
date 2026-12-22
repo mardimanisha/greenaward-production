@@ -6,7 +6,7 @@ import { applies, elKey, secKey, type Element, type Question, type SchemeKey, ty
 import { Icon } from '@/components/Icon';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { InfoTip } from '@/components/InfoTip';
-import { FilterChip, ListToolbar, SearchField } from '@/components/ListToolbar';
+import { FilterChip, ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { RowMenu } from '@/components/RowMenu';
 import { PageHead } from '@/components/PageHead';
 import { UnsavedNotice } from '@/components/UnsavedNotice';
@@ -124,9 +124,7 @@ export function QuestionBankPage({ scheme }: { scheme: SchemeKey }) {
         <SearchField value={q} onChange={(v) => filter(() => setQ(v))} placeholder="Search code or text" label="Search requirements" />
         {sea ? (
           <>
-            <div className="seg lt-seg" role="group" aria-label="Scope">
-              {S.scopes.map((s) => <button key={s.id} type="button" className={scope === s.id ? 'on' : ''} aria-pressed={scope === s.id} onClick={() => filter(() => { setScope(s.id); setSec('all'); })}>{s.name}</button>)}
-            </div>
+            <Segments label="Scope" value={scope} onChange={(v) => filter(() => { setScope(v); setSec('all'); })} options={S.scopes.map((s) => ({ id: s.id, label: s.name }))} />
             <FilterChip label="Part" value={part === 'all' ? '' : part} onChange={(v) => filter(() => { setPart(v || 'all'); setSec('all'); })} options={S.parts.map((p) => ({ value: p.id, label: p.name }))} />
           </>
         ) : null}
