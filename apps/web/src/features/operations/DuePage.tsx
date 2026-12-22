@@ -129,14 +129,20 @@ export function DuePage({ scheme }: { scheme: SchemeKey }) {
       <p className="small muted" style={{ margin: '0 0 8px' }}>Window: {scheme === 'sea' ? 'annual and intermediate surveys from 3 months before to 3 months after the due date; initial and renewal surveys in the 3 months up to the due date' : 'the 3 months up to the due date'}. The coloured part is the window, the line is the due date and the marker is today (or the planned date).</p>
       <div className="tablewrap">
         <table>
-          <thead><tr><th>{S.unit}</th><th>Port</th><th>{scheme === 'sea' ? 'Survey' : 'Inspection'} type</th><th>Due</th><th>{scheme === 'sea' ? 'Survey' : 'Inspection'} window</th><th>Certificate issued</th><th>Status</th>{inland ? <><th title="The client applies again or confirms before the inspection is planned">Client confirmation</th><th>Internal comments</th></> : null}<th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>{S.unit}</th><th><span className="sr-only">Actions</span></th><th>Port</th><th>{scheme === 'sea' ? 'Survey' : 'Inspection'} type</th><th>Due</th><th>{scheme === 'sea' ? 'Survey' : 'Inspection'} window</th><th>Certificate issued</th><th>Status</th>{inland ? <><th title="The client applies again or confirms before the inspection is planned">Client confirmation</th><th>Internal comments</th></> : null}</tr></thead>
           <tbody>
             {shown.slice(0, rows.shown).map((r) => {
               const st = dueState(r);
               return (
                 <tr key={r.vessel.id}>
                   <td><div style={{ fontWeight: 600 }}>{r.vessel.name}</div><div className="small muted">{r.vessel.company}{r.vessel.ref ? ` · ${r.vessel.ref}` : ''}</div>
-                    {r.vessel.ref ? <a className="small" href={positionUrl(r.vessel.ref, r.vessel.name)} target="_blank" rel="noopener noreferrer" title="Current position on a public AIS map (opens in a new tab)">Where is it now?</a> : null}</td>
+                    {r.vessel.ref ? <a className="small" href={positionUrl(r.vessel.ref, r.vessel.name)} target="_blank" rel="noopener noreferrer" title="Where it is now, on the public MarineTraffic map (opens in a new tab)" aria-label={`Where ${r.vessel.name} is now, on a map (opens in a new tab)`}>Map</a> : null}</td>
+                  {/* Right after the name: the table is wide, and planning is what people come here for. */}
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {r.planned ? <><Link className="btn sm ghost" href={routes.brief(scheme, r.planned.id)}>{briefName(S, r.planned)}</Link>{inland && mayMove(r.planned) ? <> <button className="btn sm" onClick={() => setMoving(r.planned!)}>Replan</button></> : null}</>
+                      : planner ? <Link className="btn sm" href={routes.newAudit(scheme, r.vessel.id)}>Plan</Link>
+                      : <span className="small muted">Not planned yet</span>}
+                  </td>
                   <td className="small">{r.port}</td>
                   <td><span className="tag mono" title={r.kind}>{r.code}</span><div className="small muted">{r.kind}</div></td>
                   <td className="num small nowrap">{fmtDate(r.due)} <span className="muted">({relDays(r.due)})</span></td>
@@ -153,11 +159,6 @@ export function DuePage({ scheme }: { scheme: SchemeKey }) {
                     {comments(r).length ? <div className="small" style={{ maxWidth: 200, overflowWrap: 'anywhere' }}>{clip(comments(r)[comments(r).length - 1]!.text)}</div> : null}
                     <button className="btn sm ghost" aria-label={`Internal comments on ${r.vessel.name}`} onClick={() => setNotes(r.vessel.id)}>{comments(r).length ? `Comments (${comments(r).length})` : 'Add comment'}</button>
                   </td> : null}
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    {r.planned ? <><Link className="btn sm ghost" href={routes.brief(scheme, r.planned.id)}>{briefName(S, r.planned)}</Link>{inland && mayMove(r.planned) ? <> <button className="btn sm" onClick={() => setMoving(r.planned!)}>Replan</button></> : null}</>
-                      : planner ? <Link className="btn sm" href={routes.newAudit(scheme, r.vessel.id)}>Plan</Link>
-                      : <span className="small muted">Not planned yet</span>}
-                  </td>
                 </tr>
               );
             })}
