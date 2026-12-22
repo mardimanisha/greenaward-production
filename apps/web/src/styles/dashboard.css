@@ -7,7 +7,16 @@
 .kpi .foot{display:flex;justify-content:space-between;align-items:flex-end;gap:8px}
 .kpi .v{font-family:var(--f-display);font-size:36px;font-weight:600;line-height:1;display:flex;align-items:baseline;gap:8px;letter-spacing:-.02em}
 .kpi .v small{font-size:14px;color:var(--muted);font-weight:400;letter-spacing:0}
-.dash{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:16px;align-items:start}
+.kpis.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:1100px){.kpis.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Work on the left (three quarters), summaries on the right (one quarter); a little more for the right on a smaller screen. */
+.dash{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:1400px){.dash{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}}
+.dash-col .chart svg{max-height:300px}
+.dash-col .seg{max-width:100%;overflow-x:auto}
+.dash-col .seg button{flex:none}
+.dash-col{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start;min-width:0}
+.dash-col .sched > :first-child{min-width:0;overflow-wrap:anywhere}
 .chart{padding:12px 18px 14px}
 .chart svg{display:block;width:100%;height:auto}
 .levels{display:grid;gap:14px;padding:18px 20px}

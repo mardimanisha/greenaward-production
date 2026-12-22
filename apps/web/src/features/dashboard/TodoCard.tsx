@@ -68,7 +68,7 @@ export function TodoCard({ scheme }: { scheme: SchemeKey }) {
   const list = todos.filter((t) => group === 'all' || t.group === group);
   const count = (g: 'all' | Group) => (g === 'all' ? todos.length : todos.filter((t) => t.group === g).length);
   return (
-    <section className="card" aria-label="To do" style={{ marginBottom: 16 }}>
+    <section className="card" aria-label="To do">
       <div className="card-h">
         <div><h2>To do <span className="small muted num">{todos.length}</span></h2><p className="small muted">New applications, submitted checklists and what else waits for certification, newest first. An item disappears once it is done.</p></div>
       </div>

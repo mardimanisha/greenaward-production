@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from '@/lib/nav-progress';
-import { useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { Icon } from '@/components/Icon';
@@ -120,7 +120,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
     const cl = sd.checklists.find((c) => c.id === a.checklistId);
     return [{ a, v, r: cl ? scoreAudit(scheme, ix, cl, a, v) : null }];
   });
-  const results = scored.filter((x) => x.r && (x.a.status === 'Approved' || (p.all && x.a.status === 'Submitted')));
+  const results = scored.filter((x) => x.r && (x.a.status === 'Approved' || (p.all && x.a.status === 'Submitted'))).sort((x, y) => y.a.date.localeCompare(x.a.date));
   const progress = scored.filter((x) => x.r && x.a.status === 'In progress');
   const myProgress = scored.filter((x) => attends(x.a, user.name) && x.r && x.a.status !== 'Approved');
   /* Anyone who fills audits (also a manager who surveys) sees the ones assigned to them. */
@@ -157,6 +157,189 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
     : p.plan ? `Applications, planning${p.review ? ' and review' : ''}`
     : p.results ? 'Results and trends' : 'Overview';
 
+  /* The cards. Which column each one goes in, and in what order, is decided below. */
+  const co2Off = remote && scheme === 'inland' && (p.results || p.certs) && !p.own ? (
+    <div className="card">
+      <div className="card-h"><div><h2>CO₂ registrations</h2><p className="small muted">CO₂ registrations are not available here yet.</p></div></div>
+    </div>
+  ) : null;
+  const mineCard = showMine ? (
+    <div {...card('audits', routes.audits(scheme))}>
+      <div className="card-h">
+        <div><h2>Assigned to me</h2><p className="small muted">{myOpen.length ? `${myOpen.length} open, soonest first` : `Nothing open. New ${S.audits.toLowerCase()} appear here when they are planned for you.`}</p></div>
+        {open_('audits', routes.audits(scheme), `my ${S.audits.toLowerCase()}`)}
+      </div>
+      <div className="list">
+        {myProgress.length ? myProgress.sort((a, b) => a.a.date.localeCompare(b.a.date)).map(({ a, v, r }) => {
+          const pc = r!.total ? Math.round((r!.answered / r!.total) * 100) : 0;
+          return (
+            <Link key={a.id} className="sched" href={routes.auditSheet(scheme, a.id)}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontWeight: 600 }}>{v.name} <span className="tag">{typeName(S, v.type)}</span></div>
+                <div className="small muted">{a.ref} · {atName(S, a.auditType)} · {fmtDate(a.date)} ({relDays(a.date)})</div>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6 }}><div className="bar" style={{ flex: 1 }}><i style={{ width: `${pc}%` }} /></div><span className="small muted num">{pc}%</span></div>
+              </div>
+              <span className={`pill status ${statusTone(a.status)}`} title={statusHelp(a.status)}>{statusLabel(a.status)}</span>
+            </Link>
+          );
+        }) : <div className="muted">Nothing assigned to you.</div>}
+      </div>
+    </div>
+  ) : null;
+  const docsCard = p.own && p.write ? (
+    <div {...card('reports', routes.reports(scheme))}>
+      <div className="card-h"><div><h2>Documents to prepare</h2><p className="small muted">Agenda before, note at the end, report after approval</p></div>{open_('reports', routes.reports(scheme), 'reports')}</div>
+      <div className="list">
+        {docsTodo.slice(0, 5).map(({ a, k }) => {
+          const v = S.vessels.find((x) => x.id === a.vesselId);
+          return (
+            <Link key={`${a.id}-${k}`} className="sched" href={routes.reportDoc(scheme, a.id, k)}>
+              <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600 }}>{docName(S, a, k)}</div><div className="small muted">{v?.name} · {a.ref} · {fmtDate(a.date)}</div></div>
+              <span className="pill status warn">To do</span>
+            </Link>
+          );
+        })}
+        {!docsTodo.length ? <div className="muted">All documents are done.</div> : null}
+      </div>
+    </div>
+  ) : null;
+  const dueCard = p.plan ? (
+    <div {...card('due', dueHref)}>
+      <div className="card-h"><div><h2>Due and overdue</h2><p className="small muted">{overdue.length} overdue · {S.units.toLowerCase()} due for {scheme === 'sea' ? 'an audit or survey' : 'an inspection'} in the next six months</p></div>{open_('due', dueHref, 'the due and overdue list')}</div>
+      <div className="toolbar card-filters">
+        <select className="input" style={{ width: 'auto', padding: '4px 8px' }} aria-label="When it is due" value={dueWhen} onChange={(e) => setDueWhen(e.target.value as DueWhen)}>
+          {DUE_WHEN.map((w) => <option key={w.id} value={w.id}>{w.id === 'all' ? 'Overdue and next 6 months' : w.label}</option>)}
+        </select>
+        <select className="input" style={{ width: 'auto', padding: '4px 8px' }} aria-label={`${scheme === 'sea' ? 'Survey' : 'Inspection'} type`} value={dueType} onChange={(e) => setDueType(e.target.value)}>
+          <option value="all">All {scheme === 'sea' ? 'survey' : 'inspection'} types</option>
+          {DUE_TYPES[scheme].map((t) => <option key={t.code} value={t.code}>{t.label} ({t.code})</option>)}
+        </select>
+        <div className="seg" role="group" aria-label="Due status">
+          {(['all', ...DUE_STATES[scheme]] as const).map((s) => <button key={s} className={dueShow === s ? 'on' : ''} aria-pressed={dueShow === s} onClick={() => setDueShow(s)}>{s === 'all' ? 'All' : s}</button>)}
+        </div>
+        <span className="small muted">{dueShown.length > 5 ? `5 of ${dueShown.length}` : dueShown.length} {(dueShown.length === 1 ? S.unit : S.units).toLowerCase()}</span>
+      </div>
+      <div className="list">
+        {dueShown.slice(0, 5).map((r) => (
+          <Link key={r.vessel.id} className="sched" href={r.planned ? routes.auditSheet(scheme, r.planned.id) : routes.newAudit(scheme, r.vessel.id)} title={r.planned ? `Open the planned ${S.audit.toLowerCase()}` : `Plan the ${S.audit.toLowerCase()}`}>
+            <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600 }}>{r.vessel.name} <span className="tag mono">{r.code}</span></div><div className="small muted">{r.port} · due {fmtDate(r.due)} ({relDays(r.due)})</div></div>
+            <span className={`pill status ${DUE_TONE[dueState(r)]}`}>{dueState(r)}</span>
+          </Link>
+        ))}
+        {!dueShown.length ? <div className="muted">{dueRange.length ? 'Nothing matches these filters.' : 'Nothing due in the next six months.'}</div> : null}
+        {dueShown.length > 5 && canOpen(user, 'due') ? <Link className="small" href={dueHref}>See all {dueShown.length} on the Due and overdue page</Link> : null}
+      </div>
+    </div>
+  ) : null;
+  const invoiceCard = p.inv ? (
+    <div {...card('invoices', routes.invoices(scheme))}>
+      <div className="card-h"><div><h2>Invoices</h2><p className="small muted">{p.invManage ? 'Raise, export to finance, mark paid' : 'Read only'}</p></div>{open_('invoices', routes.invoices(scheme), 'invoices')}</div>
+      <div className="list">
+        {(['To raise', 'Raised', 'Exported to finance', 'Paid'] as const).map((st) => {
+          const list = invs.filter((i) => i.status === st);
+          return <Link key={st} className="sched" href={routes.invoices(scheme)}><div><b>{st}</b><div className="small muted">{list.length} invoice{list.length === 1 ? '' : 's'}</div></div><span className="num">{money(list.reduce((a, i) => a + i.net + i.vat, 0))}</span></Link>;
+        })}
+      </div>
+    </div>
+  ) : null;
+  const amendCard = p.invManage && !p.issue ? (
+    <div {...card('certificates', routes.certificates(scheme))}>
+      <div className="card-h"><div><h2>Amendments this month</h2><p className="small muted">Certificate changes for incentive providers</p></div>{open_('certificates', routes.certificates(scheme), 'certificates')}</div>
+      <div className="list">
+        <div className="sched"><div><b>{amend.length} change{amend.length === 1 ? '' : 's'}</b><div className="small muted">{amend.slice(0, 3).map((x) => x.change).join(', ') || 'Nothing changed yet'}</div></div>{(S.amendmentsSent ?? ops.amendments)[TODAY.slice(0, 7)] ? <span className="pill status good">Sent</span> : <span className="pill status warn">Not sent</span>}</div>
+      </div>
+    </div>
+  ) : null;
+  const co2Card = scheme === 'inland' && (p.results || p.certs) && !p.own && !remote ? (
+    <div {...card('co2', routes.co2(scheme))}>
+      <div className="card-h"><div><h2>CO₂ registrations</h2><p className="small muted">From engine data on inspections (indicative)</p></div>{open_('co2', routes.co2(scheme), 'CO₂ registrations')}</div>
+      <div className="list">
+        {co2.map((r) => <div key={r.audit.id} className="sched"><div><b>{r.vessel.name}</b><div className="small muted">{r.fuels.join(', ')}</div></div><span className="num">{r.tonnes} t / yr</span></div>)}
+        {!co2.length ? <div className="muted">No engine data yet.</div> : null}
+      </div>
+    </div>
+  ) : null;
+  const chartCard = p.results ? (
+    <div {...card('statistics', routes.statistics(scheme))}>
+      <div className="card-h"><div><h2>{S.audits} completed</h2><p className="small muted">Trailing 12 months · {hist.reduce((a, b) => a + b, 0)} total</p></div>{open_('statistics', routes.statistics(scheme), 'statistics')}</div>
+      <div className="chart"><BarChart data={hist} labels={months} label={`${S.audits} completed per month, trailing 12 months`} /></div>
+    </div>
+  ) : null;
+  const resultsCard = p.results ? (
+    <div {...card('audits', routes.audits(scheme))}>
+      <div className="card-h"><div><h2>Latest results</h2><p className="small muted">{p.all ? `Submitted and approved ${S.audits.toLowerCase()}` : `Approved ${S.audits.toLowerCase()}`}</p></div>{open_('audits', routes.audits(scheme), S.audits.toLowerCase())}</div>
+      <div className="list">
+        {results.length ? results.slice(0, 5).map(({ a, v, r }) => {
+          const row = (
+            <>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600 }}>{v.name}</div>
+                <div className="small muted">{atName(S, a.auditType)} · {scheme === 'sea' ? `${r!.score} / ${r!.max} pts` : `List A ${r!.engine?.score ?? 0} · List B ${r!.score}`}</div>
+              </div>
+              <span className={`pill ${r!.tone}`}>{r!.result}</span>
+            </>
+          );
+          return seesAudit(user, a)
+            ? <Link key={a.id} className="sched" href={routes.auditSheet(scheme, a.id)}>{row}</Link>
+            : <div key={a.id} className="sched">{row}</div>;
+        }) : <div className="muted">No results yet.</div>}
+      </div>
+    </div>
+  ) : null;
+  const scheduleCard = p.all ? (
+    <div {...card('audits', routes.audits(scheme))}>
+      <div className="card-h">
+        <div><h2>{S.audit} schedule</h2><p className="small muted">Next planned {S.audits.toLowerCase()}</p></div>
+        {open_('audits', routes.audits(scheme), S.audits.toLowerCase())}
+      </div>
+      <div className="list">
+        {schedule.length ? schedule.slice(0, 5).map((a) => {
+          const v = S.vessels.find((x) => x.id === a.vesselId);
+          if (!v) return null;
+          return (
+            <Link key={a.id} className="sched" href={routes.auditSheet(scheme, a.id)}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600 }}>{v.name} <span className="tag mono">{scheme === 'sea' ? 'SEA' : 'INL'}</span></div>
+                <div className="small muted">{a.ref} · {atName(S, a.auditType)} · {a.person}</div>
+              </div>
+              <div style={{ textAlign: 'right', flex: 'none' }}><div className="num">{fmtDate(a.date)}</div><div className="small muted">{relDays(a.date)}</div></div>
+            </Link>
+          );
+        }) : <div className="muted">Nothing planned.</div>}
+      </div>
+    </div>
+  ) : null;
+  const progressCard = p.all ? (
+    <div {...card('audits', routes.audits(scheme))}>
+      <div className="card-h"><h2>In progress <span className="small muted num">{progress.length}</span></h2>{open_('audits', routes.audits(scheme), `${S.audits.toLowerCase()} in progress`)}</div>
+      <div className="list">
+        {progress.length ? progress.slice(0, 5).map(({ a, v, r }) => {
+          const pc = r!.total ? Math.round((r!.answered / r!.total) * 100) : 0;
+          return (
+            <Link key={a.id} className="prog" href={routes.auditSheet(scheme, a.id)}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                <b>{v.name}</b><span className={`pill status ${statusTone(a.status)}`} title={statusHelp(a.status)}>{statusLabel(a.status)}</span>
+              </div>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <div className="bar" style={{ flex: 1 }}><i style={{ width: `${pc}%` }} /></div><span className="small muted num">{pc}%</span>
+              </div>
+            </Link>
+          );
+        }) : <div className="muted">Nothing in progress.</div>}
+      </div>
+    </div>
+  ) : null;
+
+  /*
+   * Two columns that fill up on their own, so a short card never leaves a gap next to a long one.
+   * Wide: the work itself, most urgent first. Narrow: what is coming up, then the money and the figures.
+   */
+  const todo = p.issue && p.apps;
+  const resultsRight = todo && p.plan; // keeps the columns about as long when the due list is on the left too
+  const wide = [todo ? <TodoCard key="todo" scheme={scheme} /> : null, mineCard, dueCard, todo ? null : invoiceCard, resultsRight ? null : resultsCard, chartCard].filter(Boolean);
+  const narrow = [docsCard, scheduleCard, progressCard, todo ? invoiceCard : null, resultsRight ? resultsCard : null, amendCard, co2Card, co2Off].filter(Boolean);
+  const column = (cards: ReactNode[]) => <div className="dash-col">{cards.map((c, i) => <Fragment key={i}>{c}</Fragment>)}</div>;
+
   return (
     <>
       <PageHead icon="grid" title={p.own ? `My ${S.audits.toLowerCase()}` : opensAudits ? `${S.audit} overview` : 'Overview'} sub={`${fmtDate(TODAY)} · ${scheme === 'sea' ? 'Seagoing' : 'Inland'} scheme · ${user.role} · ${sub}`}>
@@ -164,194 +347,9 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
         {p.plan ? <Link className="btn primary" href={routes.newAudit(scheme)}><Icon n="plus" s={16} />Plan {S.audit.toLowerCase()}</Link> : null}
       </PageHead>
 
-      {/* Certification: what came in and waits for them comes first, as a to-do list. */}
-      {p.issue && p.apps ? <TodoCard scheme={scheme} /> : null}
+      {kpis.length ? <div className="kpis four">{kpis.slice(0, 4)}</div> : null}
 
-      {kpis.length ? <div className="kpis">{kpis.slice(0, 4)}</div> : null}
-
-      <div className="dash">
-        {remote && scheme === 'inland' && (p.results || p.certs) && !p.own ? (
-          <div className="card" style={{ gridColumn: '1 / -1' }}>
-            <div className="card-h"><div><h2>CO₂ registrations</h2><p className="small muted">CO₂ registrations are not available here yet.</p></div></div>
-          </div>
-        ) : null}
-
-        {showMine ? (
-          <div {...card('audits', routes.audits(scheme))} style={{ gridColumn: '1 / -1' }}>
-            <div className="card-h">
-              <div><h2>Assigned to me</h2><p className="small muted">{myOpen.length ? `${myOpen.length} open, soonest first` : `Nothing open. New ${S.audits.toLowerCase()} appear here when they are planned for you.`}</p></div>
-              {open_('audits', routes.audits(scheme), `my ${S.audits.toLowerCase()}`)}
-            </div>
-            <div className="list">
-              {myProgress.length ? myProgress.sort((a, b) => a.a.date.localeCompare(b.a.date)).map(({ a, v, r }) => {
-                const pc = r!.total ? Math.round((r!.answered / r!.total) * 100) : 0;
-                return (
-                  <Link key={a.id} className="sched" href={routes.auditSheet(scheme, a.id)}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 600 }}>{v.name} <span className="tag">{typeName(S, v.type)}</span></div>
-                      <div className="small muted">{a.ref} · {atName(S, a.auditType)} · {fmtDate(a.date)} ({relDays(a.date)})</div>
-                      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6 }}><div className="bar" style={{ flex: 1 }}><i style={{ width: `${pc}%` }} /></div><span className="small muted num">{pc}%</span></div>
-                    </div>
-                    <span className={`pill status ${statusTone(a.status)}`} title={statusHelp(a.status)}>{statusLabel(a.status)}</span>
-                  </Link>
-                );
-              }) : <div className="muted">Nothing assigned to you.</div>}
-            </div>
-          </div>
-        ) : null}
-
-        {p.own && p.write ? (
-          <div {...card('reports', routes.reports(scheme))}>
-            <div className="card-h"><div><h2>Documents to prepare</h2><p className="small muted">Agenda before, note at the end, report after approval</p></div>{open_('reports', routes.reports(scheme), 'reports')}</div>
-            <div className="list">
-              {docsTodo.slice(0, 5).map(({ a, k }) => {
-                const v = S.vessels.find((x) => x.id === a.vesselId);
-                return (
-                  <Link key={`${a.id}-${k}`} className="sched" href={routes.reportDoc(scheme, a.id, k)}>
-                    <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600 }}>{docName(S, a, k)}</div><div className="small muted">{v?.name} · {a.ref} · {fmtDate(a.date)}</div></div>
-                    <span className="pill status warn">To do</span>
-                  </Link>
-                );
-              })}
-              {!docsTodo.length ? <div className="muted">All documents are done.</div> : null}
-            </div>
-          </div>
-        ) : null}
-
-        {p.plan ? (
-          <div {...card('due', dueHref)}>
-            <div className="card-h"><div><h2>Due and overdue</h2><p className="small muted">{overdue.length} overdue · {S.units.toLowerCase()} due for {scheme === 'sea' ? 'an audit or survey' : 'an inspection'} in the next six months</p></div>{open_('due', dueHref, 'the due and overdue list')}</div>
-            <div className="toolbar card-filters">
-              <select className="input" style={{ width: 'auto', padding: '4px 8px' }} aria-label="When it is due" value={dueWhen} onChange={(e) => setDueWhen(e.target.value as DueWhen)}>
-                {DUE_WHEN.map((w) => <option key={w.id} value={w.id}>{w.id === 'all' ? 'Overdue and next 6 months' : w.label}</option>)}
-              </select>
-              <select className="input" style={{ width: 'auto', padding: '4px 8px' }} aria-label={`${scheme === 'sea' ? 'Survey' : 'Inspection'} type`} value={dueType} onChange={(e) => setDueType(e.target.value)}>
-                <option value="all">All {scheme === 'sea' ? 'survey' : 'inspection'} types</option>
-                {DUE_TYPES[scheme].map((t) => <option key={t.code} value={t.code}>{t.label} ({t.code})</option>)}
-              </select>
-              <div className="seg" role="group" aria-label="Due status">
-                {(['all', ...DUE_STATES[scheme]] as const).map((s) => <button key={s} className={dueShow === s ? 'on' : ''} aria-pressed={dueShow === s} onClick={() => setDueShow(s)}>{s === 'all' ? 'All' : s}</button>)}
-              </div>
-              <span className="small muted">{dueShown.length > 5 ? `5 of ${dueShown.length}` : dueShown.length} {(dueShown.length === 1 ? S.unit : S.units).toLowerCase()}</span>
-            </div>
-            <div className="list">
-              {dueShown.slice(0, 5).map((r) => (
-                <Link key={r.vessel.id} className="sched" href={r.planned ? routes.auditSheet(scheme, r.planned.id) : routes.newAudit(scheme, r.vessel.id)} title={r.planned ? `Open the planned ${S.audit.toLowerCase()}` : `Plan the ${S.audit.toLowerCase()}`}>
-                  <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600 }}>{r.vessel.name} <span className="tag mono">{r.code}</span></div><div className="small muted">{r.port} · due {fmtDate(r.due)} ({relDays(r.due)})</div></div>
-                  <span className={`pill status ${DUE_TONE[dueState(r)]}`}>{dueState(r)}</span>
-                </Link>
-              ))}
-              {!dueShown.length ? <div className="muted">{dueRange.length ? 'Nothing matches these filters.' : 'Nothing due in the next six months.'}</div> : null}
-              {dueShown.length > 5 && canOpen(user, 'due') ? <Link className="small" href={dueHref}>See all {dueShown.length} on the Due and overdue page</Link> : null}
-            </div>
-          </div>
-        ) : null}
-
-        {p.inv ? (
-          <div {...card('invoices', routes.invoices(scheme))}>
-            <div className="card-h"><div><h2>Invoices</h2><p className="small muted">{p.invManage ? 'Raise, export to finance, mark paid' : 'Read only'}</p></div>{open_('invoices', routes.invoices(scheme), 'invoices')}</div>
-            <div className="list">
-              {(['To raise', 'Raised', 'Exported to finance', 'Paid'] as const).map((st) => {
-                const list = invs.filter((i) => i.status === st);
-                return <Link key={st} className="sched" href={routes.invoices(scheme)}><div><b>{st}</b><div className="small muted">{list.length} invoice{list.length === 1 ? '' : 's'}</div></div><span className="num">{money(list.reduce((a, i) => a + i.net + i.vat, 0))}</span></Link>;
-              })}
-            </div>
-          </div>
-        ) : null}
-
-        {p.invManage && !p.issue ? (
-          <div {...card('certificates', routes.certificates(scheme))}>
-            <div className="card-h"><div><h2>Amendments this month</h2><p className="small muted">Certificate changes for incentive providers</p></div>{open_('certificates', routes.certificates(scheme), 'certificates')}</div>
-            <div className="list">
-              <div className="sched"><div><b>{amend.length} change{amend.length === 1 ? '' : 's'}</b><div className="small muted">{amend.slice(0, 3).map((x) => x.change).join(', ') || 'Nothing changed yet'}</div></div>{(S.amendmentsSent ?? ops.amendments)[TODAY.slice(0, 7)] ? <span className="pill status good">Sent</span> : <span className="pill status warn">Not sent</span>}</div>
-            </div>
-          </div>
-        ) : null}
-
-        {scheme === 'inland' && (p.results || p.certs) && !p.own && !remote ? (
-          <div {...card('co2', routes.co2(scheme))}>
-            <div className="card-h"><div><h2>CO₂ registrations</h2><p className="small muted">From engine data on inspections (indicative)</p></div>{open_('co2', routes.co2(scheme), 'CO₂ registrations')}</div>
-            <div className="list">
-              {co2.map((r) => <div key={r.audit.id} className="sched"><div><b>{r.vessel.name}</b><div className="small muted">{r.fuels.join(', ')}</div></div><span className="num">{r.tonnes} t / yr</span></div>)}
-              {!co2.length ? <div className="muted">No engine data yet.</div> : null}
-            </div>
-          </div>
-        ) : null}
-
-        {p.results ? (
-          <div {...card('statistics', routes.statistics(scheme))}>
-            <div className="card-h"><div><h2>{S.audits} completed</h2><p className="small muted">Trailing 12 months · {hist.reduce((a, b) => a + b, 0)} total</p></div>{open_('statistics', routes.statistics(scheme), 'statistics')}</div>
-            <div className="chart"><BarChart data={hist} labels={months} label={`${S.audits} completed per month, trailing 12 months`} /></div>
-          </div>
-        ) : null}
-
-        {p.results ? (
-          <div {...card('audits', routes.audits(scheme))}>
-            <div className="card-h"><div><h2>Latest results</h2><p className="small muted">{p.all ? `Submitted and approved ${S.audits.toLowerCase()}` : `Approved ${S.audits.toLowerCase()}`}</p></div>{open_('audits', routes.audits(scheme), S.audits.toLowerCase())}</div>
-            <div className="list">
-              {results.length ? results.map(({ a, v, r }) => {
-                const row = (
-                  <>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600 }}>{v.name}</div>
-                      <div className="small muted">{atName(S, a.auditType)} · {scheme === 'sea' ? `${r!.score} / ${r!.max} pts` : `List A ${r!.engine?.score ?? 0} · List B ${r!.score}`}</div>
-                    </div>
-                    <span className={`pill ${r!.tone}`}>{r!.result}</span>
-                  </>
-                );
-                return seesAudit(user, a)
-                  ? <Link key={a.id} className="sched" href={routes.auditSheet(scheme, a.id)}>{row}</Link>
-                  : <div key={a.id} className="sched">{row}</div>;
-              }) : <div className="muted">No results yet.</div>}
-            </div>
-          </div>
-        ) : null}
-
-        {p.all ? (
-          <div {...card('audits', routes.audits(scheme))}>
-            <div className="card-h">
-              <div><h2>{S.audit} schedule</h2><p className="small muted">Next planned {S.audits.toLowerCase()}</p></div>
-              {open_('audits', routes.audits(scheme), S.audits.toLowerCase())}
-            </div>
-            <div className="list">
-              {schedule.length ? schedule.map((a) => {
-                const v = S.vessels.find((x) => x.id === a.vesselId);
-                if (!v) return null;
-                return (
-                  <Link key={a.id} className="sched" href={routes.auditSheet(scheme, a.id)}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600 }}>{v.name} <span className="tag mono">{scheme === 'sea' ? 'SEA' : 'INL'}</span></div>
-                      <div className="small muted">{a.ref} · {atName(S, a.auditType)} · {a.person}</div>
-                    </div>
-                    <div style={{ textAlign: 'right', flex: 'none' }}><div className="num">{fmtDate(a.date)}</div><div className="small muted">{relDays(a.date)}</div></div>
-                  </Link>
-                );
-              }) : <div className="muted">Nothing planned.</div>}
-            </div>
-          </div>
-        ) : null}
-
-        {p.all ? (
-          <div {...card('audits', routes.audits(scheme))}>
-            <div className="card-h"><h2>In progress <span className="small muted num">{progress.length}</span></h2>{open_('audits', routes.audits(scheme), `${S.audits.toLowerCase()} in progress`)}</div>
-            <div className="list">
-              {progress.length ? progress.map(({ a, v, r }) => {
-                const pc = r!.total ? Math.round((r!.answered / r!.total) * 100) : 0;
-                return (
-                  <Link key={a.id} className="prog" href={routes.auditSheet(scheme, a.id)}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                      <b>{v.name}</b><span className={`pill status ${statusTone(a.status)}`} title={statusHelp(a.status)}>{statusLabel(a.status)}</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                      <div className="bar" style={{ flex: 1 }}><i style={{ width: `${pc}%` }} /></div><span className="small muted num">{pc}%</span>
-                    </div>
-                  </Link>
-                );
-              }) : <div className="muted">Nothing in progress.</div>}
-            </div>
-          </div>
-        ) : null}
-      </div>
+      {wide.length && narrow.length ? <div className="dash">{column(wide)}{column(narrow)}</div> : column([...wide, ...narrow])}
     </>
   );
 }
