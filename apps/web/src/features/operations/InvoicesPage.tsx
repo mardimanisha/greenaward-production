@@ -1,7 +1,7 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import Link from 'next/link';
@@ -105,6 +105,15 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   const canPick = rights.prepare && tab === 'To raise';
   const pickable = canPick ? shown.filter((i) => stageOf(i, ops) === 'To raise') : [];
   const chosen = pickable.filter((i) => picked.includes(i.id));
+  /* ?select=to-raise (from the finance dashboard) starts with every invoice to raise selected. */
+  const selectAsked = useSearchParams().get('select') === 'to-raise';
+  const selectedOnce = useRef(false);
+  const pickIds = pickable.map((i) => i.id).join(',');
+  useEffect(() => {
+    if (!selectAsked || selectedOnce.current || !pickIds) return;
+    selectedOnce.current = true;
+    setPicked(pickIds.split(','));
+  }, [selectAsked, pickIds]);
   const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const makeDrafts = () => {
     if (!rights.prepare || !chosen.length) return;

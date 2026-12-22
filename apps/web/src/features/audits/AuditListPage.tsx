@@ -27,14 +27,19 @@ function shortResult(result: string) {
     .replace(/^Meets the requirements$/, 'Meets');
 }
 
+const fmtMonth = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
 export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, ix, user } = useWorkspace(scheme);
   const mine = !can(user, 'audits.viewAll');
   /* The live result is for reviewers only, so it cannot bias the auditor (same rule as the audit sheet). */
   const showScore = can(user, 'audits.review');
   const router = useRouter();
-  const [calendar, setCalendar] = useState(useSearchParams().get('view') === 'calendar');
-  const [status, setStatus] = useState<'all' | AuditStatus>('all');
+  const params = useSearchParams();
+  const [calendar, setCalendar] = useState(params.get('view') === 'calendar');
+  /* ?status= and ?month=YYYY-MM come from the dashboard chart (a click on one month's bar). */
+  const [status, setStatus] = useState<'all' | AuditStatus>((params.get('status') as AuditStatus | null) ?? 'all');
+  const [month, setMonth] = useState(params.get('month') ?? '');
   const [type, setType] = useState('');
   const [q, setQ] = useState('');
   /* Inland: regular inland vessels, river cruise vessels or river cruise terminals. */
@@ -46,10 +51,11 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
   /* Everything but the status, so the status counts follow the other filters. */
   const base = all
     .filter((a) => !type || a.auditType === type)
+    .filter((a) => !month || a.date.startsWith(month))
     .filter((a) => !kind || kindOf(vesselOf(a.vesselId)?.type ?? '') === kind)
     .filter((a) => { const v = vesselOf(a.vesselId); const s = q.trim().toLowerCase(); return !s || `${v?.name} ${a.ref} ${v?.company} ${a.person} ${(a.team ?? []).join(' ')}`.toLowerCase().includes(s); });
   const rows = base.filter((a) => status === 'all' || a.status === status);
-  const filtered = !!(q || type || kind || status !== 'all');
+  const filtered = !!(q || type || kind || status !== 'all') || !!month;
   const cols = showScore ? 9 : 8;
   const noun = S.audits.toLowerCase();
 
@@ -63,7 +69,8 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
         <button type="button" className={calendar ? 'on' : ''} aria-pressed={calendar} onClick={() => setCalendar(true)}>Shared calendar</button>
       </div>
       {calendar ? <SharedCalendar scheme={scheme} /> : <>
-      <ListToolbar count={`${rows.length} ${rows.length === 1 ? S.audit.toLowerCase() : noun}`} onClear={filtered ? () => { setQ(''); setType(''); setKind(''); setStatus('all'); } : undefined}>
+      {month ? <div className="small">Showing {fmtMonth(month)} only. <button className="lt-clear" onClick={() => setMonth('')}>Show all months</button></div> : null}
+      <ListToolbar count={`${rows.length} ${rows.length === 1 ? S.audit.toLowerCase() : noun}`} onClear={filtered ? () => { setQ(''); setType(''); setKind(''); setStatus('all'); setMonth(''); } : undefined}>
         <SearchField value={q} onChange={setQ} label={`Search ${noun}`} placeholder={`Search ${S.unit.toLowerCase()}, reference, company or person`} />
         <Segments label="Status" value={status} onChange={setStatus}
           options={[{ id: 'all', label: 'All', count: base.length }, ...STATUSES.map((s) => ({ id: s, label: statusLabel(s), count: base.filter((a) => a.status === s).length }))]} />

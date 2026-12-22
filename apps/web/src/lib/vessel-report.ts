@@ -118,7 +118,7 @@ export function localRecord(c: Ctx, certs: Certificate[], vesselId: string): Cer
   const v = c.S.vessels.find((x) => x.id === vesselId);
   if (!v) return null;
   const now = today();
-  const soon = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);
+  const soon = new Date(Date.parse(now) + 90 * 86_400_000).toISOString().slice(0, 10);
   const list = certs.filter((x) => x.vesselId === vesselId).sort((a, b) => b.issued.localeCompare(a.issued)).map((x) => {
     const validUntil = x.extendedTo && x.extendedTo > x.expires ? x.extendedTo : x.expires;
     const status = x.revoked ? 'Withdrawn' : validUntil < now ? 'Expired' : x.issued > now ? 'Not yet valid' : validUntil <= soon ? 'Expiring' : 'Valid';
