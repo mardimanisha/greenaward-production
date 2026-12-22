@@ -11,6 +11,7 @@ import { SCHEMES } from '@/lib/schemes';
 import { clearOfflineAccount } from '@/lib/staff';
 import { clearSnapshots } from '@/lib/snapshots';
 import { authService } from '@gaf/auth';
+import { readStorage, writeStorage } from '@/lib/storage';
 import { allFindings, countGaps } from '@/lib/findings';
 import { applicationTitle, isOpen } from '@/lib/applications';
 import { certificates, invoices, isApplicationFee, money } from '@/lib/operations';
@@ -25,6 +26,8 @@ import { LANGS } from '@gaf/translations';
 import { setLang, useLang, useT } from '@/lib/i18n';
 
 interface Result { k: string; label: string; meta: string; to: string; s: string }
+/** Search result groups, by the first letter of the result key. */
+const GROUP: Record<string, string> = { a: 'Audits', p: 'Applications', v: 'Ships', z: 'Certificates', n: 'Invoices', c: 'Companies', q: 'Requirements' };
 
 export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; drawer: boolean; onOpenDrawer: () => void }) {
   const { S, sd, ix, user, remote, companies } = useWorkspace(scheme);
@@ -40,6 +43,12 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
   const [act, setAct] = useState(0);
   const [bell, setBell] = useState(false);
   const [acct, setAcct] = useState(false);
+  /* Phones: the search is an icon until tapped (UX spec M1). */
+  const [searchOpen, setSearchOpen] = useState(false);
+  /* The last places opened from the search, shown when it is focused and empty (UX spec A3). */
+  const [recent, setRecent] = useState<Result[]>([]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { try { setRecent(JSON.parse(readStorage(`gaf-recent-${scheme}`) ?? '[]')); } catch { setRecent([]); } }, [scheme]);
   const { reset } = usePlatform();
   const input = useRef<HTMLInputElement>(null);
 
@@ -102,39 +111,58 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
     ...(can(user, 'checklists.manage') && gaps ? [{ k: 'g', t: `${gaps} ${S.unit.toLowerCase()} and ${S.audit.toLowerCase()} type${gaps === 1 ? ' pair has' : ' pairs have'} no checklist`, m: 'Assignment matrix', to: routes.matrix(scheme) }] : []),
   ];
 
-  const pick = (r: Result) => { setQ(''); setOpen(false); (document.activeElement as HTMLElement | null)?.blur(); router.push(r.to); };
+  const pick = (r: Result) => {
+    const next = [r, ...recent.filter((x) => x.k !== r.k)].slice(0, 5);
+    setRecent(next); writeStorage(`gaf-recent-${scheme}`, JSON.stringify(next)); setSearchOpen(false);
+    setQ(''); setOpen(false); (document.activeElement as HTMLElement | null)?.blur(); router.push(r.to); };
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!results.length) return;
-    if (e.key === 'ArrowDown') { e.preventDefault(); setAct((i) => Math.min(results.length - 1, i + 1)); }
+    const list = needle ? results : recent;
+    if (!list.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setAct((i) => Math.min(list.length - 1, i + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setAct((i) => Math.max(0, i - 1)); }
-    else if (e.key === 'Enter') { e.preventDefault(); pick(results[Math.min(act, results.length - 1)]); }
+    else if (e.key === 'Enter') { e.preventDefault(); pick(list[Math.min(act, list.length - 1)]); }
   };
   const themes: [ThemeChoice, IconName, string][] = [['light', 'sun', 'Light theme'], ['dark', 'moon', 'Dark theme'], ['system', 'monitor', 'System theme']];
 
   return (
-    <header className="topbar">
+    <header className={`topbar${searchOpen ? ' s-open' : ''}`}>
       <button className="hamburger" aria-label="Open menu" aria-controls="side-nav" aria-expanded={drawer} onClick={onOpenDrawer}><Icon n="menu" s={20} /></button>
       <img src="/brand/green-award-logo.svg" alt="Green Award" className="tb-mark" />
       <div className="search">
         <span className="s-ico"><Icon n="search" s={17} /></span>
         <input ref={input} id="gsearch" aria-label="Search" value={q}
           placeholder={`Search ${[can(user, 'register.view') ? `${S.units.toLowerCase()}, companies` : '', can(user, 'audits.viewAll') || can(user, 'audits.fillOwn') ? S.audits.toLowerCase() : '', can(user, 'applications.view') ? 'applications' : '', can(user, 'checklists.manage') ? 'requirements' : ''].filter(Boolean).join(', ') || 'this scheme'}`}
-          role="combobox" aria-expanded={open && !!needle} aria-controls="gsearch-results" aria-autocomplete="list" aria-activedescendant={open && results.length ? `gsr-${Math.min(act, results.length - 1)}` : undefined} autoComplete="off"
+          role="combobox" aria-expanded={open && (!!needle || recent.length > 0)} aria-controls="gsearch-results" aria-autocomplete="list" aria-activedescendant={open && (needle ? results.length : recent.length) ? `gsr-${Math.min(act, (needle ? results.length : recent.length) - 1)}` : undefined} autoComplete="off"
           onChange={(e) => { setQ(e.target.value); setOpen(true); setAct(0); }}
           onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={onKeyDown} />
         <span className="kbd"><kbd>Ctrl</kbd><kbd>K</kbd></span>
-        {open && needle ? (
-          <div className="results" id="gsearch-results" role="listbox" aria-label="Search results">
-            {results.length ? results.map((r, i) => (
+        {open && !needle && recent.length ? (
+          <div className="results" id="gsearch-results" role="listbox" aria-label="Recent">
+            <div className="small muted" style={{ padding: '4px 10px' }}>Recent</div>
+            {recent.map((r, i) => (
               <button key={r.k} id={`gsr-${i}`} role="option" aria-selected={i === act} tabIndex={-1} className={i === act ? 'act' : ''} onMouseDown={(e) => { e.preventDefault(); pick(r); }}>
                 <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
                 <span className="small muted mono" style={{ flex: 'none' }}>{r.meta}</span>
               </button>
+            ))}
+          </div>
+        ) : null}
+        {open && needle ? (
+          <div className="results" id="gsearch-results" role="listbox" aria-label="Search results">
+            {results.length ? results.map((r, i) => (
+              <div key={r.k} style={{ display: 'contents' }}>
+              {i === 0 || r.k[0] !== results[i - 1].k[0] ? <div className="small muted" style={{ padding: '6px 10px 2px' }}>{GROUP[r.k[0]] ?? ''}</div> : null}
+              <button id={`gsr-${i}`} role="option" aria-selected={i === act} tabIndex={-1} className={i === act ? 'act' : ''} onMouseDown={(e) => { e.preventDefault(); pick(r); }}>
+                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
+                <span className="small muted mono" style={{ flex: 'none' }}>{r.meta}</span>
+              </button>
+              </div>
             )) : <div className="small muted" style={{ padding: '8px 10px' }}>No matches in the {S.name} scheme.</div>}
           </div>
         ) : null}
       </div>
       <div className="tb-right">
+        <button className="bell tb-search-btn" aria-label="Search" aria-expanded={searchOpen} onClick={() => { setSearchOpen((o) => !o); setTimeout(() => input.current?.focus(), 0); }}><Icon n="search" s={19} /></button>
         <div style={{ position: 'relative' }}>
           <button className="bell" aria-label={`To do, ${notes.length} item${notes.length === 1 ? '' : 's'}`} title="To do" aria-expanded={bell} onClick={() => { setBell(!bell); setAcct(false); }}><Icon n="bell" s={19} />{notes.length ? <i /> : null}</button>
           {bell ? (
