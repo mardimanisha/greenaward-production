@@ -148,7 +148,7 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
         {/* Account menu (UX spec A3): language, theme, scheme switch and sign out, out of the top bar's main space. */}
         <div style={{ position: 'relative' }}>
           <button className="tb-avatar" aria-label="Account menu" title={user.name} aria-expanded={acct} onClick={() => { setAcct(!acct); setBell(false); }}>
-            <span className="avatar">{user.name.split(' ').map((p) => p[0]).join('').slice(0, 2)}</span>
+            <span className="avatar">{user.name.replace(/\(.*?\)/g, '').trim().split(/\s+/).map((p) => p[0]).join('').slice(0, 2).toUpperCase()}</span>
           </button>
           {acct ? (
             <div className="menu pop acct" role="menu" aria-label="Account">
