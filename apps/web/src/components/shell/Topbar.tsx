@@ -5,7 +5,12 @@ import { useRouter } from '@/lib/nav-progress';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { Icon, type IconName } from '../Icon';
-import { useWorkspace } from '@/lib/platform';
+import Link from 'next/link';
+import { usePlatform, useWorkspace } from '@/lib/platform';
+import { SCHEMES } from '@/lib/schemes';
+import { clearOfflineAccount } from '@/lib/staff';
+import { clearSnapshots } from '@/lib/snapshots';
+import { authService } from '@gaf/auth';
 import { allFindings, countGaps } from '@/lib/findings';
 import { applicationTitle, isOpen } from '@/lib/applications';
 import { certificates, invoices, isApplicationFee, money } from '@/lib/operations';
@@ -34,12 +39,14 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
   const [open, setOpen] = useState(false);
   const [act, setAct] = useState(0);
   const [bell, setBell] = useState(false);
+  const [acct, setAcct] = useState(false);
+  const { reset } = usePlatform();
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); input.current?.focus(); setOpen(true); }
-      if (e.key === 'Escape') { setOpen(false); setBell(false); }
+      if (e.key === 'Escape') { setOpen(false); setBell(false); setAcct(false); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -128,22 +135,42 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
         ) : null}
       </div>
       <div className="tb-right">
-        <select className="input lang-select" aria-label={t('lang.label')} title={t('lang.label')} value={lang} onChange={(e) => setLang(e.target.value as typeof lang)}
-          style={{ width: 'auto', minWidth: 64, padding: '6px 8px' }}>
-          {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-        </select>
-        <div className="iconseg" role="radiogroup" aria-label="Theme">
-          {themes.map(([k, ic, label]) => (
-            <button key={k} role="radio" aria-checked={theme === k} aria-label={label} title={label} className={theme === k ? 'on' : ''} onClick={() => setTheme(k)}><Icon n={ic} s={16} /></button>
-          ))}
-        </div>
         <div style={{ position: 'relative' }}>
-          <button className="bell" aria-label={`To do, ${notes.length} item${notes.length === 1 ? '' : 's'}`} title="To do" aria-expanded={bell} onClick={() => setBell(!bell)}><Icon n="bell" s={19} />{notes.length ? <i /> : null}</button>
+          <button className="bell" aria-label={`To do, ${notes.length} item${notes.length === 1 ? '' : 's'}`} title="To do" aria-expanded={bell} onClick={() => { setBell(!bell); setAcct(false); }}><Icon n="bell" s={19} />{notes.length ? <i /> : null}</button>
           {bell ? (
             <div className="menu pop" role="menu">
               {notes.length ? notes.map((n) => (
                 <button key={n.k} role="menuitem" onClick={() => { setBell(false); router.push(n.to); }}><span style={{ fontWeight: 600 }}>{n.t}</span><span className="small muted">{n.m}</span></button>
               )) : <div className="small muted" style={{ padding: '8px 10px' }}>Nothing needs your attention.</div>}
+            </div>
+          ) : null}
+        </div>
+        {/* Account menu (UX spec A3): language, theme, scheme switch and sign out, out of the top bar's main space. */}
+        <div style={{ position: 'relative' }}>
+          <button className="tb-avatar" aria-label="Account menu" title={user.name} aria-expanded={acct} onClick={() => { setAcct(!acct); setBell(false); }}>
+            <span className="avatar">{user.name.split(' ').map((p) => p[0]).join('').slice(0, 2)}</span>
+          </button>
+          {acct ? (
+            <div className="menu pop acct" role="menu" aria-label="Account">
+              <div className="acct-head"><b style={{ display: 'block' }}>{user.name}</b><span className="small muted">{user.role}</span></div>
+              <label className="acct-row">{t('lang.label')}
+                <select className="input" value={lang} onChange={(e) => setLang(e.target.value as typeof lang)}>
+                  {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                </select>
+              </label>
+              <div className="acct-row"><span>Theme</span>
+                <div className="iconseg" role="radiogroup" aria-label="Theme">
+                  {themes.map(([k, ic, label]) => (
+                    <button key={k} role="radio" aria-checked={theme === k} aria-label={label} title={label} className={theme === k ? 'on' : ''} onClick={() => setTheme(k)}><Icon n={ic} s={16} /></button>
+                  ))}
+                </div>
+              </div>
+              {(() => { const other = user.schemes.find((k) => k !== scheme); return other ? <Link role="menuitem" className="menu-link" href={routes.dashboard(other)} onClick={() => setAcct(false)}><Icon n="swap" s={16} />Switch to {SCHEMES[other].name}</Link> : null; })()}
+              {/* Only where the screens show sample data: in live use this would put sample audits on the screen. */}
+              {!remote ? <button role="menuitem" className="mi" onClick={() => { setAcct(false); reset(); }}><Icon n="reset" s={16} />Reset sample data</button> : null}
+              {user.id.startsWith('preview-')
+                ? <Link role="menuitem" className="menu-link" href="/preview/" onClick={() => setAcct(false)}><Icon n="logout" s={16} />Exit preview</Link>
+                : <Link role="menuitem" className="menu-link" href="/sign-in/" onClick={() => { setAcct(false); void clearSnapshots(); clearOfflineAccount(); void authService.signOut(); }}><Icon n="logout" s={16} />{t('nav.signOut')}</Link>}
             </div>
           ) : null}
         </div>

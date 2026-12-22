@@ -1,4 +1,5 @@
 import { api } from '@gaf/auth';
+import { TODAY } from './format';
 import { levelText, type BankIndex, type SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { allFindings } from './findings';
@@ -52,7 +53,8 @@ export const REPORT_LABEL: Record<ReportKind, string> = { benchmark: 'benchmark'
 
 export interface Recipient { email: string; name: string; role: string; main: boolean }
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** The console's date (fixed in the sample data), so a report is never dated after the other pages' "today". */
+const today = () => TODAY;
 const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null);
 const SCORED = new Set(['Submitted', 'Approved']);
 

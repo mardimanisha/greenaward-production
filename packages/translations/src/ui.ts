@@ -15,6 +15,8 @@ export const UI = {
   'inland.units': { en: 'Vessels', de: 'Schiffe', fr: 'Bateaux' },
 
   // Sidebar groups
+  'nav.work': { en: 'Work', de: 'Arbeit', fr: 'Travail' },
+  'nav.settings': { en: 'Settings', de: 'Einstellungen', fr: 'Paramètres' },
   'nav.overview': { en: 'Overview', de: 'Übersicht', fr: 'Vue d’ensemble' },
   'nav.certification': { en: 'Certification', de: 'Zertifizierung', fr: 'Certification' },
   'nav.register': { en: 'Register', de: 'Register', fr: 'Registre' },
@@ -25,12 +27,12 @@ export const UI = {
   'nav.dashboard': { en: 'Dashboard', de: 'Dashboard', fr: 'Tableau de bord' },
   'nav.my': { en: 'My {items}', de: 'Meine {items}', fr: 'Mes {items}' },
   'nav.plan': { en: 'Plan {item}', de: '{item} planen', fr: 'Planifier {item}' },
-  'nav.planning': { en: 'Planning overview', de: 'Planungsübersicht', fr: 'Vue de la planification' },
+  'nav.planning': { en: 'Planning', de: 'Planung', fr: 'Planification' },
   'nav.reminders': { en: 'Client reminders', de: 'Kundenerinnerungen', fr: 'Rappels aux clients' },
   'nav.incentives': { en: 'Incentive providers', de: 'Anreizgeber', fr: 'Fournisseurs d’incitations' },
   'nav.due': { en: 'Due and overdue', de: 'Fällig und überfällig', fr: 'Échéances et retards' },
   'nav.sync': { en: 'Field app sync', de: 'App-Synchronisierung', fr: 'Synchronisation de l’application' },
-  'nav.library': { en: 'Library', de: 'Bibliothek', fr: 'Bibliothèque' },
+  'nav.library': { en: 'Documents and templates', de: 'Dokumente und Vorlagen', fr: 'Documents et modèles' },
   'nav.findings': { en: 'Findings', de: 'Feststellungen', fr: 'Constatations' },
   'nav.reports': { en: 'Reports', de: 'Berichte', fr: 'Rapports' },
   'nav.certificates': { en: 'Certificates', de: 'Zertifikate', fr: 'Certificats' },

@@ -2,26 +2,22 @@
 /* eslint-disable @next/next/no-img-element -- static export, small SVG logo */
 
 import Link from 'next/link';
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useMemo } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { Icon, type IconName } from '../Icon';
 import { PeekContext } from './peek';
-import { useWorkspace, usePlatform } from '@/lib/platform';
+import { useWorkspace } from '@/lib/platform';
 import { allFindings, countGaps } from '@/lib/findings';
 import { isOpen } from '@/lib/applications';
 import { routes, type PageId } from '@/lib/routes';
-import { canOpen, PAGE_SCHEME, seesAudit, visibleAudits } from '@/lib/access';
-import { families } from '@/lib/checklists';
+import { attends, canOpen, PAGE_SCHEME, seesAudit, visibleAudits } from '@/lib/access';
 import { certificates, certStatus, dueList, invoices } from '@/lib/operations';
 import { extensions } from '@/lib/extensions';
 import { useOps } from '@/lib/ops-store';
 import { useLocalRegister } from '@/lib/register-local';
 import { companyState, isActive } from '@/lib/api-data';
-import { SCHEMES } from '@/lib/schemes';
-import { clearOfflineAccount, useStaff } from '@/lib/staff';
-import { clearSnapshots } from '@/lib/snapshots';
+import { useStaff } from '@/lib/staff';
 import { useLang, useT } from '@/lib/i18n';
-import { authService } from '@gaf/auth';
 
 interface NavItem { id: PageId; label: string; icon: IconName; href: string; badge?: number | string; /** What the number counts, for screen readers and the tooltip. */ counts?: string; tone?: string; ico?: string }
 
@@ -32,15 +28,11 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
   const { S, sd, ix, user, remote, companies } = useWorkspace(scheme);
   const local = useLocalRegister(scheme, S.vessels);
   const companyCount = (remote ? companies : local.companies).filter((c) => companyState(c) === 'active').length;
-  const { reset } = usePlatform();
-  const [menu, setMenu] = useState(false);
   const label = scheme === 'sea' ? 'Seagoing' : 'Inland';
   const { peek } = useContext(PeekContext);
   const findings = useMemo(() => allFindings(S, sd, ix).filter((f) => seesAudit(user, f.audit)).length, [S, sd, ix, user]);
   const gaps = countGaps(S, sd);
   const open_ = visibleAudits(user, sd.audits).filter((a) => a.status !== 'Approved').length;
-  const other = user.schemes.find((k) => k !== scheme);
-  const initials = user.name.split(' ').map((p) => p[0]).join('').slice(0, 2);
   const { users: staff } = useStaff();
   const requests = staff.filter((u) => u.status === 'Requested' && u.schemes.includes(scheme)).length;
   const { ops } = useOps();
@@ -50,22 +42,22 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
 
   const t = useT();
   const lang = useLang();
-  const audits = t(`${scheme}.audits`), audit = t(`${scheme}.audit`);
+  const audits = t(`${scheme}.audits`);
+  // Menu order follows the daily work (UX spec A1): Work, then audits, certification, register, insights, and one Settings entry.
   const allGroups: { label: string; items: NavItem[] }[] = [
-    { label: t('nav.overview'), items: [
+    { label: t('nav.work'), items: [
       { id: 'dashboard', label: t('nav.dashboard'), icon: 'grid', href: routes.dashboard(scheme) },
       { id: 'applications', label: t('nav.applications'), icon: 'inbox', href: routes.applications(scheme), badge: sd.applications.filter(isOpen).length || '', counts: 'open applications', tone: 'warn' },
+      { id: 'planning', label: t('nav.planning'), icon: 'users', href: routes.planning(scheme) },
     ] },
     { label: audits, items: [
       { id: 'audits', label: canOpen(user, 'audits') && !user.perms.includes('audits.viewAll') ? t('nav.my', { items: lang === 'de' ? audits : audits.toLowerCase() }) : audits, icon: 'clipboard', href: routes.audits(scheme), badge: open_, counts: `open ${S.audits.toLowerCase()}` },
-      // Due and overdue, then planning: the menu follows the work (see what is due, plan it, check who is free).
       { id: 'due', label: t('nav.due'), icon: 'calendar', href: routes.due(scheme), badge: overdue || '', counts: `${S.units.toLowerCase()} overdue`, tone: 'bad' },
-      { id: 'new', label: t('nav.plan', { item: lang === 'de' ? audit : audit.toLowerCase() }), icon: 'plus', href: routes.newAudit(scheme) },
-      { id: 'planning', label: t('nav.planning'), icon: 'users', href: routes.planning(scheme) },
       // Reports before findings, so the menu follows the work: the report is written, then its findings are followed up.
       { id: 'reports', label: t('nav.reports'), icon: 'file', href: routes.reports(scheme) },
       { id: 'findings', label: t('nav.findings'), icon: 'alert', href: routes.findings(scheme), badge: findings, counts: 'open findings', tone: 'bad', ico: 'warn' },
-      { id: 'sync', label: t('nav.sync'), icon: 'cloud', href: routes.sync(scheme) },
+      // Only for people who have audits assigned to them (UX spec A7).
+      ...(sd.audits.some((a) => attends(a, user.name)) ? [{ id: 'sync' as PageId, label: t('nav.sync'), icon: 'cloud' as IconName, href: routes.sync(scheme) }] : []),
     ] },
     // Invoices first: a certificate is sent only once its invoice is paid.
     { label: t('nav.certification'), items: [
@@ -82,16 +74,11 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
     { label: t('nav.insights'), items: [
       { id: 'statistics', label: t('nav.statistics'), icon: 'chart', href: routes.statistics(scheme) },
       { id: 'co2', label: t('nav.co2'), icon: 'leaf', href: routes.co2(scheme) },
+      { id: 'library', label: t('nav.library'), icon: 'book', href: routes.library(scheme) },
     ] },
-    { label: t('nav.checklistAdmin'), items: [
-      { id: 'questions' as PageId, label: t('nav.questions'), icon: 'book' as IconName, href: routes.questions(scheme), badge: sd.questions.filter((x) => !x.inactive).length, counts: 'requirements' },
-      { id: 'builder' as PageId, label: t('nav.builder'), icon: 'layers' as IconName, href: routes.builder(scheme) },
-      { id: 'checklists' as PageId, label: t('nav.checklists'), icon: 'list' as IconName, href: routes.checklists(scheme), badge: families(sd.checklists).filter((f) => !f.removed).length, counts: 'checklists' },
-      { id: 'matrix' as PageId, label: t('nav.matrix'), icon: 'table' as IconName, href: routes.matrix(scheme), badge: gaps || '', counts: `${S.unit.toLowerCase()} and ${S.audit.toLowerCase()} types without a checklist`, tone: 'warn' },
-    ] }, { label: t('nav.administration'), items: [
-      { id: 'users' as PageId, label: t('nav.users'), icon: 'users' as IconName, href: routes.users(scheme), badge: requests || '', counts: 'access requests', tone: 'warn' },
-      // Not used from day to day, so last in the menu.
-      { id: 'types' as PageId, label: t(`nav.types.${scheme}`), icon: 'info' as IconName, href: routes.types(scheme) },
+    // The admin pages (question bank, builder, checklists, matrix, types, users) and tariffs sit behind one entry.
+    { label: '', items: [
+      { id: 'settings', label: t('nav.settings'), icon: 'gear', href: routes.settings(scheme), badge: (canOpen(user, 'matrix') ? gaps : 0) + (canOpen(user, 'users') ? requests : 0) || '', counts: 'checklist gaps and access requests', tone: 'warn' },
     ] },
   ];
   // Certification works from the companies and ships all day: for those roles the register comes right after the overview.
@@ -119,8 +106,8 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       )}
       <nav>
         {groups.map((g) => (
-          <div key={g.label} style={{ display: 'contents' }}>
-            <div className="grp">{g.label}</div>
+          <div key={g.label || g.items[0].id} style={{ display: 'contents' }}>
+            {g.label ? <div className="grp">{g.label}</div> : <div className="grp-gap" />}
             {g.items.map((it) => (
               <Link key={it.id} href={it.href} title={it.label} aria-current={active === it.id ? 'page' : undefined} className={`nav${active === it.id ? ' on' : ''}${peek === it.id ? ' peek' : ''}`} onClick={onNavigate}>
                 <span className={`ico ${it.ico ?? ''}`}><Icon n={it.icon} s={16} /></span>
@@ -133,23 +120,6 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       </nav>
       <div className="side-foot">
         <a className="pub" href={S.site} target="_blank" rel="noopener noreferrer" title="Public site"><span>Public site</span><Icon n="external" s={15} /></a>
-        {menu ? (
-          <div className="menu" role="menu">
-            {other ? <Link role="menuitem" className="menu-link" href={routes.dashboard(other)} onClick={() => { setMenu(false); onNavigate(); }}><Icon n="swap" s={16} />Switch to {SCHEMES[other].name}</Link> : null}
-            {/* Only where the screens show sample data: in live use this would put sample audits on the screen. */}
-            {!remote ? <button role="menuitem" onClick={() => { setMenu(false); onNavigate(); reset(); }}><Icon n="reset" s={16} />Reset sample data</button> : null}
-            {user.id.startsWith('preview-')
-              ? <Link role="menuitem" className="menu-link" href="/preview/" onClick={() => { setMenu(false); onNavigate(); }}><Icon n="logout" s={16} />Exit preview</Link>
-              : <Link role="menuitem" className="menu-link" href="/sign-in/" onClick={() => { setMenu(false); onNavigate(); void clearSnapshots(); clearOfflineAccount(); void authService.signOut(); }}><Icon n="logout" s={16} />{t('nav.signOut')}</Link>}
-          </div>
-        ) : null}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <button className="user" onClick={() => { onExpand(); setMenu(!menu); }} aria-expanded={menu} title="Account menu">
-            <span className="avatar">{initials}</span>
-            <div style={{ minWidth: 0 }}><span className="nm">{user.name}</span><span className="rl">{user.role}</span></div>
-          </button>
-          <button className="more-btn" onClick={() => { onExpand(); setMenu(!menu); }} aria-expanded={menu} aria-label="Account options" title="Account options"><Icon n="dots" s={18} /></button>
-        </div>
       </div>
     </aside>
   );

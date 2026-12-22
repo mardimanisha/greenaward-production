@@ -50,6 +50,8 @@ const PAGE_RULES: Record<PageId, (u: Who) => boolean> = {
   /** A vessel's benchmark and history (results or all audits), and its certification record (certificates). */
   vessel: (u) => can(u, 'results.view') || can(u, 'audits.viewAll') || can(u, 'certificates.view'),
   co2: (u) => can(u, 'results.view') || can(u, 'certificates.view'),
+  /** Settings: anyone who manages checklists, users or tariffs. */
+  settings: (u) => can(u, 'checklists.manage') || can(u, 'users.manage') || can(u, 'tariffs.manage'),
   shipwaste: (u) => can(u, 'register.view') || can(u, 'certificates.view') || can(u, 'results.view'),
 };
 /** Pages that exist in one workspace only. */

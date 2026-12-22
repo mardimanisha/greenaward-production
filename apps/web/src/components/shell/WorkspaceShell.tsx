@@ -8,10 +8,11 @@ import type { SchemeKey } from '@gaf/checklist-schema';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { PeekContext } from './peek';
-import { AdminSection, AdminSlot } from './admin';
 import { Loader } from '@/components/Loader';
 import { usePlatform } from '@/lib/platform';
 import { pageFromPath, routes, type PageId } from '@/lib/routes';
+import { SETTINGS_PAGES } from '@/lib/nav';
+import { fmtDate, TODAY } from '@/lib/format';
 import { canOpen } from '@/lib/access';
 import { SCHEMES } from '@/lib/schemes';
 import { roleName, VISIBLE_ROLES, type RoleId } from '@/lib/staff';
@@ -35,7 +36,6 @@ export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; childr
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [peek, setPeek] = useState<PageId | null>(null);
-  const [adminSlot, setAdminSlot] = useState<HTMLElement | null>(null);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { setCollapsed(readStorage('gaf-side') === '1'); }, []);
@@ -64,14 +64,14 @@ export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; childr
       <a className="skip" href="#main">Skip to content</a>
       <div className={`shell ws-${scheme}${collapsed && !mobile ? ' collapsed' : ''}`}>
         {drawer ? <button className="side-backdrop" aria-label="Close menu" onClick={() => setDrawer(false)} /> : null}
-        <Sidebar scheme={scheme} active={page} open={drawer} collapsed={collapsed}
+        <Sidebar scheme={scheme} active={SETTINGS_PAGES.includes(page) ? 'settings' : page} open={drawer} collapsed={collapsed}
           onClose={() => setDrawer(false)} onToggleCollapse={toggleCollapse} onNavigate={navigate} onExpand={expand} />
         <div className="main">
           {user.id.startsWith('preview-') ? (
             <div className="preview-bar" role="status">
-              <span><b>Role preview</b> · real ships, companies and certificates; other records are samples · not signed in</span>
-              <label className="small">View as{' '}
-                <select className="input" value={user.roles[0]} onChange={(e) => {
+              <b>Preview</b>
+              <label><span className="sr-only">View as</span>
+                <select className="input" aria-label="View as role" value={user.roles[0]} onChange={(e) => {
                   // Switch in place: the data is already loaded, so only the dashboard of the new role is drawn.
                   switchRole(e.target.value as RoleId);
                   router.push(routes.dashboard(scheme));
@@ -79,7 +79,8 @@ export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; childr
                   {VISIBLE_ROLES.map((r) => <option key={r.id} value={r.id}>{roleName(r.id, [scheme])}</option>)}
                 </select>
               </label>
-              <Link className="btn sm" href="/preview/">Exit preview</Link>
+              <span className="small pv-note">Real register, sample audits · today is {fmtDate(TODAY)} · not signed in</span>
+              <Link className="pv-exit" href="/preview/">Exit</Link>
             </div>
           ) : null}
           <Topbar scheme={scheme} drawer={drawer} onOpenDrawer={() => setDrawer(true)} />
@@ -91,11 +92,8 @@ export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; childr
                 <Link className="btn sm" href={routes.dashboard(scheme)}>Back to the {SCHEMES[scheme].name} dashboard</Link>
               </div>
             ) : (
-              <AdminSlot.Provider value={adminSlot}>
-                {user.admin ? <AdminSection scheme={scheme} page={page} slotRef={setAdminSlot} /> : null}
-                {/* A new role in the preview starts each page fresh (filters, open drawers). */}
-                <Fragment key={user.id}>{children}</Fragment>
-              </AdminSlot.Provider>
+              /* A new role in the preview starts each page fresh (filters, open drawers). */
+              <Fragment key={user.id}>{children}</Fragment>
             )}
           </main>
         </div>
