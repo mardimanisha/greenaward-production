@@ -18,7 +18,7 @@
 .inv-stage:hover{background:var(--surface-2)}
 .inv-stage.on{background:var(--brand-tint);border-bottom-color:var(--brand)}
 .inv-stage:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
-.inv-views{display:inline-flex;margin:12px 0 14px}
+.inv-views{display:flex;margin:12px 0 14px}
 th.inv-pick,td.inv-pick{width:36px;padding-right:0}
 .inv-pick input{width:16px;height:16px;cursor:pointer}
 .tablewrap tr.picked td{background:var(--brand-tint)}
