@@ -4,8 +4,12 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { apiDownload, ApiError } from '@gaf/auth';
-import { GHG_LABELS, INLAND_LEVELS, levelText, platinumText, type PlatinumLabel, type SchemeKey } from '@gaf/checklist-schema';
+import { INLAND_LEVELS, levelText, platinumText, type PlatinumLabel, type SchemeKey } from '@gaf/checklist-schema';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Drawer } from '@/components/Drawer';
+import { InfoTip } from '@/components/InfoTip';
+import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
+import { RowMenu } from '@/components/RowMenu';
 import { Pager } from '@/features/register/Pager';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
@@ -14,14 +18,14 @@ import {
   type RegisterVessel,
 } from '@/lib/api-data';
 import { fmtDate, relDays, TODAY } from '@/lib/format';
-import { amendments, awaitingLevel, certificates, certStatus, certStatusLabel, certTone, invoices, portOf, type Certificate } from '@/lib/operations';
+import { amendments, awaitingLevel, certificates, certStatus, certStatusLabel, certTone, daysFrom, invoices, portOf, type Certificate } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { downloadCsv } from '@/lib/vessel-report';
 import { extensions } from '@/lib/extensions';
 import { ExtendDrawer, ExtensionsTable } from './Extensions';
-import { GhgFollowUp, ghgStepOf } from './GhgFollowUp';
+import { GhgChip, GhgFollowUp, GhgLabelField, ghgStepOf } from './GhgFollowUp';
 import { CertificateDoc, useCertPrint, type CertSheet } from './CertificateDoc';
 
 type Tab = 'all' | 'expiring' | 'extensions' | 'amendments' | 'ghg';
@@ -33,6 +37,8 @@ const MODE_TEXT: Record<Mode, { title: string; label: string; button: string }> 
 interface LevelPick { level: string; platinum: PlatinumLabel[] }
 const NO_PICK: LevelPick = { level: '', platinum: [] };
 const PLATINUM_CHOICES: PlatinumLabel[][] = [[], ['Propulsion'], ['Operations'], ['Propulsion', 'Operations']];
+/** Expiry tone (UX spec H2): amber within 90 days, red once expired. */
+const expiryTone = (end: string) => { const d = daysFrom(end); return d < 0 ? 'bad' : d <= 90 ? 'warn' : ''; };
 
 function LevelFields({ id, name, value, disabled, onChange }: { id: string; name: string; value: LevelPick; disabled?: boolean; onChange: (v: LevelPick) => void }) {
   return (
@@ -103,7 +109,12 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const [size, setSize] = useState(20);
   const [page, setPage] = useState(0);
   const expiring = certs.filter((c) => ['Expiring', 'Expired', 'Extended'].includes(certStatus(c)));
-  const listed = tab === 'expiring' ? expiring : certs;
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase();
+  /* Search finds the certificate number, the ship and the company. */
+  const hit = (c: Certificate) => !needle || [c.no, vesselName(c), c.company].some((x) => x.toLowerCase().includes(needle));
+  const listed = (tab === 'expiring' ? expiring : certs).filter(hit);
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const shown = listed.slice(page * size, page * size + size);
   const sea = scheme === 'sea';
   const ghgOpen = sea ? certs.filter((c) => c.kind === 'Ship' && !c.revoked && ['To assess', 'Eligible, in progress'].includes(ghgStepOf(c, ops))).length : 0;
@@ -206,8 +217,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
       <PageHead icon="award" title="Certificates" sub={`${sea ? 'Ship and office' : 'Vessel and terminal'} certificates: validity and version history. A certificate is created automatically once its information is complete and the invoice is paid.${issue ? ' Each change creates a new version; superseded versions stay on file.' : ''}`} />
       {issue && waiting.length ? (
         <section className="card" style={{ padding: 16, marginBottom: 14 }} aria-label="Waiting for information">
-          <h2>Waiting for information</h2>
-          <p className="small muted">These {S.units.toLowerCase()} are approved and paid for. Choose the level, and the Platinum label if the {S.unit.toLowerCase()} has one. Then create the certificate.</p>
+          <h2 className="ph-title">Waiting for information <InfoTip label="About waiting for information">These {S.units.toLowerCase()} are approved and paid for. Choose the level, and the Platinum label if the {S.unit.toLowerCase()} has one. Then create the certificate.</InfoTip></h2>
           <div className="list">
             {waiting.map(({ vessel, audit }) => (
               <div key={vessel.id} className="sched">
@@ -221,56 +231,57 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
           </div>
         </section>
       ) : null}
-      <div className="toolbar">
-        <div className="seg" role="tablist" aria-label="Certificates view">
-          {([['all', `All (${certs.length})`], ['expiring', `Expiring or expired (${expiring.length})`], ['extensions', `Extensions (${exts.length})`], ['amendments', 'Monthly amendments'], ...(sea ? [['ghg', `GHG labels${ghgOpen ? ` (${ghgOpen} to follow up)` : ''}`]] : [])] as [Tab, string][]).map(([id, l]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => { setTab(id); setPage(0); }}>{l}</button>)}
-        </div>
-      </div>
+      <ListToolbar label="Certificates" count={tab === 'all' || tab === 'expiring' ? `${listed.length} certificate${listed.length === 1 ? '' : 's'}` : undefined} onClear={needle && (tab === 'all' || tab === 'expiring') ? () => { setQ(''); setPage(0); } : undefined}>
+        {tab === 'all' || tab === 'expiring' ? <SearchField value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder={`Search number, ${S.unit.toLowerCase()} or company`} /> : null}
+        <Segments<Tab> label="Certificates view" value={tab} onChange={(id) => { setTab(id); setPage(0); }} options={[
+          { id: 'all', label: 'All', count: certs.length }, { id: 'expiring', label: 'Expiring or expired', count: expiring.length },
+          { id: 'extensions', label: 'Extensions', count: exts.length }, { id: 'amendments', label: 'Monthly amendments', count: am.length },
+          ...(sea ? [{ id: 'ghg' as const, label: 'GHG to follow up', count: ghgOpen }] : []),
+        ]} />
+      </ListToolbar>
 
       {tab === 'ghg' ? <GhgFollowUp scheme={scheme} certs={certs} edit={ghgEdit} busy={busy} vesselName={vesselName} onLabel={saveGhg} />
         : tab === 'extensions' ? <ExtensionsTable scheme={scheme} list={exts} billing={can(user, 'invoices.view')} /> : tab !== 'amendments' ? (
-        <div className="tablewrap">
+        <div className="tablewrap rl cert-list">
           <table>
-            <thead><tr><th>Certificate</th><th>{S.unit} / company</th><th>Ship owner</th>{sea ? <th>Certificate for</th> : <><th>Level</th><th>Platinum label</th></>}<th>Issue date</th><th>Expiry date</th>{sea ? <th>GHG label</th> : null}{sea ? <th title="An intermediate survey can replace annual surveys 1 and 2.">Intermediate survey</th> : null}<th>Status</th>{issue || remote ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
+            <thead><tr><th>Certificate</th><th>{S.unit} / company</th>{sea ? null : <><th>Level</th><th>Platinum label</th></>}<th>Expiry date</th>{sea ? <th>GHG label</th> : null}{sea ? <th title="Intermediate survey: it can replace annual surveys 1 and 2.">Intermediate</th> : null}<th>Status</th>{issue || remote || ghgEdit ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
             <tbody>
               {shown.map((c) => {
                 const st = certStatus(c);
                 const end = c.extendedTo ?? c.expires;
                 const d = dispatch(c);
+                const tone = st === 'Revoked' ? '' : expiryTone(end);
                 return (
                   <tr key={c.id}>
-                    <td><div className="mono" style={{ fontWeight: 600 }}>{c.no}</div><div className="small muted">Version {c.version}</div></td>
-                    <td><div>{c.vesselId ? <Link href={routes.vesselReport(scheme, c.vesselId, 'certification')} title="Certification record">{vesselName(c)}</Link> : vesselName(c)}</div>{c.vesselId ? <div className="small muted">{c.company}</div> : null}</td>
-                    <td className="small">{ownerOf(c) ?? <span className="muted">–</span>}</td>
-                    {sea ? <td>{c.kind}</td> : <>
-                      <td>{c.interim ? <span className="pill neutral">Interim</span> : c.level ? <span className={`level ${c.level.toLowerCase()}`}>{c.level}</span> : <span className="pill warn">Not chosen</span>}</td>
-                      <td>{c.platinum?.length ? <span className="plat-seal" title={platinumText(c.platinum)}>{c.platinum.map((p) => (
+                    <td data-label="Certificate" className="nowrap"><div className="mono" style={{ fontWeight: 600 }}>{c.no}</div><div className="small muted">Version {c.version}</div></td>
+                    <td data-label={`${S.unit} / company`}><div className="cert-name">{c.vesselId ? <Link href={routes.vesselReport(scheme, c.vesselId, 'certification')} title="Certification record">{vesselName(c)}</Link> : vesselName(c)}{c.kind === 'Office' ? <span className="tag">Office</span> : null}</div>{c.vesselId ? <div className="small muted cert-co" title={ownerOf(c) ? `Ship owner: ${ownerOf(c)}` : undefined}>{c.company}</div> : null}</td>
+                    {sea ? null : <>
+                      <td data-label="Level">{c.interim ? <span className="pill neutral">Interim</span> : c.level ? <span className={`level ${c.level.toLowerCase()}`}>{c.level}</span> : <span className="pill warn">Not chosen</span>}</td>
+                      <td data-label="Platinum label">{c.platinum?.length ? <span className="plat-seal" title={platinumText(c.platinum)}>{c.platinum.map((p) => (
                         // eslint-disable-next-line @next/next/no-img-element -- a static SVG from /brand
                         <img key={p} src={`/brand/seal-platinum-${p.toLowerCase()}.svg`} alt="" />
                       ))}<span className="tag">{platinumText(c.platinum)}</span></span> : <span className="muted">–</span>}</td>
                     </>}
-                    <td className="num small">{fmtDate(c.issued)}</td>
-                    <td className="num small">{fmtDate(end)}{c.extendedTo ? <div className="small muted">extended from {fmtDate(c.expires)}</div> : <div className="small muted">{relDays(end)}</div>}{c.dateChange ? <div className="small muted">date changed: {c.dateChange.reason}</div> : null}</td>
-                    {sea ? <td>{c.kind === 'Office' ? '–' : ghgEdit && !c.revoked ? (
-                      <select className="input" style={{ width: 'auto', minWidth: 165, padding: '4px 8px' }} aria-label={`GHG label of ${vesselName(c)}`} value={c.ghg ?? ''} disabled={busy} onChange={(e) => saveGhg(c, e.target.value)}>
-                        <option value="">No GHG label</option>{GHG_LABELS.map((g) => <option key={g}>{g}</option>)}
-                        {c.ghg && !(GHG_LABELS as readonly string[]).includes(c.ghg) ? <option>{c.ghg}</option> : null}
-                      </select>
-                    ) : c.ghg ? <span className="tag">{c.ghg}</span> : '–'}</td> : null}
-                    {sea ? <td className="small">{c.kind === 'Office' ? '–' : c.intermediate ? 'Eligible' : 'Not eligible'}</td> : null}
-                    <td><span className={`pill status ${certTone(st)}`}>{certStatusLabel(st)}</span></td>
-                    {issue || remote ? <td style={{ whiteSpace: 'nowrap' }}>{remote ? <><button className="btn sm" title={`Download ${c.no} version ${c.version} as a PDF`} onClick={() => download(c)}>Download</button>{' '}</> : null}{issue && st !== 'Revoked' ? <>
-                      <button className="btn sm" onClick={() => setReview(c)}>{d ? 'Reviewed' : 'Review'}</button>{' '}
-                      {d?.sent ? <span className="pill status good">Sent {fmtDate(d.sent)}</span>
-                        : <button className="btn sm primary" disabled={!d} title={d ? undefined : 'Review the certificate first'} onClick={() => send(c)}>Send certificate to client</button>}{' '}
-                      {sea || c.interim || c.kind === 'Office' ? null : <><button className="btn sm" aria-label={`Change level of ${c.no}`} onClick={() => { setError(''); setRelabel({ c, pick: { level: c.level, platinum: c.platinum ?? [] } }); }}>Change level</button>{' '}</>}
-                      {c.interim ? null : <><button className="btn sm" aria-label={`Extend ${c.no}`} onClick={() => setExtending(c)}>Extend</button>{' '}</>}
-                      <button className="btn sm ghost" style={{ color: 'var(--bad)' }} onClick={() => { setError(''); setAct({ c, mode: 'revoke', date: TODAY, note: '' }); }}>Withdraw</button>
-                    </> : null}</td> : null}
+                    <td data-label="Expiry date" className="num small cert-expcell" title={`Issued ${fmtDate(c.issued)}`}><div className={tone ? `cert-exp ${tone}` : undefined}>{fmtDate(end)}</div>{c.extendedTo ? <div className="small muted">extended from {fmtDate(c.expires)}</div> : <div className={`small ${tone ? `cert-exp ${tone}` : 'muted'}`}>{relDays(end)}</div>}{c.dateChange ? <div className="small muted">date changed: {c.dateChange.reason}</div> : null}</td>
+                    {sea ? <td data-label="GHG label">{c.kind === 'Office' ? <span className="muted">–</span> : c.ghg ? <GhgChip label={c.ghg} />
+                      : ghgEdit && !c.revoked ? <button className="lt-clear" aria-label={`Set the GHG label of ${vesselName(c)}`} onClick={() => { setError(''); setReview(c); }}>Set</button> : <span className="muted">–</span>}</td> : null}
+                    {sea ? <td data-label="Intermediate" className="small nowrap">{c.kind === 'Office' ? '–' : c.intermediate ? 'Eligible' : 'Not eligible'}</td> : null}
+                    <td data-label="Status"><span className={`pill status ${certTone(st)}`}>{certStatusLabel(st)}</span>{d?.sent ? <div className="small muted">sent {fmtDate(d.sent)}</div> : null}</td>
+                    {issue || remote || ghgEdit ? <td className="actions" data-label="Actions">
+                      <button className="btn sm" onClick={() => { setError(''); setReview(c); }}>{issue && st !== 'Revoked' ? (d ? 'Reviewed' : 'Review') : 'View'}</button>
+                      <RowMenu label={`More actions for ${c.no}`} items={[
+                        issue && st !== 'Revoked' && { label: d?.sent ? `Sent to client ${fmtDate(d.sent)}` : 'Send certificate to client', onSelect: () => send(c), disabled: !d || !!d.sent, reason: d?.sent ? undefined : !d ? 'Review the certificate first' : undefined },
+                        issue && st !== 'Revoked' && !sea && !c.interim && c.kind !== 'Office' && { label: 'Change level…', onSelect: () => { setError(''); setRelabel({ c, pick: { level: c.level, platinum: c.platinum ?? [] } }); } },
+                        issue && st !== 'Revoked' && !c.interim && { label: 'Extend…', onSelect: () => setExtending(c) },
+                        remote && { label: 'Download PDF', onSelect: () => download(c) },
+                        c.vesselId ? { label: 'Version history', href: routes.vesselReport(scheme, c.vesselId, 'certification') } : null,
+                        issue && st !== 'Revoked' && { label: 'Withdraw certificate…', danger: true, onSelect: () => { setError(''); setAct({ c, mode: 'revoke', date: TODAY, note: '' }); } },
+                      ]} />
+                    </td> : null}
                   </tr>
                 );
               })}
-              {!shown.length ? <tr><td colSpan={11} className="empty">{certs.length ? 'No certificates in this view.' : 'No certificates yet.'}</td></tr> : null}
+              {!shown.length ? <tr><td colSpan={11} className="empty">{needle ? `No certificates match “${q.trim()}”.` : certs.length ? 'No certificates in this view.' : 'No certificates yet.'}</td></tr> : null}
             </tbody>
           </table>
           <Pager total={listed.length} size={size} page={page} onSize={(n) => { setSize(n); setPage(0); }} onPage={setPage} label="Certificates per page" />
@@ -278,7 +289,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
       ) : (
         <div className="card">
           <div className="card-h">
-            <div><h2>Amendments · {new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2><p className="small muted">New, renewed, extended, expired and withdrawn certificates this month, for the incentive providers (ports, charterers).{!sentOn && sendAmend ? ' Recording it as sent does not send the list. Export it and email it yourself first.' : ''}</p>{(() => { const to = ops.incentiveProviders.filter((p) => p.active && p.amendments && p.schemes.includes(scheme)); return <p className="small muted">Send to: {to.length ? to.map((p) => p.email ? `${p.name} (${p.email})` : p.name).join(', ') : 'no incentive providers marked to get it yet'} · <Link href={routes.incentives(scheme)}>Incentive providers</Link></p>; })()}</div>
+            <div><h2 className="ph-title">Amendments · {new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })} <InfoTip label="About the monthly amendments">New, renewed, extended, expired and withdrawn certificates this month, for the incentive providers (ports, charterers).</InfoTip></h2>{!sentOn && sendAmend ? <p className="small muted">Recording it as sent does not send the list: export it and email it yourself first.</p> : null}{(() => { const to = ops.incentiveProviders.filter((p) => p.active && p.amendments && p.schemes.includes(scheme)); return <p className="small muted">Send to: {to.length ? to.map((p) => p.email ? `${p.name} (${p.email})` : p.name).join(', ') : 'no incentive providers marked to get it yet'} · <Link href={routes.incentives(scheme)}>Incentive providers</Link></p>; })()}</div>
             <div className="chips">
               <button className="btn" disabled={!am.length} title={am.length ? undefined : 'No changes to export this month'} onClick={exportAmendments}>Export (CSV)</button>
               {sentOn ? <span className="pill status good">Sent {fmtDate(sentOn)}</span>
@@ -316,6 +327,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                   ...(sea && review.ghg ? [['GHG label', review.ghg]] : []),
                   ['Status', certStatusLabel(certStatus(review))],
                 ] as [string, string][]).map(([label, value]) => <div key={label} className="field"><span className="small muted">{label}</span><b>{value}</b></div>)}
+                {sea && review.kind === 'Ship' && ghgEdit && !review.revoked ? <GhgLabelField cert={certs.find((x) => x.id === review.id) ?? review} busy={busy} vesselName={vesselName} onLabel={saveGhg} /> : null}
                 {error ? <div className="notice small" role="alert">{error}</div> : null}
                 <p className="small muted">Check the certificate on the right before marking it as reviewed: it is the PDF the client receives when the certificate is sent.</p>
                 <div className="field">
@@ -331,7 +343,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                   <span className="small muted">The client may use them while the certificate is valid. The email explains this.</span>
                 </div>
                 <div className="chips">
-                  {dispatch(review) ? <span className="pill status good">Reviewed {fmtDate(dispatch(review)!.reviewed)}</span> : issue ? <button className="btn primary" disabled={busy} onClick={() => markReviewed(review)}>Mark as reviewed</button> : null}
+                  {dispatch(review) ? <span className="pill status good">Reviewed {fmtDate(dispatch(review)!.reviewed)}</span> : issue && certStatus(review) !== 'Revoked' ? <button className="btn primary" disabled={busy} onClick={() => markReviewed(review)}>Mark as reviewed</button> : null}
                   <button className="btn" onClick={() => certPrint.print(sheetOf(review))}>Print or save as PDF</button>
                   {remote ? <button className="btn" onClick={() => download(review)}>Download PDF</button> : null}
                   <button className="btn ghost" onClick={() => setReview(null)}>Close</button>
@@ -365,10 +377,14 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
             <div className="field"><label htmlFor="ce-d">{MODE_TEXT[act.mode].label}</label><input id="ce-d" type="date" className="input" value={act.date} onChange={(e) => setAct({ ...act, date: e.target.value })} /></div>
             <div className="field"><label htmlFor="ce-n">Reason</label><input id="ce-n" className="input" value={act.note} onChange={(e) => setAct({ ...act, note: e.target.value })} /></div>
             {error ? <div className="notice small" role="alert">{error}</div> : null}
-            <div className="chips"><button className="btn" style={act.mode === 'revoke' ? { background: 'var(--bad)', color: '#fff' } : undefined} disabled={!act.date || !act.note.trim() || busy} onClick={submitAct}>{MODE_TEXT[act.mode].button}</button><button className="btn ghost" onClick={() => setAct(null)}>Cancel</button></div>
+            <div className="chips"><button className="btn" style={act.mode === 'revoke' ? { background: 'var(--bad)', color: '#fff' } : undefined} disabled={!act.date || !act.note.trim() || busy} onClick={() => setConfirmWithdraw(true)}>{MODE_TEXT[act.mode].button}</button><button className="btn ghost" onClick={() => setAct(null)}>Cancel</button></div>
         </Drawer>
       ) : null}
-
+      {act && confirmWithdraw ? (
+        <ConfirmDialog title={`Withdraw certificate ${act.c.no}?`} confirm={MODE_TEXT[act.mode].button} danger onConfirm={submitAct} onClose={() => setConfirmWithdraw(false)}>
+          <p>{vesselName(act.c)} loses its certificate from {fmtDate(act.date)}. The main contacts get an email with the date and the reason. This cannot be undone here.</p>
+        </ConfirmDialog>
+      ) : null}
     </>
   );
 }

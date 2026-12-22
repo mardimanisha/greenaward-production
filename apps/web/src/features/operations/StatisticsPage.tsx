@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { SEVERITIES, severityLabel, INLAND_LEVELS, PLATINUM_LABELS, type SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { Kpi } from '@/components/charts';
+import { InfoTip } from '@/components/InfoTip';
 import { PageHead } from '@/components/PageHead';
 import { allFindings } from '@/lib/findings';
 import { isActive } from '@/lib/api-data';
@@ -14,7 +15,7 @@ import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
-import { StatisticsExplorer } from './StatisticsExplorer';
+import { fleetAverage, FleetValue, StatisticsExplorer } from './StatisticsExplorer';
 
 
 function Bars({ rows }: { rows: [string, number][] }) {
@@ -45,7 +46,15 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
     const r = cl ? scoreAudit(scheme, ix, cl, a, v) : null;
     return { a, v, r, pct: r && r.max ? Math.round((r.score / r.max) * 100) : 0 };
   }).filter((x) => x.r), [S, sd, ix, scheme, certified]);
-  const fleetAvg = scored.length ? Math.round(scored.reduce((s, x) => s + x.pct, 0) / scored.length) : 0;
+  /* The same fleet average as in the selection below: the latest score of each certified ship (UX spec I1). */
+  const fleet = fleetAverage(scored.map((x) => ({ shipId: x.v.id, date: x.a.date, pct: x.pct })));
+  const fleetAvg = fleet.avg;
+  const fleetCsv = fleet.enough ? fleetAvg : '';
+  /** "12 points above the fleet average", or nothing while there is not enough data. */
+  const against = (pct: number) => (fleet.enough ? <>
+    <div className="bench"><div className="bar"><i style={{ width: `${pct}%` }} /></div><span className="mark" style={{ left: `${fleetAvg}%` }} title={`Fleet ${fleetAvg}%`} /></div>
+    <div className="small muted">{pct === fleetAvg ? 'At' : `${Math.abs(pct - fleetAvg)} point${Math.abs(pct - fleetAvg) === 1 ? '' : 's'} ${pct > fleetAvg ? 'above' : 'below'}`} the fleet average</div>
+  </> : <><div className="bar"><i style={{ width: `${pct}%` }} /></div><div className="small muted">No fleet average yet</div></>);
 
   const byType = S.shipTypes.map((t) => [t.name, S.vessels.filter((v) => isActive(v) && v.type === t.id).length] as [string, number]).filter((r) => r[1]);
   const byStatus = ['Valid', 'Expiring', 'Extended', 'Expired', 'Revoked'].map((s) => [certStatusLabel(s), certs.filter((c) => certStatus(c) === s).length] as [string, number]);
@@ -73,8 +82,8 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
     a.click();
     URL.revokeObjectURL(a.href);
   };
-  const exportCsv = () => csvOf([[S.unit, 'Company', 'Type', S.audit, 'Date', 'Result', 'Score %', 'Fleet average %'], ...scored.map((x) => [x.v.name, x.v.company, typeName(S, x.v.type), x.a.ref, x.a.date, x.r!.result, x.pct, fleetAvg])], 'benchmarking-ships');
-  const exportCompanyCsv = () => csvOf([['Company', `Certified ${S.units.toLowerCase()}`, 'Average score %', 'Fleet average %', S.units], ...byCompany.map((c) => [c.company, c.ships.length, c.avg, fleetAvg, c.ships.map((x) => `${x.v.name} ${x.pct}%`).join('; ')])], 'benchmarking-companies');
+  const exportCsv = () => csvOf([[S.unit, 'Company', 'Type', S.audit, 'Date', 'Result', 'Score %', 'Fleet average %'], ...scored.map((x) => [x.v.name, x.v.company, typeName(S, x.v.type), x.a.ref, x.a.date, x.r!.result, x.pct, fleetCsv])], 'benchmarking-ships');
+  const exportCompanyCsv = () => csvOf([['Company', `Certified ${S.units.toLowerCase()}`, 'Average score %', 'Fleet average %', S.units], ...byCompany.map((c) => [c.company, c.ships.length, c.avg, fleetCsv, c.ships.map((x) => `${x.v.name} ${x.pct}%`).join('; ')])], 'benchmarking-companies');
 
   return (
     <>
@@ -86,12 +95,12 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
         <Kpi label={`${S.units} on the register`} icon="ship" value={S.vessels.filter(isActive).length} />
         <Kpi label="Certificates in force, including expiring" icon="layers" value={certs.filter((c) => ['Valid', 'Expiring', 'Extended'].includes(certStatus(c))).length} of={`of ${certs.length}`} />
         <Kpi label="Open findings" icon="alert" tone={findings.length ? 'bad' : ''} value={findings.length} />
-        <Kpi label="Fleet average score" icon="grid" value={`${fleetAvg}%`} of={`${scored.length} certified`} />
+        <Kpi label="Fleet average score" icon="grid" value={<FleetValue fleet={fleet} unit={S.unit} />} of={`${fleet.ships} scored ${S.unit.toLowerCase()}${fleet.ships === 1 ? '' : 's'}`} />
       </div>
       <div className="dash" style={{ marginTop: 16 }}>
         <StatisticsExplorer scheme={scheme} />
         <div className="card" style={{ gridColumn: '1 / -1' }}>
-          <div className="card-h"><div><h2>Benchmarking</h2><p className="small muted">{S.unit}-level report: the score of each certified {S.unit.toLowerCase()} against the fleet average of {fleetAvg}%. Only completed {S.audits.toLowerCase()} count, those where the certificate has been issued. Open a {S.unit.toLowerCase()} for its benchmark and history, to export or share with the client by email.</p></div></div>
+          <div className="card-h"><h2 className="ph-title">Benchmarking <InfoTip label="About benchmarking">{S.unit}-level report: the score of each certified {S.unit.toLowerCase()} against the fleet average ({fleet.enough ? `${fleetAvg}%` : 'not enough data yet'}). Only completed {S.audits.toLowerCase()} count, those where the certificate has been issued. Open a {S.unit.toLowerCase()} for its benchmark and history, to export or share with the client by email.</InfoTip></h2></div>
           <div className="tablewrap" style={{ border: 0 }}>
             <table>
               <thead><tr><th>{S.unit}</th><th>{S.audit}</th><th>Result</th><th>Score</th><th style={{ width: '35%' }}>Against fleet</th></tr></thead>
@@ -102,7 +111,7 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
                     <td className="small">{x.a.ref} · {atName(S, x.a.auditType)}<div className="small muted">{fmtDate(x.a.date)}</div></td>
                     <td><span className={`pill ${x.r!.tone}`}>{x.r!.result}</span></td>
                     <td className="num">{x.pct}%</td>
-                    <td><div className="bench"><div className="bar"><i style={{ width: `${x.pct}%` }} /></div><span className="mark" style={{ left: `${fleetAvg}%` }} title={`Fleet ${fleetAvg}%`} /></div><div className="small muted">{x.pct === fleetAvg ? 'At' : `${Math.abs(x.pct - fleetAvg)} point${Math.abs(x.pct - fleetAvg) === 1 ? '' : 's'} ${x.pct > fleetAvg ? 'above' : 'below'}`} the fleet average</div></td>
+                    <td>{against(x.pct)}</td>
                   </tr>
                 ))}
                 {!scored.length ? <tr><td colSpan={5} className="empty">No completed {S.audits.toLowerCase()} with an issued certificate yet.</td></tr> : null}
@@ -111,7 +120,7 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
           </div>
         </div>
         <div className="card" style={{ gridColumn: '1 / -1' }}>
-          <div className="card-h"><div><h2>Company benchmarking</h2><p className="small muted">Company-level report: the average latest score of each company&apos;s certified {S.units.toLowerCase()}, against the fleet average of {fleetAvg}%. Completed {S.audits.toLowerCase()} only.</p></div></div>
+          <div className="card-h"><h2 className="ph-title">Company benchmarking <InfoTip label="About company benchmarking">Company-level report: the average latest score of each company&apos;s certified {S.units.toLowerCase()}, against the fleet average ({fleet.enough ? `${fleetAvg}%` : 'not enough data yet'}). Completed {S.audits.toLowerCase()} only.</InfoTip></h2></div>
           <div className="tablewrap" style={{ border: 0 }}>
             <table>
               <thead><tr><th>Company</th><th>Certified {S.units.toLowerCase()}</th><th>Average score</th><th style={{ width: '35%' }}>Against fleet</th></tr></thead>
@@ -121,7 +130,7 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
                     <td style={{ fontWeight: 600 }}>{c.company}</td>
                     <td className="small">{c.ships.map((x) => <div key={x.v.id}><Link href={routes.vesselReport(scheme, x.v.id)}>{x.v.name}</Link> <span className="muted">{x.pct}%</span></div>)}</td>
                     <td className="num">{c.avg}%</td>
-                    <td><div className="bench"><div className="bar"><i style={{ width: `${c.avg}%` }} /></div><span className="mark" style={{ left: `${fleetAvg}%` }} title={`Fleet ${fleetAvg}%`} /></div><div className="small muted">{c.avg === fleetAvg ? 'At' : `${Math.abs(c.avg - fleetAvg)} point${Math.abs(c.avg - fleetAvg) === 1 ? '' : 's'} ${c.avg > fleetAvg ? 'above' : 'below'}`} the fleet average</div></td>
+                    <td>{against(c.avg)}</td>
                   </tr>
                 ))}
                 {!byCompany.length ? <tr><td colSpan={4} className="empty">No company has a completed {S.audit.toLowerCase()} with an issued certificate yet.</td></tr> : null}

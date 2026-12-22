@@ -7,23 +7,29 @@ import { ApiError } from '@gaf/auth';
 import { WASTE_CRITERIA, WASTE_STEPS, wasteListed, wasteStep, type SchemeKey, type WasteCriterion, type WasteRecord, type WasteStep } from '@gaf/checklist-schema';
 import { Kpi } from '@/components/charts';
 import { Icon } from '@/components/Icon';
+import { InfoTip } from '@/components/InfoTip';
+import { FilterChip, ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
+import { StatusSteps } from '@/components/Stepper';
 import { Loader } from '@/components/Loader';
 import { PageHead } from '@/components/PageHead';
 import { Pager } from '@/features/register/Pager';
 import { loadShipWaste, sendWaste, startShipWaste } from '@/lib/api-data';
 import { decide } from '@/lib/applications';
 import { fmtDate, TODAY } from '@/lib/format';
-import { certificates } from '@/lib/operations';
+import { certificates, daysFrom } from '@/lib/operations';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
-import { applyWaste, canDecideWaste, canTake, inProgress, isOpenWaste, newWaste, rotterdamRows, stakeholderRows, STEP_INFO, wasteRegister, type WasteAction } from '@/lib/ship-waste';
+import { applyWaste, canDecideWaste, canTake, inProgress, isOpenWaste, newWaste, rotterdamRows, stakeholderRows, STEP_INFO, wasteRegister, wasteStepNo, wasteStepSince, type WasteAction } from '@/lib/ship-waste';
 import { SAMPLE_WASTE } from '@/lib/ship-waste-sample';
 import { downloadCsv } from '@/lib/vessel-report';
 import { useOps } from '@/lib/ops-store';
-import { Dots, shipName, StartDialog, stateOf, SOON_DAYS, ValidityBadge, VALIDITY, WasteDrawer, type Validity } from './WasteDrawer';
+import { Dots, shipName, StartDialog, stateOf, SOON_DAYS, ValidityBadge, WasteDrawer, type Validity } from './WasteDrawer';
 
 interface WasteData { criteria: WasteCriterion[]; ships: WasteRecord[] }
-const FILTERS: ['all' | Validity, string][] = [['all', 'All ships'], ['valid', 'Valid'], ['expiring', `Expiring within ${SOON_DAYS} days`], ['expired', 'Expired']];
+const FILTERS: [Validity, string][] = [['valid', 'Valid'], ['expiring', `Expiring within ${SOON_DAYS} days`], ['expired', 'Expired']];
+/** Days in the current step: red after 14 days (UX spec H3), amber after a week. */
+const LATE_DAYS = 14;
+const dayTone = (d: number) => (d > LATE_DAYS ? 'bad' : d > 7 ? 'warn' : 'neutral');
 type Tab = 'progress' | 'register' | 'criteria';
 
 /**
@@ -140,54 +146,46 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
         <Kpi label="Expired" icon="alert" tone="bad" value={count('expired')} />
       </div>
 
-      <div className="co-toolbar" style={{ marginTop: 18 }}>
-        <div className="seg" role="group" aria-label="Show">
-          <button className={tabNow === 'progress' ? 'on' : ''} aria-pressed={tabNow === 'progress'} onClick={() => setTab('progress')}>In progress ({open.length})</button>
-          <button className={tabNow === 'register' ? 'on' : ''} aria-pressed={tabNow === 'register'} onClick={() => setTab('register')}>Register ({register.length})</button>
-          <button className={tabNow === 'criteria' ? 'on' : ''} aria-pressed={tabNow === 'criteria'} onClick={() => setTab('criteria')}>Criteria</button>
-        </div>
-        {tabNow !== 'criteria' ? (
-          <div className="co-search">
-            <Icon n="search" s={17} />
-            <input className="input" aria-label="Search ships" placeholder="Search ship, IMO, company" value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
-        ) : null}
+      <ListToolbar label="Ship waste"
+        count={tabNow === 'progress' ? `${work.length} ship${work.length === 1 ? '' : 's'}` : tabNow === 'register' ? `${shown.length} of ${register.length} ships` : `${data.criteria.length} criteria`}
+        onClear={tabNow !== 'criteria' && (q || (tabNow === 'progress' ? step !== 'open' : filter !== 'all')) ? () => { setQ(''); setStep('open'); setFilter('all'); } : undefined}>
+        {tabNow !== 'criteria' ? <SearchField value={q} onChange={setQ} placeholder="Search ship, IMO or company" /> : null}
+        <Segments<Tab> label="Show" value={tabNow} onChange={setTab} options={[{ id: 'progress', label: 'In progress', count: open.length }, { id: 'register', label: 'Register', count: register.length }, { id: 'criteria', label: 'Criteria' }]} />
         {tabNow === 'progress' ? (
-          <select className="input ww-select" aria-label="Step" value={step} onChange={(e) => setStep(e.target.value as typeof step)}>
-            <option value="open">All steps</option>
-            {WASTE_STEPS.map((s) => <option key={s} value={s}>{STEP_INFO[s].label} ({open.filter((r) => wasteStep(r) === s).length})</option>)}
-            <option value="closed">Closed without report</option>
-          </select>
+          <FilterChip label="Step" value={step === 'open' ? '' : step} onChange={(v) => setStep((v || 'open') as typeof step)}
+            options={[...WASTE_STEPS.map((s) => ({ value: s, label: `${STEP_INFO[s].label} (${open.filter((r) => wasteStep(r) === s).length})` })), { value: 'closed', label: 'Closed without report' }]} />
         ) : null}
         {tabNow === 'register' ? (
-          <select className="input ww-select" aria-label="Validity" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
-            {FILTERS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
+          <FilterChip label="Validity" value={filter === 'all' ? '' : filter} onChange={(v) => setFilter((v || 'all') as typeof filter)}
+            options={FILTERS.map(([id, label]) => ({ value: id, label: `${label} (${count(id)})` }))} />
         ) : null}
-      </div>
-      {remote || tabNow === 'register' ? null : <p className="co-note">Sample records; sign in to see the real register.</p>}
+      </ListToolbar>
 
       {tabNow === 'progress' ? (
         <div className="tablewrap">
-          <table className="co-table ww-table">
-            <colgroup><col style={{ width: '19%' }} /><col style={{ width: '10%' }} /><col style={{ width: '20%' }} /><col style={{ width: '20%' }} /><col style={{ width: '17%' }} /><col style={{ width: '11%' }} /><col style={{ width: 112 }} /></colgroup>
-            <thead><tr><th>Ship</th><th>IMO</th><th>Company</th><th>Next step</th><th>Who</th><th>Visit</th><th><span className="sr-only">Open</span></th></tr></thead>
+          <table className="co-table ww-table ww-progress">
+            <colgroup><col style={{ width: '17%' }} /><col style={{ width: '19%' }} /><col style={{ width: '24%' }} /><col style={{ width: '19%' }} /><col style={{ width: '13%' }} /><col style={{ width: 96 }} /></colgroup>
+            <thead><tr><th>Ship</th><th>Company</th><th>Progress</th><th>Owner</th><th>In this step</th><th><span className="sr-only">Open</span></th></tr></thead>
             <tbody>
               {work.map((r) => {
                 const s = wasteStep(r);
+                const since = wasteStepSince(r);
+                const days = since ? Math.max(0, -daysFrom(since)) : null;
+                const person = s === 'verify' ? r.verifier : null;
                 return (
                   <tr key={r.id}>
-                    <td><div className="co-one co-name" title={shipName(r)}>{shipName(r)}</div></td>
-                    <td className="mono small">{r.imo}</td>
-                    <td>{company(r)}</td>
-                    <td>{s ? <span className={`pill ${canTake(user, r, s) ? 'brand' : 'neutral'}`}>{STEP_INFO[s].label}</span> : <span className="pill neutral">Closed</span>}{r.returnNote ? <span className="small muted"> Sent back</span> : null}</td>
-                    <td className="small">{s === 'verify' ? r.verifier ?? 'No surveyor yet' : s ? STEP_INFO[s].who : '–'}</td>
-                    <td className="small">{r.visitOn ? fmtDate(r.visitOn) : <span className="muted">Not planned</span>}</td>
+                    <td data-label="Ship"><div className="co-one co-name" title={shipName(r)}>{shipName(r)}</div><div className="mono small muted">IMO {r.imo}</div></td>
+                    <td data-label="Company">{company(r)}</td>
+                    <td data-label="Progress">{s ? <StatusSteps step={wasteStepNo(r)} total={WASTE_STEPS.length} label={STEP_INFO[s].label} /> : <span className="pill neutral">Closed</span>}{r.returnNote ? <div className="small muted">Sent back</div> : null}</td>
+                    <td data-label="Owner" className="small">{!s ? '–' : person ? person : (
+                      <span className="muted">{STEP_INFO[s].who}{s === 'verify' && canTake(user, r, s) ? <> · <button type="button" className="lt-clear" aria-label={`Assign a surveyor to ${shipName(r)}`} onClick={() => setOpenId(r.id)}>Assign</button></> : null}</span>
+                    )}{s === 'verify' ? <div className="muted">{r.visitOn ? `Visit ${fmtDate(r.visitOn)}` : 'Visit not planned'}</div> : null}</td>
+                    <td data-label="In this step" className="small">{days !== null ? <><span className={`pill ${dayTone(days)}`}>{days} day{days === 1 ? '' : 's'}</span><div className="muted">since {fmtDate(since!)}</div></> : <span className="muted">–</span>}</td>
                     <td className="act"><button className="btn sm" onClick={() => setOpenId(r.id)} aria-label={`Open ${shipName(r)}`}>Open <Icon n="caretR" s={14} /></button></td>
                   </tr>
                 );
               })}
-              {!work.length ? <tr><td colSpan={7} className="empty" style={{ height: 80, textAlign: 'center' }}>{step === 'open' && !q ? 'Nothing in progress. An accepted Ship Waste module application appears here.' : 'No ships match.'}</td></tr> : null}
+              {!work.length ? <tr><td colSpan={6} className="empty" style={{ height: 80, textAlign: 'center' }}>{step === 'open' && !q ? 'Nothing in progress. An accepted Ship Waste module application appears here.' : 'No ships match.'}</td></tr> : null}
             </tbody>
           </table>
         </div>
@@ -195,7 +193,6 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
 
       {tabNow === 'register' ? (
         <>
-          <p className="co-note">Showing {shown.length} of {register.length} ships{filter === 'all' ? '' : ` (${VALIDITY[filter].toLowerCase()} only)`}.{remote ? '' : ' Sample records; sign in to see the real register.'}</p>
           <div className="tablewrap">
             <table className="co-table ww-table">
               <colgroup><col style={{ width: '15%' }} /><col style={{ width: '8%' }} /><col style={{ width: '16%' }} /><col style={{ width: 118 }} /><col style={{ width: 118 }} /><col style={{ width: 138 }} /><col style={{ width: 160 }} /><col style={{ width: '9%' }} /><col style={{ width: 112 }} /></colgroup>
@@ -221,8 +218,8 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
           <Pager total={shown.length} size={size} page={at} onSize={setSize} onPage={setPage} label="Ships per page" />
           <section className="card ww-lists">
             <div>
-              <h3>Monthly lists for ports and other stakeholders</h3>
-              <p className="hint">{listed.length} {listed.length === 1 ? 'ship' : 'ships'}: every valid report, except where the client has not agreed yet or has refused. The system makes the lists from this register on the day you download them: open the file in Excel and email it to the ports.</p>
+              <h3 className="ph-title">Monthly lists for ports and other stakeholders <InfoTip label="About the monthly lists">Every valid report, except where the client has not agreed yet or has refused. The system makes the lists from this register on the day you download them: open the file in Excel and email it to the ports.</InfoTip></h3>
+              <p className="small" style={{ margin: '4px 0 0' }}>{listed.length} {listed.length === 1 ? 'ship' : 'ships'} on the lists.</p>
               <p className="small" style={{ margin: '6px 0 0' }}>{lastSent ? <>Last sent {fmtDate(lastSent.on)} by {lastSent.by} ({lastSent.to}).</> : 'Not sent yet.'} {sentThisMonth ? <span className="pill status good">Sent this month</span> : <span className="pill status warn">This month’s lists are still to be sent</span>}</p>
             </div>
             <div className="ww-actions">
@@ -252,10 +249,9 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
 function CriteriaTable({ criteria, ships }: { criteria: WasteCriterion[]; ships: WasteRecord[] }) {
   return (
     <>
-      <p className="co-note">The ten criteria, and how many of the {ships.length} ships with a valid report meet each one.</p>
       <div className="tablewrap">
         <table className="ww-criteria">
-          <thead><tr><th>No.</th><th>Criterion</th><th>Ships that meet it</th></tr></thead>
+          <thead><tr><th>No.</th><th>Criterion</th><th>Ships that meet it <InfoTip label="About this count" align="end">Of the {ships.length} ships with a valid report.</InfoTip></th></tr></thead>
           <tbody>
             {criteria.map((c) => {
               const n = ships.filter((r) => r.met.includes(c.n)).length;

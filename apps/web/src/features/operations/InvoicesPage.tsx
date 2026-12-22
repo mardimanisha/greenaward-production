@@ -4,9 +4,12 @@ import { useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import type { SchemeKey } from '@gaf/checklist-schema';
-import { Kpi } from '@/components/charts';
+import Link from 'next/link';
+import { BulkBar } from '@/components/BulkBar';
+import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
+import { routes } from '@/lib/routes';
 import { exportInvoices, loadCertificates, loadInvoices, payInvoice, raiseInvoice, remindInvoice, type RegisterVessel } from '@/lib/api-data';
 import { fmtDate, TODAY } from '@/lib/format';
 import { useLocalRegister } from '@/lib/register-local';
@@ -16,17 +19,18 @@ import { useWorkspace } from '@/lib/platform';
 import { extensions } from '@/lib/extensions';
 import { ExtensionBilling } from './Extensions';
 import { billTo, InvoicePreview, type InvoiceParty, type InvoiceSheet } from './InvoiceDoc';
-import { InvoiceDetails, invoiceRights, stageOf, type Stage } from './InvoiceDetails';
-import { TariffsCard } from './TariffsCard';
+import { draftOf, InvoiceDetails, invoiceRights, stageOf, type Stage } from './InvoiceDetails';
 
 const STAGES: Stage[] = ['To raise', 'Draft', 'Raised', 'Exported to finance', 'Paid'];
+/** The stage tabs: the finance stage reads "With finance" (UX spec H1). */
+const STAGE_LABEL: Record<Stage, string> = { 'To raise': 'To raise', Draft: 'Draft', Raised: 'Raised, not exported', 'Exported to finance': 'With finance', Paid: 'Paid' };
 const TONE: Record<Stage, string> = { 'To raise': 'warn', Draft: 'warn', Raised: 'brand', 'Exported to finance': 'neutral', Paid: 'good' };
 const dueOn = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 30 * 864e5).toISOString().slice(0, 10);
 const csvCell = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`;
 
 /**
  * Invoices raised against certification events, exported in a batch to finance and marked paid once
- * finance confirms. The amounts come from the tariffs below the list.
+ * finance confirms. The amounts come from the tariffs (Settings → Tariffs).
  */
 export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user, toast, remote, setInvoices, setCertificates, companies } = useWorkspace(scheme);
@@ -94,7 +98,25 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
     save((o) => ({ ...o, invoiceReminders: { ...o.invoiceReminders, [i.id]: TODAY } }));
     toast(`Reminder for ${i.no} marked as sent to ${emailsOf(i).join(', ') || i.company}.`);
   };
-  const sum = (st: InvoiceStatus) => all.filter((i) => i.status === st).reduce((a, i) => a + invoiceTotals(i, ops).total, 0);
+  const inStage = (st: Stage) => all.filter((i) => stageOf(i, ops) === st);
+  const sumOf = (list: Invoice[]) => list.reduce((a, i) => a + invoiceTotals(i, ops).total, 0);
+  /* Several invoices to raise at once (UX spec H1): the same draft as "Make draft" in the invoice, for each selected row. */
+  const [picked, setPicked] = useState<string[]>([]);
+  const canPick = rights.prepare && tab === 'To raise';
+  const pickable = canPick ? shown.filter((i) => stageOf(i, ops) === 'To raise') : [];
+  const chosen = pickable.filter((i) => picked.includes(i.id));
+  const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const makeDrafts = () => {
+    if (!rights.prepare || !chosen.length) return;
+    for (const i of chosen) {
+      const d = draftOf(i, ops, user.name, ops.invoiceExtras[i.id]?.po);
+      save((o) => ({ ...o, invoiceExtras: { ...o.invoiceExtras, [i.id]: { ...o.invoiceExtras[i.id], ...d } } }));
+    }
+    const n = chosen.length;
+    setPicked([]);
+    toast(`${n} draft${n === 1 ? '' : 's'} made. ${rights.approve ? `Someone else in Finance approves ${n === 1 ? 'it' : 'them'}.` : `Finance is notified to approve ${n === 1 ? 'it' : 'them'}.`}`);
+  };
+  const [gapList, setGapList] = useState(false);
   const drafts = all.filter((i) => stageOf(i, ops) === 'Draft');
   const toApprove = rights.approve ? drafts.filter((i) => ops.invoiceExtras[i.id]?.draftBy !== user.name) : [];
   /** Finance approves a draft: that raises it. With the API the raised invoice gets a new id; what was added to the draft moves with it. */
@@ -159,36 +181,46 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   return (
     <>
       <PageHead icon="coin" title="Invoices" sub={`Raise the invoice after the ${S.audit.toLowerCase()} is approved, export it to finance, and mark it paid when finance confirms. The certificate follows after payment.${scheme === 'sea' && !remote ? ' The application fee invoice is made when an application is accepted.' : ''}${manage ? '' : ' You can read this page but not change it.'}`}
-        admin={manage ? <button className="btn primary" disabled={!raisedNow.length && !creditsNow.length} onClick={() => void exportBatch()}>Export raised invoices to finance</button> : null} />
-      <div className="kpis">
-        <Kpi label="To raise" icon="inbox" tone={sum('To raise') ? 'warn' : ''} value={all.filter((i) => i.status === 'To raise').length} of={money(sum('To raise'))} />
-        <Kpi label="Raised, not exported" icon="table" value={all.filter((i) => i.status === 'Raised').length} of={money(sum('Raised'))} />
-        <Kpi label="With finance, unpaid" icon="clock" value={all.filter((i) => i.status === 'Exported to finance').length} of={money(sum('Exported to finance'))} />
-        <Kpi label="Paid" icon="grid" value={all.filter((i) => i.status === 'Paid').length} of={money(sum('Paid'))} />
-      </div>
+        admin={manage ? <button className="btn" disabled={!raisedNow.length && !creditsNow.length} title="Download the raised invoices and credit notes as a CSV batch for finance" onClick={() => void exportBatch()}><Icon n="download" s={15} /> Export to finance</button> : null} />
       {toCheck && tab !== 'extensions' ? (
-        <div className="notice" style={{ marginTop: 16, display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <span><b>{toCheck} certificate extension{toCheck === 1 ? '' : 's'} to check.</b> {manage ? 'Raise an invoice for each one, or record that there is no charge.' : 'Finance still has to invoice them or record that there is no charge.'}</span>
-          <button className="btn sm" onClick={() => setTab('extensions')}>Show extensions</button>
+        <div className="notice inv-line">
+          <Icon n="alert" s={16} /><span><b>{toCheck} certificate extension{toCheck === 1 ? '' : 's'} to check.</b> {manage ? 'Invoice each one or record no charge.' : 'Finance still has to invoice them.'}</span>
+          <button className="lt-clear" onClick={() => setTab('extensions')}>Show extensions</button>
         </div>
       ) : null}
       {toApprove.length ? (
-        <div className="notice" style={{ marginTop: 16, display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <span><b>{toApprove.length} draft invoice{toApprove.length === 1 ? '' : 's'} to approve.</b> Approving raises the invoice and gives it its number.</span>
-          <button className="btn sm" onClick={() => setTab('Draft')}>Show drafts</button>
+        <div className="notice inv-line">
+          <Icon n="alert" s={16} /><span><b>{toApprove.length} draft invoice{toApprove.length === 1 ? '' : 's'} to approve.</b> Approving raises the invoice and gives it its number.</span>
+          <button className="lt-clear" onClick={() => setTab('Draft')}>Show drafts</button>
         </div>
       ) : null}
       {manage && missing.length ? (
-        <div className="notice" style={{ marginTop: 12 }}>
-          <b>Check before the export to finance:</b> {missing.map((i) => `${i.no} (${gaps(i).join(', ')})`).join('; ')}. Add them under the ship&apos;s billing details or the company&apos;s invoice details.
+        <div className="notice inv-line warn" role="status">
+          <Icon n="alert" s={16} /><span><b>{missing.length} raised invoice{missing.length === 1 ? '' : 's'} miss{missing.length === 1 ? 'es' : ''} an invoice address, e-mail or VAT number.</b></span>
+          <button className="lt-clear" aria-expanded={gapList} aria-controls="inv-gaps" onClick={() => setGapList((v) => !v)}>{gapList ? 'Hide list' : 'Show list'}</button>
         </div>
       ) : null}
-      <div className="toolbar" style={{ marginTop: 16 }}>
-        <div className="seg" role="tablist" aria-label="Invoice status">
-          {[...STAGES, 'all' as const].map((s) => <button key={s} role="tab" aria-selected={tab === s} className={tab === s ? 'on' : ''} onClick={() => setTab(s)}>{s === 'all' ? 'All' : s === 'Draft' ? `Draft${drafts.length ? ` (${drafts.length})` : ''}` : s}</button>)}
-          <button role="tab" aria-selected={tab === 'credits'} className={tab === 'credits' ? 'on' : ''} onClick={() => setTab('credits')}>Credit notes{credits.length ? ` (${credits.length})` : ''}</button>
-          <button role="tab" aria-selected={tab === 'extensions'} className={tab === 'extensions' ? 'on' : ''} onClick={() => setTab('extensions')}>Extensions{toCheck ? ` (${toCheck} to check)` : ''}</button>
+      {manage && missing.length && gapList ? (
+        <div className="card inv-gaps" id="inv-gaps">
+          <p className="small muted">Add them under the ship&apos;s billing details (open the invoice) or the company&apos;s invoice details before the export to finance.</p>
+          <ul>{missing.map((i) => <li key={i.id}><button className="lt-clear mono" onClick={() => setDetails(i.id)}>{i.no}</button> <span className="small">{billTo(partyOf(i), i.company).name}{vesselName(i) ? ` · ${vesselName(i)}` : ''}</span> <span className="small muted">{gaps(i).join(', ')}</span></li>)}</ul>
         </div>
+      ) : null}
+      <div className="inv-stages" role="tablist" aria-label="Invoice stage">
+        {STAGES.map((s) => {
+          const list = inStage(s);
+          return (
+            <button key={s} role="tab" aria-selected={tab === s} className={`inv-stage${tab === s ? ' on' : ''}`} onClick={() => setTab(s)}>
+              <span className="small">{STAGE_LABEL[s]}</span>
+              <span><b>{money(sumOf(list))}</b> <span className="small muted">· {list.length}</span></span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="inv-views" role="tablist" aria-label="Other views">
+        <button role="tab" aria-selected={tab === 'all'} className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>All invoices <span className="lt-n">{all.length}</span></button>
+        <button role="tab" aria-selected={tab === 'credits'} className={tab === 'credits' ? 'on' : ''} onClick={() => setTab('credits')}>Credit notes <span className="lt-n">{credits.length}</span></button>
+        <button role="tab" aria-selected={tab === 'extensions'} className={tab === 'extensions' ? 'on' : ''} onClick={() => setTab('extensions')}>Extensions{toCheck ? ` · ${toCheck} to check` : ` · ${exts.length}`}</button>
       </div>
       <div style={{ display: 'grid', gap: 16 }}>
         {tab === 'extensions' ? <ExtensionBilling scheme={scheme} list={exts} manage={manage} /> : tab === 'credits' ? <div className="tablewrap">
@@ -213,11 +245,15 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
             </tbody>
           </table>
         </div> : <div className="tablewrap">
+          <BulkBar count={chosen.length} total={money(sumOf(chosen))} note="Drafts go to Finance for approval" onClear={() => setPicked([])}>
+            <button className="btn sm primary" onClick={makeDrafts}>Create {chosen.length} draft invoice{chosen.length === 1 ? '' : 's'}</button>
+          </BulkBar>
           <table>
-            <thead><tr><th>Invoice</th><th>Company</th><th>Item</th><th>Date</th><th style={{ textAlign: 'right' }}>Total</th><th>Status</th>{reminders ? <th>Reminder</th> : null}<th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr>{canPick ? <th className="inv-pick"><input type="checkbox" aria-label="Select all invoices to raise" disabled={!pickable.length} checked={!!pickable.length && chosen.length === pickable.length} onChange={(e) => setPicked(e.target.checked ? pickable.map((i) => i.id) : [])} /></th> : null}<th>Invoice</th><th>Company</th><th>Item</th><th>Date</th><th style={{ textAlign: 'right' }}>Total</th><th>Status</th>{reminders ? <th>Reminder</th> : null}<th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {shown.map((i) => (
-                <tr key={i.id}>
+                <tr key={i.id} className={picked.includes(i.id) && canPick ? 'picked' : undefined}>
+                  {canPick ? <td className="inv-pick">{stageOf(i, ops) === 'To raise' ? <input type="checkbox" aria-label={`Select the invoice for ${i.company}${vesselName(i) ? `, ${vesselName(i)}` : ''}`} checked={picked.includes(i.id)} onChange={() => togglePick(i.id)} /> : null}</td> : null}
                   <td className="mono small">{i.no}{ops.invoiceExtras[i.id]?.po ? <div className="muted">PO {ops.invoiceExtras[i.id]!.po}</div> : null}</td>
                   <td><div>{billTo(partyOf(i), i.company).name}</div>{billTo(partyOf(i), i.company).name !== i.company ? <div className="small muted">for {i.company}</div> : null}{vesselName(i) ? <div className="small muted">{vesselName(i)}</div> : null}{extendedTo(i) ? <span className="tag">Certificate extended to {fmtDate(extendedTo(i))}</span> : null}</td>
                   <td className="small">{i.what}{invoiceTotals(i, ops).lines.length > 1 ? <div className="muted">+ {invoiceTotals(i, ops).lines.slice(1).map((l) => l.text).join(', ')}</div> : null}{i.rule ? <div className="muted">tariff rule: {i.rule}</div> : null}</td>
@@ -230,18 +266,18 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
                       {(i.remindedOn ?? ops.invoiceReminders[i.id]) ? <div className="small muted">Last sent {fmtDate((i.remindedOn ?? ops.invoiceReminders[i.id])!)}</div> : null}
                     </> : <span className="muted">–</span>}
                   </td> : null}
-                  <td style={{ whiteSpace: 'nowrap' }}>
+                  <td className="actions">
                     <button className="btn sm" aria-label={`Preview invoice for ${i.company}`} onClick={() => show(sheetOf(i), partyOf(i))}>Preview</button>{' '}
                     <button className="btn sm primary" aria-label={`Open invoice for ${i.company}`} onClick={() => setDetails(i.id)}>Open</button>{' '}
                     {manage && i.status === 'Exported to finance' ? <button className="btn sm" disabled={busy} title={`When all invoices for this ${S.audit.toLowerCase()} are paid, ${scheme === 'sea' ? 'the certificate is created' : 'the certificate can be created once its level is chosen'}.`} onClick={() => { if (remote) void pay(i); else { set([i.id], 'Paid'); toast(`Marked paid. ${scheme === 'sea' ? 'The certificate is created when all invoices are paid.' : 'The certificate still needs its level.'}`); } }}>Mark paid</button> : null}
                   </td>
                 </tr>
               ))}
-              {!shown.length ? <tr><td colSpan={8} className="empty">{tab === 'all' ? `No invoices yet. They can be raised after an ${S.audit.toLowerCase()} is approved.` : 'No invoices in this view.'}</td></tr> : null}
+              {!shown.length ? <tr><td colSpan={9} className="empty">{tab === 'all' ? `No invoices yet. They can be raised after an ${S.audit.toLowerCase()} is approved.` : 'No invoices in this view.'}</td></tr> : null}
             </tbody>
           </table>
         </div>}
-        <TariffsCard key={scheme} scheme={scheme} />
+        <p className="small muted inv-tariffs"><Icon n="gear" s={15} /> Tariffs are in <Link href={`${routes.settings(scheme)}#tariffs`}>Settings → Tariffs</Link>.</p>
       </div>
       {preview && previewParty ? <InvoicePreview sheet={preview} scheme={scheme} party={previewParty} onClose={() => setPreview(null)} /> : null}
       {details && all.find((i) => i.id === details) ? (() => { const i = all.find((x) => x.id === details)!; return (

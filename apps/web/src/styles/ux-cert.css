@@ -1,1 +1,58 @@
 /* UX implementation spec, Dec 2026: styles for this work area. */
+
+/* Invoices (H1): one-line notices, stage tabs with amount and count, row selection */
+.notice.inv-line{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 14px}
+.notice.inv-line > svg{flex:none;color:var(--muted)}
+.notice.inv-line > span{flex:1;min-width:0}
+.notice.inv-line.warn{border-color:var(--warn);background:var(--warn-tint)}
+.notice.inv-line.warn > svg{color:var(--warn)}
+.inv-gaps{margin-top:8px;padding:12px 16px;max-height:260px;overflow:auto}
+.inv-gaps p{margin:0 0 8px}
+.inv-gaps ul{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.inv-gaps li{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.inv-stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.inv-stage{display:grid;gap:4px;text-align:left;font:inherit;color:var(--ink);background:transparent;border:0;border-right:1px solid var(--line);border-bottom:3px solid transparent;padding:12px 16px;cursor:pointer;min-width:0}
+.inv-stage:last-child{border-right:0}
+.inv-stage > .small{color:var(--muted)}
+.inv-stage b{font-family:var(--f-display);font-size:19px;font-weight:600;white-space:nowrap}
+.inv-stage:hover{background:var(--surface-2)}
+.inv-stage.on{background:var(--brand-tint);border-bottom-color:var(--brand)}
+.inv-stage:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.inv-views{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0 14px}
+.inv-views button{border:0;background:transparent;padding:2px 0;font:inherit;font-size:13.5px;color:var(--brand-ink);text-decoration:underline;display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.inv-views button.on{color:var(--ink);font-weight:600;text-decoration:none}
+th.inv-pick,td.inv-pick{width:36px;padding-right:0}
+.inv-pick input{width:16px;height:16px;cursor:pointer}
+.tablewrap tr.picked td{background:var(--brand-tint)}
+.inv-tariffs{display:flex;align-items:center;gap:6px;margin:0}
+@media (max-width:900px){.inv-stages{grid-template-columns:repeat(2,minmax(0,1fr))}.inv-stage{border-bottom:1px solid var(--line)}}
+
+/* Certificates (H2) */
+.cert-list table{width:100%}
+.cert-name{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.cert-co{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cert-exp.warn{color:var(--warn);font-weight:600}
+.cert-exp.bad{color:var(--bad);font-weight:600}
+.ghg-chip{display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;color:#fff;background:#2e7d32}
+.ghg-chip.l1{background:#1b5e20}
+.ghg-chip.l2{background:#43a047}
+.ghg-chip.other{background:var(--surface-2);color:var(--ink);border:1px solid var(--line)}
+
+/* Ship waste (H3) */
+.ww-progress .statussteps{min-width:0}
+.ww-progress .pill{white-space:nowrap}
+
+/* Statistics (I1) */
+.stat-nodata{display:inline-flex;align-items:center;gap:6px;color:var(--muted);white-space:nowrap}
+.kpi .v .stat-nodata{font-size:22px;letter-spacing:0}
+.kpi .v:has(.stat-nodata){flex-wrap:wrap}
+.stat-sum .stat-nodata{font-size:inherit}
+.stat-select{padding:16px 20px;display:grid;gap:10px}
+.stat-select h2{margin:0}
+.stat-select .list-toolbar{margin:0}
+.stat-score{cursor:default}
+.stat-score input{width:46px;border:0;background:transparent;font:inherit;padding:0 2px;text-align:center;color:inherit}
+.stat-score input:focus{outline:0}
+.stat-sum{margin:0}
+.cert-expcell{min-width:120px;max-width:190px}
+.cert-expcell > div:first-child,.cert-expcell .cert-exp{white-space:nowrap}

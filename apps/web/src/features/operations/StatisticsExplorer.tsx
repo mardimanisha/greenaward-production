@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useMemo, useState, type ReactNode } from 'react';
 import { SEVERITIES, severityLabel, questionIn, wasteStep, type SchemeKey, type Severity } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
+import { InfoTip } from '@/components/InfoTip';
+import { FilterChip, ListToolbar } from '@/components/ListToolbar';
 import { fmtDate } from '@/lib/format';
 import { certificates, certStatus } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
@@ -31,6 +33,30 @@ export function Bars({ rows, unit = '' }: { rows: [string, number][]; unit?: str
   );
 }
 
+/** Below this many scored ships the fleet average is not shown (UX spec I1): one or two ships say little about a fleet. */
+export const FLEET_MIN_SHIPS = 5;
+export interface FleetAverage { avg: number; ships: number; enough: boolean }
+/**
+ * The one fleet average, used by the KPI, the selection and the benchmarking (UX spec I1): the latest score of each
+ * certified ship, from its approved audits only, averaged over the ships.
+ */
+export function fleetAverage(scores: { shipId: string; date: string; pct: number }[]): FleetAverage {
+  const latest = new Map<string, { date: string; pct: number }>();
+  for (const x of scores) { const had = latest.get(x.shipId); if (!had || x.date > had.date) latest.set(x.shipId, x); }
+  const pcts = [...latest.values()].map((x) => x.pct);
+  const avg = pcts.length ? Math.round(pcts.reduce((n, p) => n + p, 0) / pcts.length) : 0;
+  return { avg, ships: pcts.length, enough: pcts.length >= FLEET_MIN_SHIPS };
+}
+/** "86 %", or "Not enough data" with the reason behind an (i). */
+export function FleetValue({ fleet, unit = 'ship' }: { fleet: FleetAverage; unit?: string }) {
+  if (fleet.enough) return <>{fleet.avg}%</>;
+  return (
+    <span className="stat-nodata">Not enough data <InfoTip label="Why there is no fleet average">
+      The fleet average is shown from {FLEET_MIN_SHIPS} scored {unit.toLowerCase()}s: the latest approved score of each certified {unit.toLowerCase()}. There {fleet.ships === 1 ? 'is' : 'are'} {fleet.ships} now.
+    </InfoTip></span>
+  );
+}
+
 const uniq = <T,>(xs: T[]) => [...new Set(xs)];
 const by = <T,>(xs: T[], key: (x: T) => string) => {
   const m = new Map<string, T[]>();
@@ -42,7 +68,7 @@ function Section({ title, sub, view, onView, onExport, children, tools }: { titl
   return (
     <div className="card" style={{ gridColumn: '1 / -1' }}>
       <div className="card-h">
-        <div><h2>{title}</h2><p className="small muted">{sub}</p></div>
+        <h2 className="ph-title">{title} <InfoTip label={`About ${title}`}>{sub}</InfoTip></h2>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           {tools}
           <div className="seg" role="group" aria-label={`${title}: view`}>
@@ -65,6 +91,7 @@ function Section({ title, sub, view, onView, onExport, children, tools }: { titl
 export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, ix, remote } = useWorkspace(scheme);
   const { ops } = useOps();
+  const certified = useMemo(() => new Set(certificates(S, ops, sd).filter((c) => c.vesselId && !c.revoked).map((c) => c.vesselId as string)), [S, ops, sd]);
   const [f, setF] = useState({ type: '', year: '', version: '', auditType: '', company: '', ship: '', min: '', max: '' });
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   const [views, setViews] = useState<Record<string, View>>({});
@@ -86,6 +113,7 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
     return [{ a, v, cl, r, found, pct: r.max ? Math.round((r.score / r.max) * 100) : 0, year: a.date.slice(0, 4), answered: new Set(Object.keys(a.answers ?? {})) }];
   }), [S, sd, ix, scheme]);
   type Row = (typeof all)[number];
+  const fleet = fleetAverage(all.filter((x) => x.a.status === 'Approved' && certified.has(x.v.id)).map((x) => ({ shipId: x.v.id, date: x.a.date, pct: x.pct })));
 
   const rows = all.filter((x) => (!f.type || x.v.type === f.type) && (!f.year || x.year === f.year) && (!f.version || x.cl.version === f.version)
     && (!f.auditType || x.a.auditType === f.auditType) && (!f.company || x.v.company === f.company) && (!f.ship || x.v.id === f.ship)
@@ -161,7 +189,6 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
   const wasteTypeRows = [...by(waste, (r) => (r.type ? typeName(S, r.type) : 'Unknown type')).entries()].map(([k, xs]) => [k, xs.length] as [string, number]).sort((a, b) => b[1] - a[1]);
   const metAvg = (() => { const issued = waste.filter((r) => r.issued); return issued.length ? Math.round((issued.reduce((n, r) => n + r.met.length, 0) / issued.length) * 10) / 10 : 0; })();
 
-  const opt = (xs: [string, string][]) => xs.map(([v, l]) => <option key={v} value={v}>{l}</option>);
   const table = (head: string[], body: ReactNode, empty: boolean, cols = head.length) => (
     <div className="tablewrap" style={{ border: 0 }}>
       <table><thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{body}{empty ? <tr><td colSpan={cols} className="empty">Nothing in this selection.</td></tr> : null}</tbody></table>
@@ -170,21 +197,22 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <div className="card" style={{ gridColumn: '1 / -1' }}>
-        <div className="card-h"><div><h2>Select statistics</h2><p className="small muted">Choose what to look at. Every part below follows this selection, so it makes a report for one certificate holder, one {S.unit.toLowerCase()} or a {S.unit.toLowerCase()} type, or the whole Green Award fleet with nothing chosen.</p></div>
-          {filtered ? <button type="button" className="btn sm" onClick={() => setF({ type: '', year: '', version: '', auditType: '', company: '', ship: '', min: '', max: '' })}>Clear selection</button> : null}
-        </div>
-        <div className="stat-filters">
-          <label>{S.unit} type<select className="input" value={f.type} onChange={(e) => set('type', e.target.value)}><option value="">All types</option>{opt(uniq(all.map((x) => x.v.type)).map((t) => [t, typeName(S, t)]))}</select></label>
-          <label>Year<select className="input" value={f.year} onChange={(e) => set('year', e.target.value)}><option value="">All years</option>{opt(years.map((y) => [y, y]))}</select></label>
-          <label>Checklist version<select className="input" value={f.version} onChange={(e) => set('version', e.target.value)}><option value="">All versions</option>{opt(uniq(all.map((x) => x.cl.version)).sort().map((v) => [v, v]))}</select></label>
-          <label>{S.audit} type<select className="input" value={f.auditType} onChange={(e) => set('auditType', e.target.value)}><option value="">All types</option>{opt(uniq(all.map((x) => x.a.auditType)).map((t) => [t, atName(S, t)]))}</select></label>
-          <label>Certificate holder<select className="input" value={f.company} onChange={(e) => set('company', e.target.value)}><option value="">All companies</option>{opt(uniq(all.map((x) => x.v.company)).sort().map((c) => [c, c]))}</select></label>
-          <label>{S.unit}<select className="input" value={f.ship} onChange={(e) => set('ship', e.target.value)}><option value="">All {S.units.toLowerCase()}</option>{opt(uniq(all.map((x) => x.v.id)).map((id) => [id, S.vessels.find((v) => v.id === id)?.name ?? id] as [string, string]).sort((a, b) => a[1].localeCompare(b[1])))}</select></label>
-          <label>Score from (%)<input className="input" type="number" min={0} max={100} value={f.min} onChange={(e) => set('min', e.target.value)} placeholder="0" /></label>
-          <label>Score to (%)<input className="input" type="number" min={0} max={100} value={f.max} onChange={(e) => set('max', e.target.value)} placeholder="100" /></label>
-        </div>
-        <p className="small muted" style={{ marginTop: 8 }}>{rows.length} of {all.length} {S.audits.toLowerCase()} with a result{selection ? `: ${selection}` : ', the whole fleet'}. Average score {avg(rows)}% (fleet {avg(all)}%), {rows.reduce((n, x) => n + x.found.length, 0)} findings.</p>
+      <div className="card stat-select" style={{ gridColumn: '1 / -1' }}>
+        <h2 className="ph-title">Select statistics <InfoTip label="About the selection">Choose what to look at. Every part below follows this selection, so it makes a report for one certificate holder, one {S.unit.toLowerCase()} or a {S.unit.toLowerCase()} type, or the whole Green Award fleet with nothing chosen.</InfoTip></h2>
+        <ListToolbar label="Select statistics" onClear={filtered ? () => setF({ type: '', year: '', version: '', auditType: '', company: '', ship: '', min: '', max: '' }) : undefined}>
+          <FilterChip label={`${S.unit} type`} value={f.type} onChange={(v) => set('type', v)} options={uniq(all.map((x) => x.v.type)).map((t) => ({ value: t, label: typeName(S, t) }))} />
+          <FilterChip label="Year" value={f.year} onChange={(v) => set('year', v)} options={years.map((y) => ({ value: y, label: y }))} />
+          <FilterChip label="Checklist version" value={f.version} onChange={(v) => set('version', v)} options={uniq(all.map((x) => x.cl.version)).sort().map((v) => ({ value: v, label: v }))} />
+          <FilterChip label={`${S.audit} type`} value={f.auditType} onChange={(v) => set('auditType', v)} options={uniq(all.map((x) => x.a.auditType)).map((t) => ({ value: t, label: atName(S, t) }))} />
+          <FilterChip label="Certificate holder" value={f.company} onChange={(v) => set('company', v)} options={uniq(all.map((x) => x.v.company)).sort().map((c) => ({ value: c, label: c }))} />
+          <FilterChip label={S.unit} value={f.ship} onChange={(v) => set('ship', v)} options={uniq(all.map((x) => x.v.id)).map((id) => ({ value: id, label: S.vessels.find((v) => v.id === id)?.name ?? id })).sort((a, b) => a.label.localeCompare(b.label))} />
+          <span className={`fchip stat-score${f.min || f.max ? ' on' : ''}`}>
+            Score:
+            <input type="number" min={0} max={100} aria-label="Score from (%)" placeholder="0" value={f.min} onChange={(e) => set('min', e.target.value)} />–
+            <input type="number" min={0} max={100} aria-label="Score to (%)" placeholder="100" value={f.max} onChange={(e) => set('max', e.target.value)} /> %
+          </span>
+        </ListToolbar>
+        <p className="small muted stat-sum">{rows.length} of {all.length} {S.audits.toLowerCase()} with a result{selection ? `: ${selection}` : ', the whole fleet'} · average score {rows.length ? `${avg(rows)}%` : '–'} (fleet <FleetValue fleet={fleet} unit={S.unit} />) · {rows.reduce((n, x) => n + x.found.length, 0)} findings</p>
       </div>
 
       <Section title={`${S.audits} in the selection`} sub={`Each ${S.audit.toLowerCase()} with its checklist version, score and number of findings.`} view={view('audits')} onView={setView('audits')}
@@ -204,7 +232,7 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
       </Section>
 
       <Section title="Findings" sub="How often each finding was raised in the selection, by severity." view={view('findings')} onView={setView('findings')}
-        tools={<select className="input" aria-label="Group findings by" value={group} onChange={(e) => setGroup(e.target.value as typeof group)} style={{ width: 'auto' }}><option value="question">By question</option><option value="ship">By {S.unit.toLowerCase()}</option><option value="type">By {S.unit.toLowerCase()} type</option><option value="company">By certificate holder</option><option value="year">By year</option></select>}
+        tools={<FilterChip label="Group by" allLabel="Question" value={group === 'question' ? '' : group} onChange={(v) => setGroup((v || 'question') as typeof group)} options={[{ value: 'ship', label: S.unit }, { value: 'type', label: `${S.unit} type` }, { value: 'company', label: 'Certificate holder' }, { value: 'year', label: 'Year' }]} />}
         onExport={() => downloadCsv(name(`findings-by-${group}`), [[group === 'question' ? 'Question' : group === 'ship' ? S.unit : group === 'type' ? 'Type' : group === 'company' ? 'Certificate holder' : 'Year', ...SEVERITIES.map(severityLabel), 'Total'], ...findingRows.map((r) => [r.k, ...SEVERITIES.map((s) => r.c[s]), r.total])])}>
         {view('findings') === 'chart'
           ? <Bars rows={findingRows.slice(0, 25).map((r) => [r.k.length > 70 ? `${r.k.slice(0, 68)}…` : r.k, r.total])} />

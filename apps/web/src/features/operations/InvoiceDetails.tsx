@@ -19,6 +19,16 @@ export function invoiceRights(user: Parameters<typeof can>[0]) {
   return { prepare, approve: can(user, 'invoices.approve'), send: prepare, credit: can(user, 'invoices.manage'), billing: prepare || can(user, 'register.manage') };
 }
 
+/**
+ * What making a draft records: the date, who made it, the purchase order number and the lines as they stand (the
+ * travel costs entered for the audit are copied in). Used for one invoice here and for several at once on the list.
+ */
+export const draftOf = (i: Invoice, ops: OpsState, by: string, po?: string): Partial<InvoiceExtra> => {
+  const x = ops.invoiceExtras[i.id] ?? {};
+  const travel = travelLine(i, ops);
+  return { draftOn: TODAY, draftBy: by, po, lines: x.lines ?? (travel ? [travel] : []) };
+};
+
 /** A new id for a line or credit note (called from event handlers). */
 const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}`;
 const amountOf = (raw: string) => { const n = Number(raw.trim().replace(',', '.')); return /^-?\d+([.,]\d{1,2})?$/.test(raw.trim()) && n !== 0 && Math.abs(n) <= 1_000_000 ? n : null; };
@@ -68,8 +78,7 @@ export function InvoiceDetails({ scheme, invoice: i, party, busy, onPreview, onA
   const removeLine = (id: string) => patch({ lines: current().filter((l) => l.id !== id) });
 
   const makeDraft = () => {
-    const travel = travelLine(i, ops);
-    patch({ draftOn: TODAY, draftBy: user.name, po: po.trim() || undefined, lines: x.lines ?? (travel ? [travel] : []) });
+    patch(draftOf(i, ops, user.name, po.trim() || undefined));
     toast(`Draft made. ${r.approve ? 'Someone else in Finance approves it.' : 'Finance is notified to approve it.'}`);
   };
   const sameAsDrafter = !!x.draftBy && x.draftBy === user.name;

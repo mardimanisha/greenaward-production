@@ -1,17 +1,47 @@
 'use client';
 
 import { useState } from 'react';
+import { InfoTip } from '@/components/InfoTip';
+import { ListToolbar, Segments } from '@/components/ListToolbar';
 import { GHG_LABELS, type SchemeKey } from '@gaf/checklist-schema';
 import { fmtDate, TODAY } from '@/lib/format';
 import { certStatus, type Certificate } from '@/lib/operations';
 import { GHG_STEPS, useOps, type GhgStep, type OpsState } from '@/lib/ops-store';
-import { useWorkspace } from '@/lib/platform';
+import { usePlatform, useWorkspace } from '@/lib/platform';
 import { downloadCsv } from '@/lib/vessel-report';
 
 const TONE: Record<GhgStep, string> = { 'To assess': 'warn', 'Eligible, in progress': 'brand', 'Label given': 'good', 'Not eligible': 'neutral' };
 
 /** Where the GHG follow-up of a certificate stands: as recorded, else "Label given" when it has a label, else "To assess". */
 export const ghgStepOf = (c: Certificate, ops: OpsState): GhgStep => ops.ghgFollow[c.id]?.step ?? (c.ghg ? 'Label given' : 'To assess');
+
+/** The GHG label as a coloured chip (UX spec H2): one shade per CO2 level, with CH4 marked. */
+export function GhgChip({ label }: { label: string }) {
+  const tone = /level 2/i.test(label) ? 'l2' : /level 1/i.test(label) ? 'l1' : 'other';
+  return <span className={`ghg-chip ${tone}`} title={`GHG label: ${label}`}>{label.replace(/;\s*/g, ' + ')}</span>;
+}
+
+/**
+ * Sets the GHG label of one certificate (in the certificate drawer). Giving a label also moves the follow-up on to
+ * "Label given", as on the GHG follow-up list.
+ */
+export function GhgLabelField({ cert: c, busy, vesselName, onLabel }: { cert: Certificate; busy: boolean; vesselName: (c: Certificate) => string; onLabel: (c: Certificate, ghg: string) => void }) {
+  const { user } = usePlatform();
+  const { ops, save } = useOps();
+  const pick = (ghg: string) => {
+    onLabel(c, ghg);
+    if (ghg && ghgStepOf(c, ops) !== 'Label given') save((o) => ({ ...o, ghgFollow: { ...o.ghgFollow, [c.id]: { step: 'Label given', note: o.ghgFollow[c.id]?.note, on: TODAY, by: user.name } } }));
+  };
+  return (
+    <div className="field">
+      <label htmlFor={`ghg-${c.id}`} className="small muted">GHG label</label>
+      <select id={`ghg-${c.id}`} className="input" style={{ maxWidth: 260 }} aria-label={`GHG label of ${vesselName(c)}`} value={c.ghg ?? ''} disabled={busy} onChange={(e) => pick(e.target.value)}>
+        <option value="">No GHG label</option>{GHG_LABELS.map((g) => <option key={g}>{g}</option>)}
+        {c.ghg && !(GHG_LABELS as readonly string[]).includes(c.ghg) ? <option>{c.ghg}</option> : null}
+      </select>
+    </div>
+  );
+}
 
 /**
  * The GHG label follow-up after certification, like the GHG label Excel list Research keeps: every certified Seagoing
@@ -46,13 +76,14 @@ export function GhgFollowUp({ scheme, certs, edit, busy, vesselName, onLabel }: 
 
   return (
     <>
-      <p className="small muted" style={{ margin: '0 0 10px' }}>Every certified ship appears here as <b>To assess</b>. Research checks whether it is eligible, gives the GHG label and keeps a note. The label is saved with the certificate; the follow-up step and note are kept in this browser for now.</p>
-      <div className="toolbar">
-        <div className="seg" role="group" aria-label="GHG follow-up">
-          {([['open', `To follow up (${ships.filter(open).length})`], ...GHG_STEPS.map((s) => [s, `${s} (${count(s)})`]), ['all', `All (${ships.length})`]] as [typeof show, string][]).map(([id, l]) => <button key={id} className={show === id ? 'on' : ''} aria-pressed={show === id} onClick={() => setShow(id)}>{l}</button>)}
-        </div>
+      <ListToolbar label="GHG follow-up" count={`${shown.length} ship${shown.length === 1 ? '' : 's'}`}>
+        <Segments<typeof show> label="GHG follow-up" value={show} onChange={setShow} options={[
+          { id: 'all', label: 'All', count: ships.length }, { id: 'open', label: 'To follow up', count: ships.filter(open).length },
+          ...GHG_STEPS.map((s) => ({ id: s, label: s, count: count(s) })),
+        ]} />
+        <InfoTip label="About the GHG follow-up">Every certified ship appears here as “To assess”. Research checks whether it is eligible, gives the GHG label and keeps a note. The label is saved with the certificate; the follow-up step and note are kept in this browser for now.</InfoTip>
         <button className="btn sm" onClick={exportCsv} disabled={!shown.length}>Export to Excel (CSV)</button>
-      </div>
+      </ListToolbar>
       <div className="tablewrap">
         <table>
           <thead><tr><th>{S.unit}</th><th>Certificate</th><th>Certified on</th><th>GHG label</th><th>Follow-up</th><th>Note</th></tr></thead>
@@ -71,7 +102,7 @@ export function GhgFollowUp({ scheme, certs, edit, busy, vesselName, onLabel }: 
                       <option value="">No GHG label</option>{GHG_LABELS.map((g) => <option key={g}>{g}</option>)}
                       {c.ghg && !(GHG_LABELS as readonly string[]).includes(c.ghg) ? <option>{c.ghg}</option> : null}
                     </select>
-                  ) : c.ghg ? <span className="tag">{c.ghg}</span> : <span className="muted">–</span>}</td>
+                  ) : c.ghg ? <GhgChip label={c.ghg} /> : <span className="muted">–</span>}</td>
                   <td>{edit ? (
                     <select className="input" style={{ width: 'auto', padding: '4px 8px' }} aria-label={`GHG follow-up of ${vesselName(c)}`} value={step} onChange={(e) => record(c, { step: e.target.value as GhgStep })}>
                       {GHG_STEPS.map((s) => <option key={s}>{s}</option>)}

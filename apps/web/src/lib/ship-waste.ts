@@ -2,7 +2,7 @@
  * Ship Waste module: who may take each step, and what a step changes. With the API a step is saved there (and the emails
  * go out); in the role preview the same step changes the sample records in this browser. The steps are in @gaf/checklist-schema.
  */
-import { wasteExpiry, wasteListed, wasteStep, type WasteCriterion, type WasteRecord, type WasteStep } from '@gaf/checklist-schema';
+import { WASTE_STEPS, wasteExpiry, wasteListed, wasteStep, type WasteCriterion, type WasteRecord, type WasteStep } from '@gaf/checklist-schema';
 import type { Permission } from '@gaf/access';
 import { can } from './access';
 
@@ -54,6 +54,24 @@ export const newWaste = (s: { id: string; imo: string; name: string; type: strin
 });
 
 export const inProgress = (r: WasteRecord) => wasteStep(r) !== null;
+
+/** Where a verification stands (UX spec H3): step n of 6, counted from 1; 0 when it is not under way. */
+export const wasteStepNo = (r: WasteRecord) => { const s = wasteStep(r); return s ? WASTE_STEPS.indexOf(s) + 1 : 0; };
+/**
+ * The day the current step began: the day the step before it was done (the start for the onboard verification).
+ * A verification that was sent back counts from its start, as the day it was sent back is not kept.
+ */
+export function wasteStepSince(r: WasteRecord): string | null {
+  switch (wasteStep(r)) {
+    case 'verify': return r.started;
+    case 'assess': return r.verifiedOn;
+    case 'approve': return r.assessedOn;
+    case 'issue': return r.approvedOn;
+    case 'client': return r.issued;
+    case 'publish': return r.clientOn ?? r.issued;
+    default: return null;
+  }
+}
 /** Under way and not reported yet: a ship has one of these at a time. */
 export const isOpenWaste = (r: WasteRecord) => !!r.started && !r.issued && !r.closedOn;
 

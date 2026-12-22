@@ -122,9 +122,11 @@ export function CertificateDoc({ sheet, preview }: { sheet: CertSheet; preview?:
         ) : null}
         {interim ? <p className="cert-foot plain">Na de eindcontrole aan boord door een Green Award inspecteur wordt het definitieve Green Award certificaat afgegeven.</p> : null}
       </div>
+      {/* eslint-disable @next/next/no-img-element -- static brand images, printed with the certificate */}
       {seals.length
         ? <div className="cert-seals">{seals.map(([file, alt]) => <img key={file} src={`/brand/seal-${file}.svg`} alt={alt} />)}</div>
         : <img className="cert-seal" src="/brand/certificate-seal.png" alt="" aria-hidden="true" />}
+      {/* eslint-enable @next/next/no-img-element */}
     </div>
   );
 }
