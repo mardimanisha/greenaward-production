@@ -6,7 +6,7 @@ import { FilterSelect } from './FilterSelect';
 
 /*
  * The one toolbar every list page uses (UX spec S1): search first, then the scheme, the status and the other filters as
- * dropdowns ("All" first, a count on each option), and the result count at the end.
+ * dropdowns ("All" first, a count on each option). The result count is not shown, only read out.
  */
 
 /** Search field: always first, one width, with a magnifier icon. */
@@ -38,13 +38,13 @@ export function FilterChip({ label, value, options, onChange, allLabel = 'All' }
   return <FilterSelect label={label} value={value} onChange={onChange} options={[{ value: '', label: allLabel }, ...options]} />;
 }
 
-/** The toolbar row. `count` is the result count ("10 people", "61 of 305 ships"); `onClear` shows "Clear" while a filter is on. */
+/** The toolbar row. `count` is the result count ("10 people", "61 of 305 ships"), read out to screen readers only; `onClear` shows "Clear" while a filter is on. */
 export function ListToolbar({ children, count, onClear, label = 'Filters' }: { children: ReactNode; count?: ReactNode; onClear?: () => void; label?: string }) {
   return (
     <div className="toolbar list-toolbar" aria-label={label}>
       {children}
       {onClear ? <button type="button" className="lt-clear" onClick={onClear}>Clear</button> : null}
-      {count !== undefined ? <span className="lt-count" aria-live="polite">{count}</span> : null}
+      {count !== undefined ? <span className="sr-only" aria-live="polite">{count}</span> : null}
     </div>
   );
 }

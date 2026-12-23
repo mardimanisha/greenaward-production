@@ -190,7 +190,6 @@ main.page:focus{outline:none}
 @media (max-width:640px){.fsel{height:40px}.fsel-opt{min-height:42px}}
 @media (prefers-reduced-motion:reduce){.fsel-list{animation:none}.fsel svg{transition:none}}
 .lt-clear{border:0;background:transparent;color:var(--brand-ink);text-decoration:underline;font-size:13px;padding:4px}
-.lt-count{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
 /* Row menu */
 .rowmenu{position:relative;display:inline-flex;vertical-align:middle}
 .rowmenu-btn{border:1px solid var(--btn-line,#9AAABF);background:var(--surface);color:var(--muted);border-radius:7px;width:30px;height:28px;display:grid;place-items:center}
