@@ -93,7 +93,7 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
 
-  // Role preview: ships, companies and certificates come from the Green Award database (public-register.ts).
+  // Role preview built with NEXT_PUBLIC_PREVIEW_DATA=live: ships, companies and certificates from the database (public-register.ts).
   const [real, setReal] = useState<RealRegisters | null>(realRegisterAvailable ? null : {});
   useEffect(() => {
     if (!preview || real) return;

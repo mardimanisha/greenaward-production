@@ -1,8 +1,8 @@
 /**
  * Role preview: look at the console as any role without signing in, using the sample data.
  * Open /preview/ (or /preview/<role>/). Also on the live site, next to the real sign-in, until a build is made with
- * NEXT_PUBLIC_ROLE_PREVIEW=false (next.config.ts). It skips sign-in: ships, companies and certificates come from the
- * database through the API's open register route (public-register.ts, as Green Award asked); everything else is sample data.
+ * NEXT_PUBLIC_ROLE_PREVIEW=false (next.config.ts). It skips sign-in and shows sample data only. Built with
+ * NEXT_PUBLIC_PREVIEW_DATA=live, ships, companies and certificates come from the database instead (public-register.ts).
  * The preview lives in this browser tab only (session storage) and never reads or writes the real staff list.
  */
 import type { SchemeKey } from '@gaf/checklist-schema';
