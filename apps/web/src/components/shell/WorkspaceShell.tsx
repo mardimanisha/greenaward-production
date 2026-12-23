@@ -69,7 +69,7 @@ export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; childr
         <div className="main">
           {user.id.startsWith('preview-') ? (
             <div className="preview-bar" role="status">
-              <span><b>Role preview</b> · real ships, companies and certificates; other records are samples · not signed in</span>
+              <span><b>Role preview</b> · sample data, not signed in</span>
               <label className="small">View as{' '}
                 <select className="input" value={user.roles[0]} onChange={(e) => {
                   // Switch in place: the data is already loaded, so only the dashboard of the new role is drawn.
