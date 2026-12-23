@@ -1,0 +1,8 @@
+# Local build output and caches: never uploaded with `vercel deploy`.
+node_modules
+**/node_modules
+**/.next
+**/.turbo
+apps/web/out
+.env*
+*.tsbuildinfo
