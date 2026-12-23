@@ -89,7 +89,7 @@ export function ReportDoc({ scheme, id, kind, viewer }: { scheme: SchemeKey; id:
   return (
     <>
       {viewer ? null : <>
-      <PageHead back={{ href: routes.reports(scheme), label: 'reports' }} icon="file" title={title}
+      <PageHead back={{ href: routes.reports(scheme), label: `${S.audit.toLowerCase()} reports` }} icon="file" title={title}
         status={<>{audit.ref} · {vessel.name} · {fmtDate(audit.date)} · <Link href={routes.brief(scheme, audit.id)}>{briefName(S, audit)}</Link></>}>
         <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>
         {done ? <span className="pill status good">{doneText} · {fmtDate(done)}</span>

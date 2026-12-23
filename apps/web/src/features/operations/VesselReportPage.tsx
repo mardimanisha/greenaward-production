@@ -60,7 +60,7 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
     return () => { live = false; };
   }, [remote, id, results]);
 
-  const back = results ? { href: routes.statistics(scheme), label: 'statistics' } : { href: routes.certificates(scheme), label: 'certificates' };
+  const back = results ? { href: routes.statistics(scheme), label: 'reporting' } : { href: routes.certificates(scheme), label: 'certificates' };
   const data = remote ? (server?.id === id ? server : null) : local;
   if (!can(user, 'results.view') && !can(user, 'audits.viewAll') && !can(user, 'certificates.view')) return <div className="card empty">Your role does not include {S.unit.toLowerCase()} reports. <Link href={routes.dashboard(scheme)}>Go to the dashboard</Link></div>;
   if (remote && !data) return <div className="card empty" role="status">Loading the report…</div>;

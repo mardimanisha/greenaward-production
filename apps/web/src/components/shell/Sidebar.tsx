@@ -54,7 +54,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       { id: 'audits', label: canOpen(user, 'audits') && !user.perms.includes('audits.viewAll') ? t('nav.my', { items: lang === 'de' ? audits : audits.toLowerCase() }) : audits, icon: 'clipboard', href: routes.audits(scheme), badge: open_, counts: `open ${S.audits.toLowerCase()}` },
       { id: 'due', label: t('nav.due'), icon: 'calendar', href: routes.due(scheme), badge: overdue || '', counts: `${S.units.toLowerCase()} overdue`, tone: 'bad' },
       // Reports before findings, so the menu follows the work: the report is written, then its findings are followed up.
-      { id: 'reports', label: t('nav.reports'), icon: 'file', href: routes.reports(scheme) },
+      { id: 'reports', label: t(`${scheme}.reports`), icon: 'file', href: routes.reports(scheme) },
       { id: 'findings', label: t('nav.findings'), icon: 'alert', href: routes.findings(scheme), badge: findings, counts: 'open findings', tone: 'bad', ico: 'warn' },
       // Only for people who have audits assigned to them (UX spec A7).
       ...(sd.audits.some((a) => attends(a, user.name)) ? [{ id: 'sync' as PageId, label: t('nav.sync'), icon: 'cloud' as IconName, href: routes.sync(scheme) }] : []),

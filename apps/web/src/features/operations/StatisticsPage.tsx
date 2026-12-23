@@ -87,7 +87,7 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="chart" title="Statistics" sub={`Register, certificates, findings and benchmarking for the ${scheme === 'sea' ? 'seagoing' : 'inland'} scheme. Benchmarking compares each ${S.unit.toLowerCase()}'s score with the fleet.`}>
+      <PageHead icon="chart" title="Reporting" sub={`Register, certificates, findings and benchmarking for the ${scheme === 'sea' ? 'seagoing' : 'inland'} scheme. Benchmarking compares each ${S.unit.toLowerCase()}'s score with the fleet.`}>
         <button className="btn" onClick={exportCsv} disabled={!scored.length} title={scored.length ? undefined : 'Nothing to export yet'}>Export {S.unit.toLowerCase()} benchmarking (Excel)</button>
         <button className="btn" onClick={exportCompanyCsv} disabled={!byCompany.length} title={byCompany.length ? undefined : 'Nothing to export yet'}>Export company benchmarking (Excel)</button>
       </PageHead>

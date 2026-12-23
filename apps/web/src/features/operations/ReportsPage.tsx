@@ -54,7 +54,7 @@ export function ReportsPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="file" title="Reports" sub={own
+      <PageHead icon="file" title={`${S.audit} reports`} sub={own
         ? `Documents for your ${S.audits.toLowerCase()}: the agenda you send before, the note you hand over at the end, and the report the client gets after approval.`
         : `Agendas, notes and reports for every ${S.audit.toLowerCase()}${letters ? ', and the certification letter (SLT) once approved' : ''}.`} />
       <ListToolbar count={noun(rows.length)} onClear={needle || show !== 'todo' ? () => { setQ(''); setShow('todo'); } : undefined}>

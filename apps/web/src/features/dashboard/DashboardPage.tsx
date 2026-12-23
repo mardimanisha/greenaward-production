@@ -371,7 +371,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   if (p.results) {
     left.push(
       <div key="chart" {...card('statistics', routes.statistics(scheme))}>
-        <div className="card-h"><div><h2>{S.audits} completed</h2><p className="small muted">Trailing 12 months · {histTotal} total</p></div>{open_('statistics', routes.statistics(scheme), 'statistics')}</div>
+        <div className="card-h"><div><h2>{S.audits} completed</h2><p className="small muted">Trailing 12 months · {histTotal} total</p></div>{open_('statistics', routes.statistics(scheme), 'reporting')}</div>
         <div className="chart" data-row><BarChart data={hist} labels={slots.map((m) => m.short)} label={`${S.audits} completed per month, trailing 12 months`} series={series} average tip={monthTip} href={monthHref} /></div>
       </div>,
     );
@@ -446,7 +446,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   if (p.own && p.write) {
     right.push(
       <div key="docs" {...card('reports', routes.reports(scheme))}>
-        <div className="card-h"><div><h2>Documents to prepare</h2><p className="small muted">Agenda before, note at the end, report after approval</p></div>{open_('reports', routes.reports(scheme), 'reports')}</div>
+        <div className="card-h"><div><h2>Documents to prepare</h2><p className="small muted">Agenda before, note at the end, report after approval</p></div>{open_('reports', routes.reports(scheme), `${audit_} reports`)}</div>
         {docsTodo.length ? (
           <div className="list">
             {docsTodo.slice(0, 5).map(({ a, k }) => (
