@@ -1,6 +1,6 @@
 /**
  * Puts Green Award's register (companies, ships, contacts, certificates) and the ship waste register into the database.
- * Reads sea.json, inland.json, ship-waste.json and history.json (surveys, audits, findings and incidents from Access). Safe to repeat: records already imported are left alone.
+ * Reads sea.json, inland.json, ship-waste.json and history.json (surveys, audits, findings, incidents and applications from Access). Safe to repeat: records already imported are left alone.
  *
  *   npm run db:import:register --workspace @gaf/api                       from apps/api/data/register (not in Git)
  *   npm run db:import:register --workspace @gaf/api -- --dir <folder>

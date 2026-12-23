@@ -232,6 +232,7 @@ model Company {
   documents      Document[]
   wasteChecks    ShipWasteVerification[]
   pastAudits     PastAudit[]
+  pastApplications PastApplication[]
 
   /// Name and ship types together are unique among companies added here (partial index in the migration). Imported ones
   /// may repeat: the source register has several offices under one name.
@@ -310,6 +311,7 @@ model Vessel {
   clientAccess ClientContactVessel[]
   wasteChecks  ShipWasteVerification[]
   pastAudits   PastAudit[]
+  pastApplications PastApplication[]
   incidents    Incident[]
 
   @@unique([scheme, ref])
@@ -1041,6 +1043,49 @@ model ShipWasteVerification {
   @@index([companyId])
   @@index([vesselId])
   @@map("ship_waste_verifications")
+  @@schema("gaf")
+}
+
+/// An application from Green Award's Access databases, from before this system. Access keeps dates and remarks only, not the form,
+/// so these are kept apart from `Application` and need no action from staff.
+model PastApplication {
+  id                  String    @id @default(uuid()) @db.Uuid
+  scheme              Scheme
+  /// The record in Access, e.g. "application-812-initial".
+  externalRef         String    @map("external_ref")
+  /// initial, renewal 1 or renewal 2. Access keeps application dates for renewals of inland ships only.
+  kind                String
+  /// The ship's Green Award code in Access.
+  gaCode              String?   @map("ga_code")
+  vesselId            String?   @map("vessel_id") @db.Uuid
+  companyId           String?   @map("company_id") @db.Uuid
+  shipName            String?   @map("ship_name")
+  shipRef             String?   @map("ship_ref")
+  /// The ship's company in Access today; it may not be the one that applied.
+  companyName         String?   @map("company_name")
+  preliminaryOn       DateTime? @map("preliminary_on") @db.Date
+  appliedOn           DateTime? @map("applied_on") @db.Date
+  documentsReceivedOn DateTime? @map("documents_received_on") @db.Date
+  documentsCheckedOn  DateTime? @map("documents_checked_on") @db.Date
+  documentsCheckedBy  String?   @map("documents_checked_by")
+  documentsChecked    Boolean   @default(false) @map("documents_checked")
+  invoiceOn           DateTime? @map("invoice_on") @db.Date
+  invoiceNumber       String?   @map("invoice_number")
+  /// When the certificate this application was for was given.
+  certifiedOn         DateTime? @map("certified_on") @db.Date
+  /// Access has one remark per ship; it is kept with the initial application.
+  remark              String?
+  /// Values from Access that did not fit a column, such as impossible dates.
+  source              Json?
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  vessel              Vessel?   @relation(fields: [vesselId], references: [id])
+  company             Company?  @relation(fields: [companyId], references: [id])
+
+  @@unique([scheme, externalRef])
+  @@index([vesselId])
+  @@index([companyId])
+  @@index([scheme, appliedOn])
+  @@map("past_applications")
   @@schema("gaf")
 }
 
