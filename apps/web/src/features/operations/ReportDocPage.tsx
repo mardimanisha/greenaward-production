@@ -12,12 +12,13 @@ import { can, canFill, seesAudit } from '@/lib/access';
 import { useAuditDocuments } from '@/lib/audit-documents';
 import { allFindings } from '@/lib/findings';
 import { fmtDate, TODAY } from '@/lib/format';
-import { certFor, portOf } from '@/lib/operations';
+import { certFor } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName, personFor, typeName } from '@/lib/schemes';
 import { docTemplate } from '@/lib/documents';
+import { placeOf } from '../audits/ChecklistPrint';
 import { LockIcon } from './LockIcon';
 import { ReportMail, SENDER } from './ReportMail';
 import { briefName, DOC_STATE_KEY, docCanFinish, docDone, docName, docReady, type DocKind } from './reportKinds';
@@ -47,8 +48,11 @@ function ReportSteps({ step, next }: { step: number; next: string }) {
 
 export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
   const qs = useSearchParams();
-  const id = qs.get('id') ?? '';
-  const kind = (qs.get('kind') ?? 'agenda') as DocKind;
+  return <ReportDoc scheme={scheme} id={qs.get('id') ?? ''} kind={(qs.get('kind') ?? 'agenda') as DocKind} />;
+}
+
+/** One document of an audit. `viewer`: only the document itself, for the viewer of a ship's documents. */
+export function ReportDoc({ scheme, id, kind, viewer }: { scheme: SchemeKey; id: string; kind: DocKind; viewer?: boolean }) {
   const { S, sd, ix, user, toast } = useWorkspace(scheme);
   const { ops } = useOps();
   const { stateOf, change } = useAuditDocuments(scheme);
@@ -84,6 +88,7 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
+      {viewer ? null : <>
       <PageHead back={{ href: routes.reports(scheme), label: 'reports' }} icon="file" title={title}
         status={<>{audit.ref} · {vessel.name} · {fmtDate(audit.date)} · <Link href={routes.brief(scheme, audit.id)}>{briefName(S, audit)}</Link></>}>
         <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>
@@ -106,6 +111,8 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
       ) : null}
       {kind === 'report' ? <ReportSteps step={done ? 3 : audit.status === 'Approved' ? 2 : audit.status === 'Submitted' ? 1 : 0}
         next={done ? `Sent to the client on ${fmtDate(done)}` : audit.status === 'Approved' ? `Next: ${SENDER.report.split(',')[0].toLowerCase()} sends it to the client` : audit.status === 'Submitted' ? `Next: the certification team approves the ${S.audit.toLowerCase()}` : `Next: ${audit.person} submits the ${S.audit.toLowerCase()}`} /> : null}
+      </>}
+      {viewer && kind === 'report' && audit.status !== 'Approved' ? <div className="status-banner warn" role="status"><span className="sb-ico"><i>!</i></span><span className="sb-msg"><b>Draft.</b> The report goes to the client after the certification team approves the {S.audit.toLowerCase()}.</span></div> : null}
 
       <article className="doc">
         <header className="doc-h">
@@ -116,7 +123,7 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
           <tr><th>{office ? 'Company' : S.unit}</th><td>{office ? vessel.company : `${vessel.name} (${typeName(S, vessel.type)}, ${S.idLabel} ${vessel.ref}, flag ${vessel.flag})`}</td></tr>
           {!office ? <tr><th>Owner / manager</th><td>{vessel.company}</td></tr> : null}
           <tr><th>{S.audit} type</th><td>{atName(S, audit.auditType)}</td></tr>
-          <tr><th>Date and place</th><td>{fmtDate(audit.date)} · {office ? "Ship manager's office" : portOf(vessel.id)}</td></tr>
+          <tr><th>Date and place</th><td>{fmtDate(audit.date)} · {placeOf(audit) || (office ? "Ship manager's office" : '–')}</td></tr>
           <tr><th>{personFor(S, audit.auditType)}</th><td>{audit.person}</td></tr>
           {cl ? <tr><th>Checklist</th><td>{cl.name} v{cl.version}</td></tr> : null}
         </tbody></table>

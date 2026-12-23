@@ -67,6 +67,9 @@ export interface TariffRule {
 export interface ReminderRules { certOn: boolean; certDays: number[]; findingOn: boolean; findingDays: number; overdueOn: boolean }
 export const DEFAULT_REMINDERS: ReminderRules = { certOn: true, certDays: [180, 90, 30], findingOn: true, findingDays: 14, overdueOn: true };
 
+export interface DueComment { id: string; text: string; by: string; on: string }
+export interface ClientConfirm { askedOn?: string; askedBy?: string; confirmedOn?: string; confirmedBy?: string }
+
 export interface FindingNote {
   observation?: string; evidence?: string; rootCause?: string; action?: string; deadline?: string; comment?: string;
   /** When and by whom the finding was accepted with these notes. */
@@ -122,6 +125,10 @@ export interface OpsState {
   /** Client reminders sent, by `kind|id|milestone`. */
   remindersSent?: Record<string, { on: string; by: string; to: string }>;
   wasteListsSent: { on: string; by: string; to: string }[];
+  /** Inland, Due and overdue: internal comments of inspectors and certification about a ship, by ship id. Never shown to clients. */
+  dueComments?: Record<string, DueComment[]>;
+  /** Inland, Due and overdue: whether the client was asked for the next inspection and confirmed it, by `ship id|due date`. */
+  clientConfirm?: Record<string, ClientConfirm>;
   /** Job title of a staff member, by email address. */
   jobTitles?: Record<string, string>;
   /** What certification ticked in the initial review of an application, by application id. */

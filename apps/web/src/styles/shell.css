@@ -272,3 +272,4 @@ td.nowrap,th.nowrap,.nowrap{white-space:nowrap}
   .tablewrap.rl td:empty{display:none}
   .tablewrap.rl .bulkbar{border-radius:12px;margin-bottom:10px}
 }
+.fsel-check{width:16px;height:16px;margin:0 1px;accent-color:var(--brand)}

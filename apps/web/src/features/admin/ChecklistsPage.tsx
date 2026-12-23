@@ -58,7 +58,7 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
     setRemoving(f);
   };
   const printBlank = (c: Checklist) => pdf.print({
-    title: `${c.name} · v${c.version}`, meta: [[S.unit, ''], [S.idLabel, ''], [S.audit, ''], [S.person, ''], ['Date', '']],
+    title: `${c.name} · v${c.version}`, meta: [[S.unit, ''], [S.idLabel, ''], [S.audit, ''], [S.person, ''], ['Date', ''], ...(sea ? [] : [['Location', ''] as [string, string]])],
     questions: questionsOf(ix, c), engine: !sea && !!c.engine, blank: true,
   });
 

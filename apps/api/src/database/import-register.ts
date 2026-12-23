@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { splitLevel, type SchemeKey } from '@gaf/checklist-schema';
+import { importHistory, type HistoryFile } from './import-history';
+import { splitLevel, type PlatinumLabel, type SchemeKey } from '@gaf/checklist-schema';
 import type { PrismaClient, Prisma } from '../generated/prisma/client';
 
 /** The files exported from Green Award's databases: sea.json, inland.json and ship-waste.json. */
@@ -12,13 +13,18 @@ export interface SourceCompany {
 export interface SourceShip {
   id: string; companyId: string; name: string; ref: string; type: string; owner: string | null; active: boolean; level?: string;
   certNo?: string; certDate?: string; certExpiry?: string; contacts: SourceContact[];
+  /** Inland: the Platinum label, when the source keeps it apart from the level. */
+  platinum?: PlatinumLabel[];
+  flag?: string | null; built?: number | null;
 }
-export interface SourceRegister { companies: SourceCompany[]; ships: SourceShip[] }
+/** Flag and year built of a ship that was imported before. They only fill what is still empty. */
+export interface SourceFacts { id: string; ref: string; flag: string | null; built: number | null }
+export interface SourceRegister { companies: SourceCompany[]; ships: SourceShip[]; facts?: SourceFacts[] }
 export interface SourceShipWaste {
   criteria: { n: number; code: string; text: string; annex: string; mandatory: boolean }[];
   ships: { imo: string; name: string | null; type: string | null; company: string | null; companyId: string | null; issued: string; validUntil: string; criteria: ('Y' | 'N')[] }[];
 }
-export interface RegisterFiles { sea?: SourceRegister; inland?: SourceRegister; shipWaste?: SourceShipWaste }
+export interface RegisterFiles { sea?: SourceRegister; inland?: SourceRegister; shipWaste?: SourceShipWaste; history?: HistoryFile }
 
 export interface ImportReport {
   added: Record<string, number>;
@@ -69,15 +75,16 @@ export function tidyContacts(list: SourceContact[], bad: () => void): SourceCont
 /**
  * Puts Green Award's register into the database, in one transaction: all of it or nothing. Safe to repeat: a record
  * that came in before is recognised by its id in the source and left alone, so changes made by staff are kept.
+ * `facts` fill an empty flag or year built and never replace one. With dryRun everything is tried and then undone.
  */
-export async function importRegister(prisma: PrismaClient, files: RegisterFiles, today = new Date()): Promise<ImportReport> {
+export async function importRegister(prisma: PrismaClient, files: RegisterFiles, today = new Date(), { dryRun = false } = {}): Promise<ImportReport> {
   const added: Record<string, number> = {};
   const checks = new Map<string, string[]>();
   let alreadyThere = 0;
   const add = (k: string, n: number) => { added[k] = (added[k] ?? 0) + n; };
   const check = (what: string, ref: string) => { checks.set(what, [...(checks.get(what) ?? []), ref]); };
 
-  await prisma.$transaction(async (tx) => {
+  const work = prisma.$transaction(async (tx) => {
     for (const scheme of ['sea', 'inland'] as const) {
       const src = files[scheme];
       if (!src) continue;
@@ -115,7 +122,7 @@ export async function importRegister(prisma: PrismaClient, files: RegisterFiles,
         ships.push({ ...s, dbId: randomUUID(), number });
       }
       add('ships', (await tx.vessel.createMany({
-        data: ships.map((s) => ({ id: s.dbId, scheme, externalRef: s.id, name: s.name.trim(), ref: s.number, shipTypeId: typeId(s.type), companyId: companyId.get(s.companyId)!, owner: text(s.owner), active: s.active })),
+        data: ships.map((s) => ({ id: s.dbId, scheme, externalRef: s.id, name: s.name.trim(), ref: s.number, shipTypeId: typeId(s.type), companyId: companyId.get(s.companyId)!, owner: text(s.owner), active: s.active, flag: text(s.flag), built: s.built ?? null })),
       })).count);
       add('shipContacts', (await tx.vesselContact.createMany({
         data: ships.flatMap((s) => tidyContacts(s.contacts, () => check('Ship contact with an unusable email address (not imported)', s.number))
@@ -123,13 +130,20 @@ export async function importRegister(prisma: PrismaClient, files: RegisterFiles,
       })).count);
 
       await certificates(tx, scheme, ships, companyId, today, add, check);
+      if (src.facts?.length) await fillFacts(tx, scheme, src.facts, add, check);
     }
     if (files.shipWaste) await shipWaste(tx, files.shipWaste, add);
+    if (files.history) alreadyThere += await importHistory(tx, files.history, add, check);
     await tx.auditLog.create({ data: { action: 'import', entity: 'register', after: { added, alreadyThere } } });
+    if (dryRun) throw new DryRun();
   }, { timeout: 300_000, maxWait: 30_000 });
+  await work.catch((e: unknown) => { if (!(e instanceof DryRun)) throw e; });
 
   return { added, alreadyThere, check: [...checks].map(([what, refs]) => ({ what, refs })) };
 }
+
+/** Ends a dry run: the transaction is rolled back. */
+class DryRun extends Error {}
 
 type Tx = Prisma.TransactionClient;
 type Add = (k: string, n: number) => void;
@@ -158,6 +172,29 @@ async function shipTypes(tx: Tx, scheme: SchemeKey, ships: SourceShip[], add: Ad
   return (raw: string) => ids.get(codeOf(raw))!;
 }
 
+/** Fills an empty flag or year built of ships already in the register. What is there, from staff or an earlier run, stays. */
+async function fillFacts(tx: Tx, scheme: SchemeKey, facts: SourceFacts[], add: Add, check: (what: string, ref: string) => void) {
+  const ships = new Map((await tx.vessel.findMany({ where: { scheme, externalRef: { not: null } }, select: { id: true, ref: true, externalRef: true, flag: true, built: true } })).map((v) => [v.externalRef!, v]));
+  // Ships with the same values are updated together: a few hundred statements instead of thousands.
+  const flags = new Map<string, string[]>();
+  const years = new Map<number, string[]>();
+  for (const f of facts) {
+    const number = shipRef(scheme, f.ref);
+    const v = ships.get(f.id);
+    if (!v) { check('Ship for a flag or year built is not in the database (skipped)', number); continue; }
+    if (v.ref !== number) { check('Ship number was changed since the import (flag and year built not filled)', number); continue; }
+    const flag = text(f.flag);
+    if (flag && !v.flag?.trim()) flags.set(flag, [...(flags.get(flag) ?? []), v.id]);
+    if (f.built && v.built == null) years.set(f.built, [...(years.get(f.built) ?? []), v.id]);
+  }
+  let n = 0;
+  for (const [flag, ids] of flags) n += (await tx.vessel.updateMany({ where: { id: { in: ids } }, data: { flag } })).count;
+  add('flagsFilled', n);
+  n = 0;
+  for (const [built, ids] of years) n += (await tx.vessel.updateMany({ where: { id: { in: ids } }, data: { built } })).count;
+  add('yearsBuiltFilled', n);
+}
+
 async function certificates(tx: Tx, scheme: SchemeKey, ships: (SourceShip & { dbId: string; number: string })[], companyId: Map<string, string>, today: Date, add: Add, check: (what: string, ref: string) => void) {
   const taken = new Set((await tx.certificate.findMany({ where: { scheme }, select: { number: true } })).map((c) => c.number));
   const certs: Prisma.CertificateCreateManyInput[] = [];
@@ -181,7 +218,7 @@ async function certificates(tx: Tx, scheme: SchemeKey, ships: (SourceShip & { db
     taken.add(s.certNo);
     const id = randomUUID();
     // Issued long ago: already checked and sent, so it does not wait in the console for a review.
-    certs.push({ id, scheme, number: s.certNo, scope: 'ship', companyId: companyId.get(s.companyId)!, vesselId: s.dbId, ...(scheme === 'sea' ? { level: 'Green Award' } : { level: splitLevel(s.level).level || null, platinum: splitLevel(s.level).platinum }), issuedOn, expiresOn, reviewedOn: issuedOn, sentOn: issuedOn });
+    certs.push({ id, scheme, number: s.certNo, scope: 'ship', companyId: companyId.get(s.companyId)!, vesselId: s.dbId, ...(scheme === 'sea' ? { level: 'Green Award' } : { level: splitLevel(s.level).level || null, platinum: s.platinum?.length ? s.platinum : splitLevel(s.level).platinum }), issuedOn, expiresOn, reviewedOn: issuedOn, sentOn: issuedOn });
     events.push({ certificateId: id, kind: 'Issued', happenedOn: issuedOn, note });
   }
   add('certificates', (await tx.certificate.createMany({ data: certs })).count);

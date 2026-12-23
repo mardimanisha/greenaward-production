@@ -79,7 +79,7 @@ export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; childr
                   {VISIBLE_ROLES.map((r) => <option key={r.id} value={r.id}>{roleName(r.id, [scheme])}</option>)}
                 </select>
               </label>
-              <span className="small pv-note">Real register, sample audits · today is {fmtDate(TODAY)} · not signed in</span>
+              <span className="small pv-note">Sample data · today is {fmtDate(TODAY)} · not signed in</span>
               <Link className="pv-exit" href="/preview/">Exit</Link>
             </div>
           ) : null}

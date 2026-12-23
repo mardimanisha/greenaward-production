@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { apiDownload } from '@gaf/auth';
 import type { SchemeKey, Vessel } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
@@ -16,6 +16,7 @@ import { routes } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
 import { SHIP_GROUPS, shipFieldText } from '@/lib/ship-details';
 import type { RegisterVessel } from '@/lib/api-data';
+import { DocumentViewer, type OpenDocument } from './DocumentViewer';
 import { DOC_KINDS, DOC_STATE_KEY, docDone, docName, docReady } from '@/features/operations/reportKinds';
 
 /** A sent / not sent line: the date it went to the client, or why it has not gone yet. */
@@ -31,6 +32,8 @@ const Sent = ({ on, label = 'Sent', not = 'Not sent yet' }: { on?: string | null
 export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; vessel: Vessel; onClose: () => void }) {
   const { S, sd, ix, user, remote, toast } = useWorkspace(scheme);
   const { ops } = useOps();
+  /* A document opens here, on top of the ship's data, instead of leading to the page it is kept on. */
+  const [doc, setDoc] = useState<OpenDocument | null>(null);
   const { stateOf } = useAuditDocuments(scheme);
   const audits = sd.audits.filter((a) => a.vesselId === vessel.id && seesAudit(user, a)).sort((a, b) => b.date.localeCompare(a.date));
   const certs = useMemo(() => (can(user, 'certificates.view') ? certificates(S, ops, sd).filter((c) => c.vesselId === vessel.id) : []), [S, ops, sd, user, vessel.id]);
@@ -103,8 +106,8 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
           <div className="tablewrap"><table>
             <thead><tr><th>Application</th><th>Received</th><th>Status</th><th><span className="sr-only">Open</span></th></tr></thead>
             <tbody>{apps.map((a) => (
-              <tr key={a.id}><td>{a.ref}<div className="small muted">{a.shipWaste ? 'Ship Waste module' : 'Certification'}</div></td><td className="num small">{fmtDate(a.received)}</td><td><span className="pill neutral">{a.status}</span></td>
-                <td>{canOpen(user, 'applications') ? <Link className="btn sm ghost" href={routes.applications(scheme, a.id)}>Open</Link> : null}</td></tr>
+              <tr key={a.id}><td><button type="button" className="link-btn" onClick={() => setDoc({ type: 'application', app: a })}>{a.ref}</button><div className="small muted">{a.shipWaste ? 'Ship Waste module' : 'Certification'}</div></td><td className="num small">{fmtDate(a.received)}</td><td><span className="pill neutral">{a.status}</span></td>
+                <td><button type="button" className="btn sm ghost" onClick={() => setDoc({ type: 'application', app: a })}>Open</button></td></tr>
             ))}</tbody>
           </table></div>
         </section>
@@ -121,7 +124,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
               return (
                 <tr key={a.id}>
                   <td><Link href={routes.auditSheet(scheme, a.id)}>{a.ref}</Link><div className="small muted">{atName(S, a.auditType)} · {fmtDate(a.date)}{a.person ? ` · ${a.person}` : ''}</div></td>
-                  <td className="small">{cl ? <>{cl.name}<div className="muted">version {cl.version}</div></> : '–'}</td>
+                  <td className="small">{cl ? <>{canOpen(user, 'audits') && seesAudit(user, a) ? <button type="button" className="link-btn" title="Open the checklist" onClick={() => setDoc({ type: 'checklist', auditId: a.id })}>{cl.name}</button> : cl.name}<div className="muted">version {cl.version}</div></> : '–'}</td>
                   <td><span className={`pill status ${statusTone(a.status)}`}>{statusLabel(a.status)}</span></td>
                   <td className="small" style={{ display: 'grid', gap: 4 }}>
                     {DOC_KINDS.map((k) => {
@@ -129,7 +132,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
                       const done = st[DOC_STATE_KEY[k]] as string | undefined;
                       return (
                         <div key={k} style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between' }}>
-                          {ready.ok && canOpen(user, 'reports') ? <Link href={routes.reportDoc(scheme, a.id, k)}>{docName(S, a, k)}</Link> : <span className="muted">{docName(S, a, k)}</span>}
+                          {ready.ok && canOpen(user, 'reports') ? <button type="button" className="link-btn" onClick={() => setDoc({ type: 'report', auditId: a.id, kind: k })}>{docName(S, a, k)}</button> : <span className="muted">{docName(S, a, k)}</span>}
                           {done ? <Sent on={done} label={k === 'note' ? 'Handed over' : 'Sent'} /> : <span className="pill status neutral" title={docDone(S, a, k)}>{ready.ok ? 'Not sent yet' : ready.why}</span>}
                         </div>
                       );
@@ -151,11 +154,11 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
             <tbody>
               {certs.map((c) => (
                 <tr key={c.id}>
-                  <td>{c.no}<div className="small muted">version {c.version}{c.level && scheme === 'inland' ? ` · ${c.level}` : ''}{c.interim ? ' · interim' : ''}</div></td>
+                  <td><button type="button" className="link-btn" onClick={() => setDoc({ type: 'certificate', cert: c })}>{c.no}</button><div className="small muted">version {c.version}{c.level && scheme === 'inland' ? ` · ${c.level}` : ''}{c.interim ? ' · interim' : ''}</div></td>
                   <td className="num small">{fmtDate(c.issued)} – {fmtDate(c.extendedTo ?? c.expires)}</td>
                   <td><span className={`pill status ${certTone(certStatus(c))}`}>{certStatusLabel(certStatus(c))}</span></td>
                   <td><Sent on={sentOf(c)} />{!sentOf(c) && (remote ? c.reviewedOn : ops.certDispatch[c.id]?.version === c.version) ? <div className="small muted">reviewed, ready to send</div> : null}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{remote ? <button className="btn sm" onClick={() => pdf(c)}>PDF</button> : null} {canOpen(user, 'certificates') ? <Link className="btn sm ghost" href={routes.certificates(scheme, c.id)}>Open</Link> : null}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{remote ? <button className="btn sm" onClick={() => pdf(c)}>PDF</button> : null} <button type="button" className="btn sm ghost" onClick={() => setDoc({ type: 'certificate', cert: c })}>Open</button></td>
                 </tr>
               ))}
               {!certs.length ? <tr><td colSpan={5} className="empty">No certificates yet.</td></tr> : null}
@@ -176,7 +179,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
                   <td className="num small">{fmtDate(i.date)}</td>
                   <td className="num">{money(i.net + i.vat)}</td>
                   <td><span className={`pill status ${i.status === 'Paid' ? 'good' : i.status === 'To raise' ? 'warn' : 'neutral'}`}>{i.status}</span>{i.remindedOn ? <div className="small muted">reminder sent {fmtDate(i.remindedOn)}</div> : null}</td>
-                  <td>{canOpen(user, 'invoices') ? <Link className="btn sm ghost" href={routes.invoices(scheme, undefined, i.id)}>Open</Link> : null}</td>
+                  <td><button type="button" className="btn sm ghost" onClick={() => setDoc({ type: 'invoice', invoice: i })}>Open</button></td>
                 </tr>
               ))}
               {!invs.length ? <tr><td colSpan={5} className="empty">No invoices yet.</td></tr> : null}
@@ -186,6 +189,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
       ) : null}
 
       <div className="chips"><button className="btn ghost" onClick={onClose}>Close</button></div>
+      {doc ? <DocumentViewer scheme={scheme} doc={doc} onClose={() => setDoc(null)} /> : null}
     </Drawer>
   );
 }

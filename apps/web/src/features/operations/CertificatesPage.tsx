@@ -10,15 +10,14 @@ import { Drawer } from '@/components/Drawer';
 import { InfoTip } from '@/components/InfoTip';
 import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { RowMenu } from '@/components/RowMenu';
-import { Pager } from '@/features/register/Pager';
+import { MoreRows, useMoreRows } from '@/features/register/Pager';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
 import {
   issueCertificate, labelCertificate, markAmendmentsSent, reviewCertificate, revokeCertificate, sendCertificate,
-  type RegisterVessel,
 } from '@/lib/api-data';
 import { fmtDate, relDays, TODAY } from '@/lib/format';
-import { amendments, awaitingLevel, certificates, certStatus, certStatusLabel, certTone, daysFrom, invoices, portOf, type Certificate } from '@/lib/operations';
+import { amendments, awaitingLevel, certificates, certStatus, certStatusLabel, certTone, daysFrom, invoices, type Certificate } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
@@ -27,6 +26,7 @@ import { extensions } from '@/lib/extensions';
 import { ExtendDrawer, ExtensionsTable } from './Extensions';
 import { GhgChip, GhgFollowUp, GhgLabelField, ghgStepOf } from './GhgFollowUp';
 import { CertificateDoc, useCertPrint, type CertSheet } from './CertificateDoc';
+import { certSheetOf } from './certSheet';
 
 type Tab = 'all' | 'expiring' | 'extensions' | 'amendments' | 'ghg';
 type Mode = 'revoke';
@@ -84,38 +84,19 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const month = TODAY.slice(0, 7);
   const am = amendments(S, month, ops);
   const certPrint = useCertPrint();
-  const companyOf = (c: Certificate) => companies.find((x) => (c.companyId ? x.id === c.companyId : x.name === c.company));
-  /** What the certificate shows, from the register and the completed surveys (as on the example certificates). */
-  const sheetOf = (c: Certificate): CertSheet => {
-    const v = S.vessels.find((x) => x.id === c.vesselId);
-    const OFFICE_LABEL: Record<string, string> = { oil: 'Oil tankers', chem: 'Chemical tankers', bulk: 'Bulk carriers', gcc: 'Bulk carriers', cement: 'Bulk carriers', cont: 'Container carriers', lng: 'LNG carriers', lpg: 'LPG carriers', off: 'Offshore supply ship', roro: 'Ro-Ro cargo ship' };
-    const surveys = !v ? [] : sd.audits
-      .filter((a) => a.vesselId === v.id && (a.status === 'Approved' || a.status === 'Submitted') && ['annual1', 'annual2', 'intermediate'].includes(a.auditType) && a.date >= c.issued)
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map((a) => ({ kind: a.auditType as 'annual1' | 'annual2' | 'intermediate', date: a.date, place: portOf(v.id), surveyor: a.person }));
-    return {
-      scheme, cert: c, holder: v?.name ?? c.company, owner: v?.owner ?? v?.company ?? c.company, manager: c.company,
-      refLabel: v?.type === 'terminal' ? 'Site ID' : S.idLabel, ref: v?.ref ?? '',
-      address: companyOf(c)?.address ?? undefined,
-      officeTypes: c.kind === 'Office' ? [...new Set([
-        ...(companyOf(c)?.shipTypes ?? []),
-        ...(S.vessels as RegisterVessel[]).filter((x) => (c.companyId && x.companyId ? x.companyId === c.companyId : x.company === c.company)).map((x) => x.type),
-      ].map((t) => OFFICE_LABEL[t]).filter(Boolean))] : undefined,
-      surveys,
-    };
-  };
+  const sheetOf = (c: Certificate): CertSheet => certSheetOf(scheme, S, sd, companies, c);
   const ownerOf = (c: Certificate) => (c.kind === 'Office' ? null : S.vessels.find((v) => v.id === c.vesselId)?.owner ?? null);
   const vesselName = (c: Certificate) => S.vessels.find((v) => v.id === c.vesselId)?.name ?? c.company;
-  const [size, setSize] = useState(20);
-  const [page, setPage] = useState(0);
-  const expiring = certs.filter((c) => ['Expiring', 'Expired', 'Extended'].includes(certStatus(c)));
+  /* The list grows while scrolling; a search or another view starts from the top again. */
+  const rows = useMoreRows();
   const [q, setQ] = useState('');
   const needle = q.trim().toLowerCase();
-  /* Search finds the certificate number, the ship and the company. */
-  const hit = (c: Certificate) => !needle || [c.no, vesselName(c), c.company].some((x) => x.toLowerCase().includes(needle));
+  const expiring = certs.filter((c) => ['Expiring', 'Expired', 'Extended'].includes(certStatus(c)));
+  /* The search finds a ship's name or number, the certificate number and the company. */
+  const hit = (c: Certificate) => !needle || [vesselName(c), S.vessels.find((v) => v.id === c.vesselId)?.ref, c.no, c.company].some((x) => x?.toLowerCase().includes(needle));
   const listed = (tab === 'expiring' ? expiring : certs).filter(hit);
+  const shown = listed.slice(0, rows.shown);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
-  const shown = listed.slice(page * size, page * size + size);
   const sea = scheme === 'sea';
   const ghgOpen = sea ? certs.filter((c) => c.kind === 'Ship' && !c.revoked && ['To assess', 'Eligible, in progress'].includes(ghgStepOf(c, ops))).length : 0;
 
@@ -231,9 +212,9 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
           </div>
         </section>
       ) : null}
-      <ListToolbar label="Certificates" count={tab === 'all' || tab === 'expiring' ? `${listed.length} certificate${listed.length === 1 ? '' : 's'}` : undefined} onClear={needle && (tab === 'all' || tab === 'expiring') ? () => { setQ(''); setPage(0); } : undefined}>
-        {tab === 'all' || tab === 'expiring' ? <SearchField value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder={`Search number, ${S.unit.toLowerCase()} or company`} /> : null}
-        <Segments<Tab> label="Certificates view" value={tab} onChange={(id) => { setTab(id); setPage(0); }} options={[
+      <ListToolbar label="Certificates" count={tab === 'all' || tab === 'expiring' ? `${listed.length} certificate${listed.length === 1 ? '' : 's'}` : undefined} onClear={needle && (tab === 'all' || tab === 'expiring') ? () => { setQ(''); rows.reset(); } : undefined}>
+        {tab === 'all' || tab === 'expiring' ? <SearchField value={q} onChange={(v) => { setQ(v); rows.reset(); }} placeholder={`Search ${S.unit.toLowerCase()} name, ${S.idLabel}, certificate number or company`} /> : null}
+        <Segments<Tab> label="Certificates view" value={tab} onChange={(id) => { setTab(id); rows.reset(); }} options={[
           { id: 'all', label: 'All', count: certs.length }, { id: 'expiring', label: 'Expiring or expired', count: expiring.length },
           { id: 'extensions', label: 'Extensions', count: exts.length }, { id: 'amendments', label: 'Monthly amendments', count: am.length },
           ...(sea ? [{ id: 'ghg' as const, label: 'GHG to follow up', count: ghgOpen }] : []),
@@ -284,7 +265,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
               {!shown.length ? <tr><td colSpan={11} className="empty">{needle ? `No certificates match “${q.trim()}”.` : certs.length ? 'No certificates in this view.' : 'No certificates yet.'}</td></tr> : null}
             </tbody>
           </table>
-          <Pager total={listed.length} size={size} page={page} onSize={(n) => { setSize(n); setPage(0); }} onPage={setPage} label="Certificates per page" />
+          <MoreRows total={listed.length} shown={rows.shown} onMore={rows.more} label="certificates" />
         </div>
       ) : (
         <div className="card">

@@ -231,6 +231,7 @@ model Company {
   co2Reports     Co2Report[]
   documents      Document[]
   wasteChecks    ShipWasteVerification[]
+  pastAudits     PastAudit[]
 
   /// Name and ship types together are unique among companies added here (partial index in the migration). Imported ones
   /// may repeat: the source register has several offices under one name.
@@ -308,6 +309,8 @@ model Vessel {
   contacts     VesselContact[]
   clientAccess ClientContactVessel[]
   wasteChecks  ShipWasteVerification[]
+  pastAudits   PastAudit[]
+  incidents    Incident[]
 
   @@unique([scheme, ref])
   @@unique([scheme, externalRef])
@@ -1038,5 +1041,113 @@ model ShipWasteVerification {
   @@index([companyId])
   @@index([vesselId])
   @@map("ship_waste_verifications")
+  @@schema("gaf")
+}
+
+/// A ship survey or office audit from Green Award's Access databases, from before this system. Kept apart from `Audit`:
+/// these have no checklist answers, and must not count in the scores or to-do lists.
+model PastAudit {
+  id                String        @id @default(uuid()) @db.Uuid
+  scheme            Scheme
+  scope             Scope
+  externalRef       String        @map("external_ref")
+  /// As in Access, e.g. "Annual 1" or "Renewal - oil (2 days)".
+  kind              String?
+  kindNote          String?       @map("kind_note")
+  /// Empty when the ship or company is not in the register; the names below are always as they were in Access.
+  vesselId          String?       @map("vessel_id") @db.Uuid
+  companyId         String?       @map("company_id") @db.Uuid
+  shipName          String?       @map("ship_name")
+  shipRef           String?       @map("ship_ref")
+  companyName       String?       @map("company_name")
+  startedOn         DateTime?     @map("started_on") @db.Date
+  finishedOn        DateTime?     @map("finished_on") @db.Date
+  auditor           String?
+  secondAuditor     String?       @map("second_auditor")
+  port              String?
+  country           String?
+  decision          String?
+  points            Int?
+  completed         Boolean       @default(false)
+  reportOn          DateTime?     @map("report_on") @db.Date
+  reportSentOn      DateTime?     @map("report_sent_on") @db.Date
+  verifiedOn        DateTime?     @map("verified_on") @db.Date
+  verifiedBy        String?       @map("verified_by")
+  certificateSentOn DateTime?     @map("certificate_sent_on") @db.Date
+  note              String?
+  /// The other filled fields of the Access record, and dates that could not be right.
+  source            Json?
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  vessel            Vessel?       @relation(fields: [vesselId], references: [id])
+  company           Company?      @relation(fields: [companyId], references: [id])
+  findings          PastFinding[]
+
+  @@unique([scheme, externalRef])
+  @@index([vesselId])
+  @@index([companyId])
+  @@index([scheme, finishedOn])
+  @@map("past_audits")
+  @@schema("gaf")
+}
+
+/// A finding from the Access findings database.
+model PastFinding {
+  id                 String     @id @default(uuid()) @db.Uuid
+  scheme             Scheme
+  externalRef        String     @map("external_ref")
+  /// Empty when Access no longer has the survey or audit.
+  pastAuditId        String?    @map("past_audit_id") @db.Uuid
+  /// As in Access: IN, NC, MNC or Obs.
+  kind               String
+  itemNumber         String?    @map("item_number")
+  item               String?
+  text               String?
+  rootCause          String?    @map("root_cause")
+  correctiveAction   String?    @map("corrective_action")
+  auditee            String?
+  timeLimit          String?    @map("time_limit")
+  actionReceivedOn   DateTime?  @map("action_received_on") @db.Date
+  actionApprovedOn   DateTime?  @map("action_approved_on") @db.Date
+  verifiedOn         DateTime?  @map("verified_on") @db.Date
+  closed             Boolean    @default(false)
+  closedOn           DateTime?  @map("closed_on") @db.Date
+  remarks            String?
+  source             Json?
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  pastAudit          PastAudit? @relation(fields: [pastAuditId], references: [id])
+
+  @@unique([scheme, externalRef])
+  @@index([pastAuditId])
+  @@map("past_findings")
+  @@schema("gaf")
+}
+
+/// An incident with a certified ship, from the Access databases.
+model Incident {
+  id          String    @id @default(uuid()) @db.Uuid
+  scheme      Scheme
+  externalRef String    @map("external_ref")
+  vesselId    String?   @map("vessel_id") @db.Uuid
+  shipName    String?   @map("ship_name")
+  shipRef     String?   @map("ship_ref")
+  happenedOn  DateTime? @map("happened_on") @db.Date
+  summary     String?
+  details     String?
+  severity    String?
+  rootCause   String?   @map("root_cause")
+  responsible String?
+  reportedBy  String?   @map("reported_by")
+  reportedOn  DateTime? @map("reported_on") @db.Date
+  followUp    String?   @map("follow_up")
+  closed      Boolean   @default(false)
+  closedOn    DateTime? @map("closed_on") @db.Date
+  closedNote  String?   @map("closed_note")
+  source      Json?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  vessel      Vessel?   @relation(fields: [vesselId], references: [id])
+
+  @@unique([scheme, externalRef])
+  @@index([vesselId])
+  @@map("incidents")
   @@schema("gaf")
 }

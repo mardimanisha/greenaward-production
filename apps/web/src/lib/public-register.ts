@@ -2,8 +2,8 @@
 
 /**
  * The real register in the role preview: ships, companies (with addresses and contacts) and certificates read from the Green Award database on AWS,
- * through the API's open route GET /v1/public/:scheme/register (no sign-in). Green Award asked to see its own data
- * load in the preview while sign-in is still being built. Audits, applications and the other screens keep their samples.
+ * through the API's open route GET /v1/public/:scheme/register (no sign-in). Off by default since 2026-12-23:
+ * the preview shows samples unless it is built with NEXT_PUBLIC_PREVIEW_DATA=live. Audits, applications and the other screens keep their samples.
  */
 import { createContext, useContext } from 'react';
 import { splitLevel, type SchemeKey } from '@gaf/checklist-schema';
@@ -24,8 +24,11 @@ export interface RealRegister { vessels: RegisterVessel[]; companies: Company[];
 export type RealRegisters = Partial<Record<SchemeKey, RealRegister>>;
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
-/** False when the site is built without the API address: the preview then keeps its samples. */
-export const realRegisterAvailable = Boolean(BASE);
+/**
+ * Off unless the site is built with NEXT_PUBLIC_PREVIEW_DATA=live (and the API address): the preview shows its samples and
+ * asks the database for nothing. The real sign-in does not depend on this.
+ */
+export const realRegisterAvailable = Boolean(BASE) && process.env.NEXT_PUBLIC_PREVIEW_DATA === 'live';
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const norm = (s: string) => s.trim().toLowerCase();

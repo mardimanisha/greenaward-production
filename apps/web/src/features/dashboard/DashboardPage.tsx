@@ -26,6 +26,7 @@ import { DUE_STATES, DUE_TYPES, DUE_WHEN, dueState, dueStatus, filterDue, horizo
 import { useAuditDocuments } from '@/lib/audit-documents';
 import { useOps } from '@/lib/ops-store';
 import { ghgStepOf } from '@/features/operations/GhgFollowUp';
+import { TodoCard } from './TodoCard';
 import { DOC_KINDS, DOC_STATE_KEY, docName, docReady, type DocKind } from '@/features/operations/reportKinds';
 import { ActionsCard, ageDays, daysText, ListGroup, longToday, type Task } from './DashCards';
 
@@ -90,11 +91,12 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   const [dueShow, setDueShow] = useState<'all' | DueState>('all');
   const [dueWhen, setDueWhen] = useState<DueWhen>('all');
   const [dueType, setDueType] = useState('all');
-  const dueRange = useMemo(() => (horizonFor(dueWhen, false) > 184 ? dueList(S, sd, ops, horizonFor(dueWhen, false)) : due), [S, sd, ops, due, dueWhen]);
-  const dueFilter = { when: dueWhen, type: dueType, state: dueShow };
+  const whens = useMemo(() => (dueWhen === 'all' ? [] : [dueWhen]), [dueWhen]);
+  const dueRange = useMemo(() => (horizonFor(whens, false) > 184 ? dueList(S, sd, ops, horizonFor(whens, false)) : due), [S, sd, ops, due, whens]);
+  const dueFilter = { when: whens, type: dueType, state: dueShow };
   const dueBase = filterDue(dueRange, { ...dueFilter, state: 'all' });
   const dueShown = filterDue(dueRange, dueFilter).sort((a, b) => a.windowTo.localeCompare(b.windowTo));
-  const dueHref = routes.due(scheme, dueFilter);
+  const dueHref = routes.due(scheme, { when: dueWhen, type: dueType, state: dueShow });
 
   const certs = useMemo(() => certificates(S, ops, sd), [S, ops, sd]);
   const expiringCerts = certs.filter((c) => ['Expiring', 'Expired', 'Extended'].includes(certStatus(c))).sort((a, b) => (a.extendedTo ?? a.expires).localeCompare(b.extendedTo ?? b.expires));
@@ -142,7 +144,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
     const cl = sd.checklists.find((c) => c.id === a.checklistId);
     return [{ a, v, r: cl ? scoreAudit(scheme, ix, cl, a, v) : null }];
   });
-  const results = scored.filter((x) => x.r && (x.a.status === 'Approved' || (p.all && x.a.status === 'Submitted')));
+  const results = scored.filter((x) => x.r && (x.a.status === 'Approved' || (p.all && x.a.status === 'Submitted'))).sort((x, y) => y.a.date.localeCompare(x.a.date));
   const pctOf = (r: { answered: number; total: number } | null) => (r?.total ? Math.round((r.answered / r.total) * 100) : 0);
   const myProgress = scored.filter((x) => attends(x.a, user.name) && x.r && x.a.status !== 'Approved').sort((a, b) => a.a.date.localeCompare(b.a.date));
   /* Anyone who fills audits (also a manager who surveys) sees the ones assigned to them. */
@@ -274,6 +276,8 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
     tasks.push({ key: 'gaps', title: `${gaps} ${S.unit.toLowerCase()}/${audit_} types have no checklist`, sub: `These ${audits_} cannot be planned`, action: { label: 'Assign', href: routes.matrix(scheme) } });
   }
   const showActions = !finance && !p.own && (p.review || p.apps || p.plan || p.checklists);
+  /* The certification team works from its own to-do list (TodoCard), which covers these tasks. */
+  const todo = p.issue && p.apps;
 
   /* Audit schedule: in progress, the next two weeks, later (UX spec C5). Planned audits whose date passed are shown apart. */
   const inProgress = scored.filter((x) => x.a.status === 'In progress' && seesAudit(user, x.a));
@@ -301,14 +305,14 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   const left: ReactNode[] = [];
   const right: ReactNode[] = [];
 
-  if (showActions) right.push(<ActionsCard key="actions" tasks={tasks} />);
+  if (showActions && !todo) right.push(<ActionsCard key="actions" tasks={tasks} />);
 
   if (remote && scheme === 'inland' && (p.results || p.certs) && !p.own) {
     left.push(<div key="co2-api" className="card"><EmptyState icon="leaf" title="CO₂ registrations are not available here yet" /></div>);
   }
 
   if (p.plan) {
-    const counts = Object.fromEntries(DUE_STATES.map((s) => [s, dueBase.filter((r) => dueState(r) === s).length]));
+    const counts = Object.fromEntries(DUE_STATES[scheme].map((s) => [s, dueBase.filter((r) => dueState(r) === s).length]));
     left.push(
       <div key="due" {...card('due', dueHref)}>
         <div className="card-h">
@@ -318,7 +322,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
         <div className="card-filters">
           <ListToolbar count={`${dueShown.length > 5 ? `5 of ${dueShown.length}` : dueShown.length} ${(dueShown.length === 1 ? S.unit : S.units).toLowerCase()}`}
             onClear={dueWhen !== 'all' || dueType !== 'all' || dueShow !== 'all' ? () => { setDueWhen('all'); setDueType('all'); setDueShow('all'); } : undefined}>
-            <Segments label="Due status" value={dueShow} onChange={setDueShow} options={[{ id: 'all', label: 'All', count: dueBase.length }, ...DUE_STATES.map((s) => ({ id: s, label: s, count: counts[s] }))]} />
+            <Segments label="Due status" value={dueShow} onChange={setDueShow} options={[{ id: 'all', label: 'All', count: dueBase.length }, ...DUE_STATES[scheme].map((s) => ({ id: s, label: s, count: counts[s] }))]} />
             <FilterChip label="When" allLabel="Overdue and next 6 months" value={dueWhen === 'all' ? '' : dueWhen} onChange={(v) => setDueWhen((v || 'all') as DueWhen)}
               options={DUE_WHEN.filter((w) => w.id !== 'all').map((w) => ({ value: w.id, label: w.label }))} />
             <FilterChip label={scheme === 'sea' ? 'Survey type' : 'Inspection type'} value={dueType === 'all' ? '' : dueType} onChange={(v) => setDueType(v || 'all')}
@@ -488,17 +492,8 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
     : p.plan ? `Applications, planning${p.review ? ' and review' : ''}`
     : p.results ? 'Results and trends' : 'Overview';
 
-  return (
-    <>
-      <PageHead icon="grid" title={p.own ? `My ${audits_}` : opensAudits ? `${S.audit} overview` : 'Overview'}
-        sub={`${scheme === 'sea' ? 'Seagoing' : 'Inland'} scheme · ${user.role} · ${sub}`} status={status}>
-        {actions}
-      </PageHead>
-
-      {kpis.length ? <div className="kpis dash-kpis">{kpis.slice(0, 4)}</div> : null}
-
-      {showMine ? (
-        <div {...card('audits', routes.audits(scheme))}>
+  const mineCard = showMine ? (
+        <div key="mine" {...card('audits', routes.audits(scheme))}>
           <div className="card-h">
             <div><h2>Assigned to me</h2><p className="small muted">{myOpen.length ? `${myOpen.length} open, soonest first` : `Nothing open`}</p></div>
             {open_('audits', routes.audits(scheme), `my ${audits_}`)}
@@ -529,11 +524,24 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
             </div>
           ) : <EmptyState icon="clipboard" title="Nothing assigned to you" text={`New ${audits_} appear here when they are planned for you.`} />}
         </div>
-      ) : null}
+      ) : null;
 
-      {left.length || right.length ? (
-        <div className={`dash${!left.length || !right.length ? ' one' : ''}`}>
-          {left.length ? <div className="dash-col">{left}</div> : null}
+  const wide = [todo ? <TodoCard key="todo" scheme={scheme} /> : null, mineCard, ...left].filter(Boolean);
+
+  return (
+    <>
+      <PageHead icon="grid" title={p.own ? `My ${audits_}` : opensAudits ? `${S.audit} overview` : 'Overview'}
+        sub={`${scheme === 'sea' ? 'Seagoing' : 'Inland'} scheme · ${user.role} · ${sub}`} status={status}>
+        {actions}
+      </PageHead>
+
+      {kpis.length ? <div className="kpis four dash-kpis">{kpis.slice(0, 4)}</div> : null}
+
+
+      {/* To do and the work at three quarters of the width, the summaries beside it: the same for every role. */}
+      {wide.length || right.length ? (
+        <div className={`dash${!wide.length || !right.length ? ' one' : ''}`}>
+          {wide.length ? <div className="dash-col">{wide}</div> : null}
           {right.length ? <div className="dash-col">{right}</div> : null}
         </div>
       ) : null}

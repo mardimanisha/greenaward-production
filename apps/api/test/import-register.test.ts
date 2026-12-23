@@ -81,6 +81,57 @@ describe('register import', () => {
     expect((await a.t.prisma.vessel.findUniqueOrThrow({ where: { scheme_ref: { scheme: 'sea', ref: '9111111' } } })).name).toBe('Renamed');
   });
 
+  it('fills an empty flag and year built, never replaces one, and a dry run changes nothing', async () => {
+    const ship1 = () => a.t.prisma.vessel.findUniqueOrThrow({ where: { scheme_ref: { scheme: 'sea', ref: '9111111' } } });
+    await a.t.prisma.vessel.update({ where: { scheme_ref: { scheme: 'sea', ref: '9222222' } }, data: { flag: 'Malta' } });
+    const update: RegisterFiles = {
+      sea: { companies: [], ships: [], facts: [{ id: 's1', ref: '9111111', flag: 'Greece', built: 2010 }, { id: 's2', ref: '9222222', flag: 'Panama', built: 2005 }, { id: 'gone', ref: '9333333', flag: 'Greece', built: 2000 }] },
+      inland: { companies: [], ships: [ship('v9', 'i1', '2388888', 'mts.', { level: 'Gold', platinum: ['Propulsion'], certNo: '2026082', certDate: '2026-08-04', certExpiry: '2029-08-04', flag: 'Belgium', built: 2026 })], facts: [{ id: 'v1', ref: '2399999', flag: 'Netherlands', built: null }] },
+    };
+    const logged = await a.t.prisma.auditLog.count();
+    const dry = await importRegister(a.t.prisma, update, new Date('2026-12-22'), { dryRun: true });
+    expect(dry.added).toMatchObject({ ships: 1, certificates: 1, flagsFilled: 2, yearsBuiltFilled: 2 });
+    expect(await ship1()).toMatchObject({ flag: null, built: null });
+    expect(await a.t.prisma.vessel.count({ where: { ref: '02388888' } })).toBe(0);
+    expect(await a.t.prisma.auditLog.count()).toBe(logged);
+
+    const real = await importRegister(a.t.prisma, update, new Date('2026-12-22'));
+    expect(real).toEqual(dry);
+    expect(real.check).toEqual([{ what: expect.stringContaining('not in the database'), refs: ['9333333'] }]);
+    expect(await ship1()).toMatchObject({ flag: 'Greece', built: 2010 });
+    expect(await a.t.prisma.vessel.findUniqueOrThrow({ where: { scheme_ref: { scheme: 'sea', ref: '9222222' } } })).toMatchObject({ flag: 'Malta', built: 2005 });
+    expect(await a.t.prisma.vessel.findUniqueOrThrow({ where: { scheme_ref: { scheme: 'inland', ref: '02388888' } }, include: { certificates: true, company: true } }))
+      .toMatchObject({ flag: 'Belgium', built: 2026, company: { name: 'Barge BV' }, certificates: [{ number: '2026082', level: 'Gold', platinum: ['Propulsion'] }] });
+
+    expect((await importRegister(a.t.prisma, update, new Date('2026-12-22'))).added).toMatchObject({ ships: 0, certificates: 0, flagsFilled: 0, yearsBuiltFilled: 0 });
+  });
+
+  it('imports the Access history once, links it by ship number, and links ships that are added later', async () => {
+    const audit = (id: string, over: object) => ({
+      id, scheme: 'sea' as const, scope: 'ship' as const, kind: 'Annual 1', kindNote: null, company: null, companyName: null, shipName: 'Ship', shipRef: null, startedOn: '2015-03-16', finishedOn: '2015-03-17',
+      auditor: 'A', secondAuditor: null, port: 'Antwerp', country: 'Belgium', decision: null, points: null, completed: true, reportOn: null, reportSentOn: null, verifiedOn: null, verifiedBy: null, certificateSentOn: null, note: null, source: null, ...over,
+    });
+    const finding = (id: string, auditId: string | null) => ({ id, scheme: 'sea' as const, audit: auditId, kind: 'NC', itemNumber: null, item: null, text: 'Text', rootCause: null, correctiveAction: null, auditee: null, timeLimit: null, actionReceivedOn: null, actionApprovedOn: null, verifiedOn: null, closed: false, closedOn: null, remarks: null, source: { ca_received: '0208-11-21' } });
+    const history: RegisterFiles['history'] = {
+      audits: [audit('survey-1', { shipRef: '9111111' }), audit('survey-2', { shipRef: '9444444' }), audit('office-1', { scope: 'office', company: 'c1', companyName: 'Same Name', shipName: null })],
+      findings: [finding('finding-1', 'survey-1'), finding('finding-2', null)],
+      incidents: [{ id: 'incident-1', scheme: 'sea', shipName: 'Ship', shipRef: '9111111', happenedOn: '2010-01-02', summary: 'S', details: null, severity: 'low', rootCause: null, responsible: null, reportedBy: null, reportedOn: null, followUp: null, closed: true, closedOn: null, closedNote: null, source: null }],
+    };
+    const dry = await importRegister(a.t.prisma, { history }, new Date('2026-12-22'), { dryRun: true });
+    expect(await a.t.prisma.pastAudit.count()).toBe(0);
+    const real = await importRegister(a.t.prisma, { history }, new Date('2026-12-22'));
+    expect(real).toEqual(dry);
+    expect(real.added).toEqual({ pastSurveys: 2, pastOfficeAudits: 1, pastFindings: 2, incidents: 1, auditsLinkedToShips: 1, incidentsLinkedToShips: 1 });
+    expect(real.check).toEqual([{ what: expect.stringContaining('without a link'), refs: ['finding-2'] }]);
+    const one = () => a.t.prisma.pastAudit.findMany({ orderBy: { externalRef: 'asc' }, include: { vessel: true, company: true, findings: true } });
+    expect((await one()).map((x) => [x.externalRef, x.vessel?.ref ?? null, x.company?.externalRef ?? null, x.findings.length])).toEqual([['office-1', null, 'c1', 0], ['survey-1', '9111111', null, 1], ['survey-2', null, null, 0]]);
+    expect((await one())[1].finishedOn?.toISOString().slice(0, 10)).toBe('2015-03-17');
+
+    const later = await importRegister(a.t.prisma, { sea: { companies: [], ships: [ship('s4', 'c1', '9444444', 'oil tanker')] }, history }, new Date('2026-12-22'));
+    expect(later.added).toMatchObject({ ships: 1, pastSurveys: 0, pastFindings: 0, incidents: 0, auditsLinkedToShips: 1 });
+    expect((await one())[2].vessel?.ref).toBe('9444444');
+  });
+
   it('needs a sign-in to read', async () => { await request(a.app.getHttpServer()).get('/v1/sea/ship-waste').expect(401); });
 
   it('keeps one main contact', () => {

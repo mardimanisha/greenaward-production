@@ -2,10 +2,11 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { severityLabel, elKey, type Answer, type BankIndex, type Engine, type Question } from '@gaf/checklist-schema';
-import { engineScore, getEngineConfig, inlandPoints } from '@gaf/scoring-engine';
-import { answerSet } from '@/lib/format';
-import type { SchemeConfig } from '@/lib/schemes';
+import { severityLabel, elKey, type Answer, type Audit, type BankIndex, type Checklist, type Engine, type Question, type Vessel } from '@gaf/checklist-schema';
+import { engineScore, getEngineConfig, inlandPoints, scoreAudit } from '@gaf/scoring-engine';
+import { answerSet, fmtDate } from '@/lib/format';
+import { portOf } from '@/lib/operations';
+import { atName, personFor, type SchemeConfig } from '@/lib/schemes';
 
 export interface PrintJob {
   title: string;
@@ -19,6 +20,20 @@ export interface PrintJob {
   /** Inland: print the List A engine table. */
   engine?: boolean;
   blank: boolean;
+}
+
+/** Where an audit takes place: as planned, or else the ship's usual port. Empty when neither is known. */
+export const placeOf = (a: Audit) => (a as { place?: string | null }).place || (a.auditType === 'office' || portOf(a.vesselId) === '–' ? '' : portOf(a.vesselId));
+
+/** The checklist of one audit, filled in or blank. The inland one also states the location of the inspection. */
+export function auditPrintJob(S: SchemeConfig, ix: BankIndex, cl: Checklist | undefined, audit: Audit, vessel: Vessel, blank: boolean): PrintJob {
+  return {
+    title: `${cl?.name ?? 'Checklist'}${cl ? ` · v${cl.version}` : ''}`,
+    meta: ([[S.unit, vessel.name], [S.idLabel, vessel.ref], [atName(S, audit.auditType), audit.ref], [personFor(S, audit.auditType), audit.person], ['Date', fmtDate(audit.date)],
+      ...(S.key === 'inland' ? [['Location', placeOf(audit)]] : [])] as [string, string][]).map(([k, v]) => [k, blank ? '' : v]),
+    questions: scoreAudit(S.key, ix, cl, audit, vessel).qs, answers: blank ? undefined : audit.answers, engines: blank ? [] : audit.engines, engineNotes: audit.engineNotes,
+    engine: S.key === 'inland' && !!cl?.engine, blank,
+  };
 }
 
 /**
@@ -39,7 +54,8 @@ export function usePrintJob() {
 
 const BOX = '☐';
 
-function PrintDocument({ S, ix, job }: { S: SchemeConfig; ix: BankIndex; job: PrintJob }) {
+/** The checklist on paper. `screen` shows the same page on screen, in the viewer of a ship's documents. */
+export function PrintDocument({ S, ix, job, screen }: { S: SchemeConfig; ix: BankIndex; job: PrintJob; screen?: boolean }) {
   const inland = S.key === 'inland';
   const groups: { key: string; head: string; qs: Question[] }[] = [];
   for (const q of job.questions) {
@@ -59,7 +75,7 @@ function PrintDocument({ S, ix, job }: { S: SchemeConfig; ix: BankIndex; job: Pr
   const rows = job.blank ? Array.from({ length: 6 }, (): Engine | null => null) : engines;
 
   return (
-    <div id="print-root" className="print-doc">
+    <div id={screen ? undefined : 'print-root'} className={screen ? 'print-doc on-screen' : 'print-doc'}>
       <header>
         <div className="print-brand">Green Award</div>
         <h1>{job.title}</h1>

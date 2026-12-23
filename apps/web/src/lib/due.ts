@@ -28,10 +28,16 @@ export const DUE_TYPES: Record<SchemeKey, { code: string; label: string }[]> = {
   inland: [{ code: 'I', label: 'Initial inspection' }, { code: 'RI', label: 'Re-inspection' }],
 };
 
-export const DUE_STATES = ['Overdue', 'Due', 'Proposed', 'Planned'] as const;
-export type DueState = (typeof DUE_STATES)[number];
+export type DueState = 'Overdue' | 'Due' | 'Proposed' | 'Planned';
+/** The statuses in the order they are shown. Inland does not work with proposed dates, and starts from what is due. */
+export const DUE_STATES: Record<SchemeKey, DueState[]> = { sea: ['Overdue', 'Due', 'Proposed', 'Planned'], inland: ['Due', 'Overdue', 'Planned'] };
 export const DUE_TONE: Record<DueState, string> = { Overdue: 'bad', Due: 'neutral', Proposed: 'brand', Planned: 'good' };
 export const dueState = (r: DueRow): DueState => (r.planned ? 'Planned' : r.overdue ? 'Overdue' : r.proposals.length ? 'Proposed' : 'Due');
+
+/** Inland: regular inland vessels, river cruise vessels or river cruise terminals. */
+export type VesselKind = 'inland' | 'cruise' | 'terminal';
+export const VESSEL_KINDS: { id: VesselKind; label: string }[] = [{ id: 'inland', label: 'Inland vessels' }, { id: 'cruise', label: 'River cruise vessels' }, { id: 'terminal', label: 'River cruise terminals' }];
+export const kindOf = (type: string): VesselKind => (type === 'cruise' || type === 'terminal' ? type : 'inland');
 
 const monthOf = (n: number) => {
   const d = new Date(`${TODAY.slice(0, 7)}-01T00:00:00Z`);
@@ -53,14 +59,14 @@ export function inWhen(r: DueRow, when: DueWhen): boolean {
   }
 }
 
-export interface DueFilter { when: DueWhen; type: string; state: 'all' | DueState }
-export const NO_FILTER: DueFilter = { when: 'all', type: 'all', state: 'all' };
+/** `when`: one or more time frames, a ship in any of them is shown. Empty means all. */
+export interface DueFilter { when: DueWhen[]; type: string; state: 'all' | DueState }
 
 export const filterDue = (rows: DueRow[], f: DueFilter) =>
-  rows.filter((r) => inWhen(r, f.when) && (f.type === 'all' || r.code === f.type) && (f.state === 'all' || dueState(r) === f.state));
+  rows.filter((r) => (!f.when.length || f.when.some((w) => inWhen(r, w))) && (f.type === 'all' || r.code === f.type) && (f.state === 'all' || dueState(r) === f.state));
 
 /** How far ahead to look for a time frame: a year for "next 12 months" and "any time" on the page, otherwise six months. */
-export const horizonFor = (when: DueWhen, page: boolean) => (when === '12m' || (page && when === 'all') ? 366 : 184);
+export const horizonFor = (when: DueWhen[], page: boolean) => (when.includes('12m') || (page && !when.length) ? 366 : 184);
 
 /**
  * The status text and tone of one row, with the rules of the Status column on the Due and overdue page, so the dashboard

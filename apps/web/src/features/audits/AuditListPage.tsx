@@ -14,6 +14,7 @@ import { fmtDate, statusHelp, statusLabel, statusTone } from '@/lib/format';
 import { routes } from '@/lib/routes';
 import { can, visibleAudits } from '@/lib/access';
 import { atName, typeName } from '@/lib/schemes';
+import { kindOf } from '@/lib/due';
 import { SharedCalendar } from './SharedCalendar';
 
 const STATUSES: AuditStatus[] = ['Planned', 'In progress', 'Submitted', 'Approved'];
@@ -46,7 +47,6 @@ export function AuditListPage({ scheme }: { scheme: SchemeKey }) {
   const [kind, setKind] = useState('');
   const all = visibleAudits(user, sd.audits);
   const vesselOf = (id: string) => S.vessels.find((x) => x.id === id);
-  const kindOf = (vt: string) => (vt === 'cruise' || vt === 'terminal' ? vt : 'inland');
   const kindCount = (k: string) => all.filter((a) => kindOf(vesselOf(a.vesselId)?.type ?? '') === k).length;
   /* Everything but the status, so the status counts follow the other filters. */
   const base = all
