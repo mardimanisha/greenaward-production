@@ -1,5 +1,5 @@
 /**
- * Certificates, survey due dates, invoices, CO₂ registrations and the document library.
+ * Certificates, survey due dates, invoices and CO₂ registrations.
  * Sample data shaped after Green Award's current files (certificate examples, "Ships due-overdue list",
  * "2024 Planning from surveyors", invoice templates, CO₂ calculation sheets) until the API provides them.
  */
@@ -389,41 +389,3 @@ export function co2Registrations(S: SchemeConfig, sd: SchemeData): Co2Row[] {
   });
 }
 
-/* ───────────── Library ───────────── */
-
-export interface LibraryItem { name: string; group: string; version?: string; use: string; who: string; /** Checklist already loaded in the platform. */ checklistId?: string }
-
-const SEA_TYPES = ['Oil tanker', 'Chemical tanker', 'Bulk carrier', 'General cargo carrier (GCC)', 'Cement carrier (BCE)', 'LNG carrier', 'LPG carrier', 'Container carrier', 'Offshore supply', 'Ro-Ro'];
-const SEA_VERSION: Record<string, string> = { 'Oil tanker': '2025 1.1', 'Chemical tanker': '2025 2.0', 'Cement carrier (BCE)': '2025 2.0' };
-
-export function library(scheme: SchemeKey): LibraryItem[] {
-  if (scheme === 'sea') return [
-    ...SEA_TYPES.flatMap((t) => [
-      { name: `${t} · office checklist`, group: 'Blank checklists', version: SEA_VERSION[t] ?? '2025 1.0', use: 'Office audit of the ship manager', who: 'Office auditor', checklistId: t === 'Oil tanker' ? 'CLS01' : undefined },
-      { name: `${t} · ship checklist`, group: 'Blank checklists', version: SEA_VERSION[t] ?? '2025 1.0', use: 'Ship survey on board', who: 'Surveyor', checklistId: t === 'Oil tanker' ? 'CLS02' : undefined },
-    ]),
-    { name: 'Agenda initial survey ship', group: 'Templates', use: 'Sent to the company before the initial ship survey', who: 'Surveyor' },
-    { name: 'Agenda office audit', group: 'Templates', use: 'Sent to the office before the audit', who: 'Office auditor' },
-    { name: '01 Office Audit Note', group: 'Templates', version: '2.5', use: 'Findings handed over at the end of the office audit', who: 'Office auditor' },
-    { name: '01 Office Audit Report', group: 'Templates', version: '2.5', use: 'Report sent to the client after the office audit', who: 'Office auditor' },
-    { name: '02 Ship Survey Note', group: 'Templates', version: '2.6', use: 'Findings handed to the master at the end of the survey', who: 'Surveyor' },
-    { name: '02 Ship Survey Report', group: 'Templates', version: '2.6', use: 'Report sent to the client after the survey', who: 'Surveyor' },
-    { name: 'Ship survey mini work instruction (miniWI)', group: 'Work instructions', use: 'Certification checks after a ship survey', who: 'Certification team' },
-    { name: 'Office audit mini work instruction (miniWI)', group: 'Work instructions', use: 'Certification checks after an office audit', who: 'Certification team' },
-    { name: 'Seacure for Operations · Regulations and flowchart', group: 'Regulations', version: sampleDay('2026-04-10'), use: 'Scheme rules', who: 'Everyone' },
-    { name: 'Info on Application Certification Procedure', group: 'Regulations', use: 'From application to certificate', who: 'Everyone' },
-    { name: 'Seagoing Application Form', group: 'Regulations', use: 'Blank application form, also on greenaward.org', who: 'Certification team' },
-  ];
-  return [
-    { name: 'Inland navigation (binnenvaart) checklist', group: 'Blank checklists', version: '2023', use: 'Vessel inspection', who: 'Inspector', checklistId: 'CLI01' },
-    { name: 'River cruise vessels checklist', group: 'Blank checklists', version: '2023', use: 'River cruise vessel inspection', who: 'Inspector' },
-    { name: 'River cruise terminal checklist', group: 'Blank checklists', version: '2023', use: 'Terminal inspection (a site, not a vessel)', who: 'Inspector' },
-    { name: "Reader's Guide · GA Inland Navigation", group: 'Guides', version: '2023', use: 'How the inland checklist is read and scored', who: 'Everyone' },
-    { name: "Reader's Guide · GA River Cruise Vessels", group: 'Guides', version: '2023', use: 'How the river cruise checklist is read and scored', who: 'Everyone' },
-    { name: 'CO₂ Calculation GA Inland Navigation', group: 'CO₂', version: '2025 v1.0', use: 'CO₂ registration from the checklist CO₂ question', who: 'Inspector, research' },
-    { name: 'CO₂ Calculation GA River Cruise Vessels', group: 'CO₂', version: '2025', use: 'CO₂ registration for river cruise vessels', who: 'Inspector, research' },
-    { name: 'Annex 4 · Inland Regulations', group: 'Regulations', version: '2011', use: 'Scheme rules (English translation)', who: 'Everyone' },
-    { name: 'Office checks · certification for inland shipping', group: 'Regulations', use: 'Service offering for the office review', who: 'Office reviewer' },
-    { name: 'Inland ship inspection letter (SLT)', group: 'Templates', use: 'Letter to the client after certification', who: 'Certification team' },
-  ];
-}

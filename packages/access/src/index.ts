@@ -25,7 +25,7 @@ export type Permission =
   | 'users.manage'        // users, roles and access requests
   | 'planning.own'        // own planning calendar, availability and proposed dates (surveyors)
   | 'reports.write'       // agenda, survey note and survey report for own audits
-  | 'library.view'        // blank checklists, guides, regulations and templates
+  | 'library.view'        // Green Award's own documents: scheme rules, guides, work instructions and templates
   | 'certificates.view'   // certificates, expiries, amendments
   | 'certificates.issue'  // issue or revoke certificates; send letters
   | 'certificates.ghg'    // Seagoing: give or change a certified ship's GHG label and follow it up (Research)

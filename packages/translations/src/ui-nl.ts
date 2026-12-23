@@ -30,7 +30,6 @@ export const NL: Record<UiKey, string> = {
   'nav.reminders': 'Herinneringen aan klanten',
   'nav.due': 'Vervallend en achterstallig',
   'nav.sync': 'Synchronisatie veldapp',
-  'nav.library': 'Documenten en sjablonen',
   'nav.findings': 'Bevindingen',
   'nav.reports': 'Rapporten',
   'nav.certificates': 'Certificaten',

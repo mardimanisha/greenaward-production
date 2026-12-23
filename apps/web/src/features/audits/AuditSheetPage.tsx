@@ -32,6 +32,8 @@ import { AuditTabs, DocumentRows, MenuButton, SHEET_TABS, type AuditTab } from '
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { usePageTitle } from '@/components/use-page-title';
 import { ReturnDialog } from './ReturnDialog';
+import { DocRefList } from '@/components/DocRefList';
+import { readersGuide, workInstruction } from '@/lib/documents';
 
 type PartId = Part['id'];
 
@@ -458,10 +460,13 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
 
   const earlierAudits = sd.audits.filter((a) => a.vesselId === audit.vesselId && a.id !== audit.id).sort((a, b) => b.date.localeCompare(a.date));
   const goTo = (fn: () => void) => { setTab('checklist'); fn(); };
+  /* The reader's guide for whoever fills the sheet; the work instruction for the certification team that reviews it. */
+  const refDocs = [readersGuide(scheme, vessel.type), can(user, 'audits.review') ? workInstruction(scheme, audit) : undefined].filter((d) => !!d);
   const tabPanel = tab === 'documents' ? (
     <section className="card sheet-panel" aria-label={t('sheet.tabDocuments')}>
       <div className="card-h"><h2>{t('sheet.tabDocuments')}</h2>{seesReports ? <Link className="btn sm" href={routes.reports(scheme)}>{t('sheet.allReports')}</Link> : null}</div>
       <DocumentRows S={S} scheme={scheme} audit={audit} st={docs.stateOf(audit)} />
+      {refDocs.length ? <><h3 className="docref-h">Green Award references</h3><DocRefList label="Green Award references" docs={refDocs} /></> : null}
     </section>
   ) : tab === 'findings' ? (
     <section className="card sheet-panel" aria-label={t('sheet.tabFindings')}>

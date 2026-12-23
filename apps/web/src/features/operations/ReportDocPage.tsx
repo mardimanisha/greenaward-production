@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { severityLabel, levelText, type SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
+import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
 import { UnsavedNotice } from '@/components/UnsavedNotice';
 import { can, canFill, seesAudit } from '@/lib/access';
@@ -16,6 +17,7 @@ import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName, personFor, typeName } from '@/lib/schemes';
+import { docTemplate } from '@/lib/documents';
 import { LockIcon } from './LockIcon';
 import { ReportMail, SENDER } from './ReportMail';
 import { briefName, DOC_STATE_KEY, docCanFinish, docDone, docName, docReady, type DocKind } from './reportKinds';
@@ -76,6 +78,7 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
       .catch((e: unknown) => toast(e instanceof Error ? e.message : 'This was not saved. Try again.', 'error'));
   };
   const title = docName(S, audit, kind);
+  const template = docTemplate(scheme, audit, kind);
   /* As on the audit sheet: until it is submitted, only reviewers see the score, so it cannot bias the auditor. */
   const showScore = audit.status !== 'In progress' || can(user, 'audits.review');
 
@@ -93,6 +96,7 @@ export function ReportDocPage({ scheme }: { scheme: SchemeKey }) {
           )) : null}
       </PageHead>
       {mayFinish && !done && canFinish ? <UnsavedNotice title="Marking it does not send the document.">Save it as a PDF and send it yourself.</UnsavedNotice> : null}
+      {template ? <p className="small muted no-print docref-line"><Icon n="file" s={14} />Made from Green Award&apos;s template <b>{template.name}</b>{template.version ? ` · ${template.version}` : ''}{template.file ? <> · <a href={template.file} download>Download the template</a></> : ' · template file not uploaded yet'}</p> : null}
       <ReportMail scheme={scheme} audit={audit} vessel={vessel} kind={kind} title={title} />
       {kind === 'note' || kind === 'report' ? (
         <label className="small no-print" style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 10 }}>

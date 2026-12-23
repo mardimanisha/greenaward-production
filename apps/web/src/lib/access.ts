@@ -41,7 +41,6 @@ const PAGE_RULES: Record<PageId, (u: Who) => boolean> = {
   due: (u) => can(u, 'audits.plan') || can(u, 'planning.own'),
   reports: (u) => can(u, 'reports.write') || can(u, 'audits.review') || can(u, 'audits.plan'),
   sync: (u) => can(u, 'audits.fillOwn'),
-  library: (u) => can(u, 'library.view'),
   certificates: (u) => can(u, 'certificates.view'),
   incentives: (u) => can(u, 'certificates.view'),
   reminders: (u) => can(u, 'certificates.view'),
@@ -50,8 +49,8 @@ const PAGE_RULES: Record<PageId, (u: Who) => boolean> = {
   /** A vessel's benchmark and history (results or all audits), and its certification record (certificates). */
   vessel: (u) => can(u, 'results.view') || can(u, 'audits.viewAll') || can(u, 'certificates.view'),
   co2: (u) => can(u, 'results.view') || can(u, 'certificates.view'),
-  /** Settings: anyone who manages checklists, users or tariffs. */
-  settings: (u) => can(u, 'checklists.manage') || can(u, 'users.manage') || can(u, 'tariffs.manage'),
+  /** Set-up pages, and the scheme documents everyone who looks up Green Award's rules needs. */
+  settings: (u) => can(u, 'checklists.manage') || can(u, 'users.manage') || can(u, 'tariffs.manage') || can(u, 'library.view'),
   shipwaste: (u) => can(u, 'register.view') || can(u, 'certificates.view') || can(u, 'results.view'),
 };
 /** Pages that exist in one workspace only. */

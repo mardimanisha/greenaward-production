@@ -74,7 +74,6 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
     { label: t('nav.insights'), items: [
       { id: 'statistics', label: t('nav.statistics'), icon: 'chart', href: routes.statistics(scheme) },
       { id: 'co2', label: t('nav.co2'), icon: 'leaf', href: routes.co2(scheme) },
-      { id: 'library', label: t('nav.library'), icon: 'book', href: routes.library(scheme) },
     ] },
     // The admin pages (question bank, builder, checklists, matrix, types, users) and tariffs sit behind one entry.
     { label: '', items: [

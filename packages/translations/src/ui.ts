@@ -32,7 +32,6 @@ export const UI = {
   'nav.incentives': { en: 'Incentive providers', de: 'Anreizgeber', fr: 'Fournisseurs d’incitations' },
   'nav.due': { en: 'Due and overdue', de: 'Fällig und überfällig', fr: 'Échéances et retards' },
   'nav.sync': { en: 'Field app sync', de: 'App-Synchronisierung', fr: 'Synchronisation de l’application' },
-  'nav.library': { en: 'Documents and templates', de: 'Dokumente und Vorlagen', fr: 'Documents et modèles' },
   'nav.findings': { en: 'Findings', de: 'Feststellungen', fr: 'Constatations' },
   'nav.reports': { en: 'Reports', de: 'Berichte', fr: 'Rapports' },
   'nav.certificates': { en: 'Certificates', de: 'Zertifikate', fr: 'Certificats' },

@@ -8,7 +8,7 @@ export const PAGE_GROUP: Record<PageId, NavGroup> = {
   audits: 'audits', new: 'audits', due: 'audits', reports: 'audits', findings: 'audits', sync: 'audits',
   invoices: 'certification', certificates: 'certification', shipwaste: 'certification', reminders: 'certification',
   companies: 'register', ships: 'register', incentives: 'register',
-  statistics: 'insights', vessel: 'insights', co2: 'insights', library: 'insights',
+  statistics: 'insights', vessel: 'insights', co2: 'insights',
   settings: 'settings', questions: 'settings', builder: 'settings', checklists: 'settings', matrix: 'settings', users: 'settings', types: 'settings',
 };
 

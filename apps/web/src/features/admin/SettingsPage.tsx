@@ -12,8 +12,10 @@ import { families } from '@/lib/checklists';
 import { useStaff } from '@/lib/staff';
 import { useT } from '@/lib/i18n';
 import { TariffsCard } from '@/features/operations/TariffsCard';
+import { DocRefList } from '@/components/DocRefList';
+import { schemeDocuments } from '@/lib/documents';
 
-/** One place for the pages that are set up once and changed rarely (UX spec A1): checklists, types, users and tariffs. */
+/** One place for the pages that are set up once and changed rarely (UX spec A1): checklists, types, users, tariffs and the scheme documents. */
 export function SettingsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user } = useWorkspace(scheme);
   const t = useT();
@@ -42,6 +44,11 @@ export function SettingsPage({ scheme }: { scheme: SchemeKey }) {
           ))}
         </div>
       ) : null}
+      <section className="card docref-card" id="scheme-documents" aria-label="Scheme documents" style={{ marginTop: 16 }}>
+        <div className="card-h"><h2>Scheme documents</h2></div>
+        <p className="small muted">Rules and forms of the {S.name} scheme. Blank checklists print from Checklists; each audit document shows the template it is made from.</p>
+        <DocRefList label="Scheme documents" docs={schemeDocuments(scheme)} />
+      </section>
       {can(user, 'invoices.view') || can(user, 'tariffs.manage') ? <section id="tariffs" aria-label="Tariffs"><TariffsCard key={scheme} scheme={scheme} /></section> : null}
     </>
   );

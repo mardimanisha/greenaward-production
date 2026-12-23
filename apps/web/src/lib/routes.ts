@@ -33,7 +33,6 @@ export const routes = {
   reports: (s: SchemeKey) => `/${s}/reports/`,
   reportDoc: (s: SchemeKey, id: string, kind: string) => `/${s}/reports/doc/?id=${id}&kind=${kind}`,
   sync: (s: SchemeKey) => `/${s}/sync/`,
-  library: (s: SchemeKey) => `/${s}/library/`,
   /** `open`: a certificate to show straight away (from a ship's documents). */
   certificates: (s: SchemeKey, open?: string) => `/${s}/certificates/${open ? `?open=${encodeURIComponent(open)}` : ''}`,
   /** `open`: an invoice whose details open straight away (from a ship's documents). */
@@ -50,7 +49,7 @@ export const routes = {
 };
 
 export type PageId = 'dashboard' | 'audits' | 'new' | 'findings' | 'applications' | 'companies' | 'ships' | 'types' | 'questions' | 'builder' | 'checklists' | 'matrix' | 'users'
-  | 'planning' | 'due' | 'reports' | 'sync' | 'library' | 'certificates' | 'invoices' | 'statistics' | 'vessel' | 'co2' | 'shipwaste' | 'incentives' | 'reminders' | 'settings';
+  | 'planning' | 'due' | 'reports' | 'sync' | 'certificates' | 'invoices' | 'statistics' | 'vessel' | 'co2' | 'shipwaste' | 'incentives' | 'reminders' | 'settings';
 
 /** Which sidebar item a path belongs to. */
 export function pageFromPath(path: string): PageId {
@@ -70,6 +69,6 @@ export function pageFromPath(path: string): PageId {
   if (p.startsWith('/statistics/vessel')) return 'vessel';
   if (p.startsWith('/ship-waste')) return 'shipwaste';
   if (p.startsWith('/settings')) return 'settings';
-  for (const id of ['incentives', 'reminders', 'planning', 'due', 'reports', 'sync', 'library', 'certificates', 'invoices', 'statistics', 'co2'] as const) if (p.startsWith(`/${id}`)) return id;
+  for (const id of ['incentives', 'reminders', 'planning', 'due', 'reports', 'sync', 'certificates', 'invoices', 'statistics', 'co2'] as const) if (p.startsWith(`/${id}`)) return id;
   return 'dashboard';
 }

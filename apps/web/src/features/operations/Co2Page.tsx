@@ -5,7 +5,9 @@ import { useMemo } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { Kpi } from '@/components/charts';
 import { EmptyState } from '@/components/EmptyState';
+import { DocRefList } from '@/components/DocRefList';
 import { PageHead } from '@/components/PageHead';
+import { co2Documents } from '@/lib/documents';
 import { seesAudit } from '@/lib/access';
 import { fmtDate, statusLabel } from '@/lib/format';
 import { co2Registrations } from '@/lib/operations';
@@ -66,6 +68,10 @@ export function Co2Page({ scheme }: { scheme: SchemeKey }) {
           </table>
         </div>
       )}
+      <section className="card docref-card" style={{ marginTop: 16 }} aria-label="Calculation sheets">
+        <div className="card-h"><h2>Calculation sheets</h2></div>
+        <DocRefList label="CO₂ calculation sheets" docs={co2Documents(scheme)} />
+      </section>
     </>
   );
 }

@@ -192,3 +192,16 @@
 .pc-pop-x{position:absolute;top:8px;right:8px;border:0;background:none;color:var(--muted);font-size:18px;line-height:1;padding:4px;cursor:pointer}
 .pc-day{display:grid;gap:4px;margin-top:4px}
 .pc-day button.pc-chip{justify-content:flex-start;padding:4px 8px;font-size:12px}
+/* Green Award documents shown where they are used (sheet Documents tab, CO₂ page, Settings) */
+.docref{list-style:none;margin:0;padding:0;display:grid}
+.docref li{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line-2)}
+.docref li:last-child{border-bottom:0}
+.docref li > svg{color:var(--muted)}
+.docref-t{display:grid;gap:2px;min-width:0}
+.docref-t b{font-weight:600}
+.docref-h{margin:18px 16px 2px;font-size:13px;font-weight:600;color:var(--muted);text-transform:none}
+.sheet-panel .docref{padding:0 16px}
+.docref-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.docref-line svg{color:var(--muted)}
+.docref-card > p{margin:-4px 16px 4px}
+.docref-card .docref{padding:0 16px 4px}
