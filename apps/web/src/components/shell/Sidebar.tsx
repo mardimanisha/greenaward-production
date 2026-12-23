@@ -48,7 +48,8 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
     { label: t('nav.work'), items: [
       { id: 'dashboard', label: t('nav.dashboard'), icon: 'grid', href: routes.dashboard(scheme) },
       { id: 'applications', label: t('nav.applications'), icon: 'inbox', href: routes.applications(scheme), badge: sd.applications.filter(isOpen).length || '', counts: 'open applications', tone: 'warn' },
-      { id: 'planning', label: t('nav.planning'), icon: 'users', href: routes.planning(scheme) },
+      // Planning is hidden for now (its page still opens at /<scheme>/planning/). To show it again, add:
+      // { id: 'planning', label: t('nav.planning'), icon: 'users', href: routes.planning(scheme) },
     ] },
     { label: audits, items: [
       { id: 'audits', label: canOpen(user, 'audits') && !user.perms.includes('audits.viewAll') ? t('nav.my', { items: lang === 'de' ? audits : audits.toLowerCase() }) : audits, icon: 'clipboard', href: routes.audits(scheme), badge: open_, counts: `open ${S.audits.toLowerCase()}` },
