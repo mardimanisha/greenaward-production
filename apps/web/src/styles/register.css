@@ -90,6 +90,8 @@
 .ww-report tbody tr:last-child > *{border-bottom:1px solid #555}
 .ww-report td:last-child,.ww-report th:last-child{text-align:center;font-weight:700}
 .ww-sign{display:flex;justify-content:space-between;margin-top:20mm}
+.ww-sign{position:relative}
+.ww-sign img{position:absolute;right:4mm;bottom:calc(100% - 2mm);max-width:50mm;max-height:17mm}
 .ww-sign > :last-child{text-align:right;border-top:1px solid #111;padding-top:2mm}
 .ww-report footer{position:absolute;left:26mm;right:26mm;bottom:10mm;display:flex;justify-content:space-between;align-items:flex-end;font-size:8pt}
 /* the forms of companies and ships */

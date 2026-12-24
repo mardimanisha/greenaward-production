@@ -53,8 +53,8 @@ export const ROLE_PERMISSIONS: Record<RoleId, Permission[]> = {
   'cert-officer': ['applications.view', 'applications.decide', 'audits.plan', 'audits.viewAll', 'findings.view', 'register.view', 'register.manage', 'library.view', 'certificates.view', 'certificates.issue', 'certificates.ghg', 'invoices.view'],
   surveyor: FIELD,
   'office-auditor': FIELD,
-  /* Research follows up the GHG label after a ship is certified. */
-  research: ['audits.viewAll', 'findings.view', 'register.view', 'results.view', 'library.view', 'certificates.view', 'certificates.ghg'],
+  /* Research follows up the GHG label after a ship is certified, and keeps the checklists (requirements, builder, versions). */
+  research: ['checklists.manage', 'audits.viewAll', 'findings.view', 'register.view', 'results.view', 'library.view', 'certificates.view', 'certificates.ghg'],
   business: ['applications.view', 'audits.viewAll', 'register.view', 'certificates.view', 'invoices.view', 'invoices.manage'],
   /* Finance: every right concerning invoices and tariffs, plus read access to ships, certificates and applications so an invoice can be checked against what it is for. */
   finance: ['invoices.view', 'invoices.manage', 'invoices.approve', 'tariffs.manage', 'register.view', 'certificates.view', 'applications.view'],

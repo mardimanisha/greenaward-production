@@ -16,6 +16,8 @@ import { routes } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
 import { SHIP_GROUPS, shipFieldText } from '@/lib/ship-details';
 import type { RegisterVessel } from '@/lib/api-data';
+import { billTo } from '@/features/operations/InvoiceDoc';
+import { useInvoiceSheets } from '@/features/operations/useInvoiceSheets';
 import { DocumentViewer, type OpenDocument } from './DocumentViewer';
 import { DOC_KINDS, DOC_STATE_KEY, docDone, docName, docReady } from '@/features/operations/reportKinds';
 
@@ -35,6 +37,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
   /* A document opens here, on top of the ship's data, instead of leading to the page it is kept on. */
   const [doc, setDoc] = useState<OpenDocument | null>(null);
   const { stateOf } = useAuditDocuments(scheme);
+  const { partyOf } = useInvoiceSheets(scheme);
   const audits = sd.audits.filter((a) => a.vesselId === vessel.id && seesAudit(user, a)).sort((a, b) => b.date.localeCompare(a.date));
   const certs = useMemo(() => (can(user, 'certificates.view') ? certificates(S, ops, sd).filter((c) => c.vesselId === vessel.id) : []), [S, ops, sd, user, vessel.id]);
   const invs = useMemo(() => (can(user, 'invoices.view') ? invoices(S, sd, ops).filter((i) => i.vesselId === vessel.id) : []), [S, sd, ops, user, vessel.id]);
@@ -60,10 +63,19 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
       {(() => {
         const rv = vessel as RegisterVessel;
         const more = ops.shipDetails?.[vessel.id] ?? {};
+        const own = ops.shipBilling[vessel.id];
+        const party = partyOf({ company: vessel.company, companyId: rv.companyId, vesselId: vessel.id });
+        const bill = billTo(party, vessel.company);
+        const from = (mine?: string) => (mine ? `from this ${S.unit.toLowerCase()}` : 'from the company');
         const groups: { title: string; rows: [string, string][] }[] = [
           { title: 'Register', rows: [
             ['Name', vessel.name], [vessel.type === 'terminal' ? 'Site ID' : S.idLabel, vessel.ref], ['Type', typeName(S, vessel.type)], ['Company', vessel.company], ['Owner', rv.owner || '–'],
             ['Flag', vessel.flag || '–'], ['Year built', rv.built ? String(rv.built) : '–'], ...(scheme === 'inland' ? [['Home port', rv.homePort || '–'] as [string, string]] : []),
+          ] },
+          { title: 'Billing details', rows: [
+            ['Invoice to', `${bill.name}\n(${from(own?.name)})`],
+            ['Invoice address', bill.address.length ? `${bill.address.join('\n')}\n(${own?.address ? from(own.address) : party.company?.invoiceAddress ? "from the company's invoice address" : "the company's address"})` : '–'],
+            ['VAT number', bill.vat ? `${bill.vat}\n(${from(own?.vat)})` : '–'], ['Invoice email', bill.emails.join('\n') || '–'],
           ] },
           ...SHIP_GROUPS[scheme].filter((g) => !g.title.startsWith('Other') || g.fields.some((f) => more[f.key])).map((g) => ({ title: g.title, rows: g.fields.map((f) => [f.label, shipFieldText(f, more[f.key])] as [string, string]) })),
         ];

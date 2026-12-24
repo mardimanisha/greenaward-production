@@ -14,6 +14,17 @@ const DIR = [join(process.cwd(), 'assets', 'brand'), join(__dirname, '..', 'asse
 const SEAL: Record<string, string> = { Bronze: 'seal-bronze', Silver: 'seal-silver', Gold: 'seal-gold' };
 const PLATINUM: Record<string, string> = { Propulsion: 'seal-platinum-propulsion', Operations: 'seal-platinum-operations' };
 
+/** A brand file for drawing in a PDF, read once; undefined when it is not there. */
+const read = new Map<string, Buffer | undefined>();
+export function brandFile(name: string): Buffer | undefined {
+  if (!read.has(name)) {
+    let data: Buffer | undefined;
+    try { if (DIR) data = readFileSync(join(DIR, name)); } catch { /* not added yet */ }
+    read.set(name, data);
+  }
+  return read.get(name);
+}
+
 function file(name: string, as: string, contentType: string): MailAttachment[] {
   if (!DIR) return [];
   try {

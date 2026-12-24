@@ -242,7 +242,7 @@ function PlanForm({ ship, surveyors, busy, onSave, onBack }: { ship: WasteRecord
 
 type Result = 'met' | 'not' | 'na';
 
-function ResultForm({ ship, criteria, busy, onSave, onBack }: { ship: WasteRecord; criteria: WasteCriterion[]; busy: boolean; onSave: (a: WasteAction) => void; onBack: () => void }) {
+export function ResultForm({ ship, criteria, busy, onSave, onBack }: { ship: WasteRecord; criteria: WasteCriterion[]; busy: boolean; onSave: (a: WasteAction) => void; onBack: () => void }) {
   // After it was sent back, the surveyor corrects the earlier answers; otherwise every criterion needs an answer.
   const [results, setResults] = useState<Record<number, Result | undefined>>(() => (ship.returnNote
     ? Object.fromEntries(criteria.map((c) => [c.n, ship.met.includes(c.n) ? 'met' : ship.na.includes(c.n) ? 'na' : 'not'])) : {}));

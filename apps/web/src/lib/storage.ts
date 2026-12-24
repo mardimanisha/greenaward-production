@@ -3,8 +3,9 @@ export function readStorage(key: string): string | null {
   try { return typeof window === 'undefined' ? null : window.localStorage.getItem(key); } catch { return null; }
 }
 
-export function writeStorage(key: string, value: string): void {
-  try { if (typeof window !== 'undefined') window.localStorage.setItem(key, value); } catch { /* storage full or blocked */ }
+/** False when it could not be kept: storage full or blocked. */
+export function writeStorage(key: string, value: string): boolean {
+  try { if (typeof window === 'undefined') return false; window.localStorage.setItem(key, value); return true; } catch { return false; }
 }
 
 export function readJson<T>(key: string): T | null {

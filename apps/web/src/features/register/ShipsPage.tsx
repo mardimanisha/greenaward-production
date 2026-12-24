@@ -36,7 +36,7 @@ function CertPill({ is }: { is: Certified }) {
   return <span className={`co-badge ${is.tone}`} title={is.yes ? undefined : is.detail}>{label}</span>;
 }
 
-interface ShipDraft { id?: string; name: string; ref: string; type: string; companyId: string; newCompany: string; flag: string; built: string; homePort: string; owner: string; active: boolean; invoiceEmails: string[] }
+interface ShipDraft { id?: string; name: string; ref: string; type: string; companyId: string; newCompany: string; flag: string; built: string; homePort: string; owner: string; active: boolean; invoiceEmails: string[]; billName: string; billAddress: string; billVat: string }
 
 const FILTERS = [['all', 'All'], ['active', 'Active'], ['inactive', 'Inactive']] as const;
 type Filter = (typeof FILTERS)[number][0];
@@ -50,6 +50,13 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
     const clean = Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
     save((o) => ({ ...o, shipDetails: { ...o.shipDetails, [id]: { ...clean, updatedBy: user.name, updatedOn: realToday() } } }));
   };
+  /** Who pays for this ship: kept with the ship's invoice details, which every invoice for it uses first. */
+  const keepBilling = (id: string, s: ShipDraft) => save((o) => {
+    const had = o.shipBilling[id];
+    const next = { name: s.billName.trim() || undefined, address: s.billAddress.trim() || undefined, vat: s.billVat.trim().toUpperCase() || undefined };
+    if (!had && !next.name && !next.address && !next.vat) return o;
+    return { ...o, shipBilling: { ...o.shipBilling, [id]: { ...had, ...next, emails: had?.emails?.length ? emailsIn(s.invoiceEmails) : had?.emails, updatedBy: user.name, updatedOn: realToday() } } };
+  });
   const cert = useMemo(() => certification(S, sd, ops), [S, sd, ops]);
   const seesCerts = can(user, 'certificates.view');
   /* Ships only in the Ship Waste module (not Green Award certification) are tagged. */
@@ -89,8 +96,8 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
   /** The ship whose documents overview is open. */
   const [docsOf, setDocsOf] = useState<RegisterVessel | null>(null);
 
-  const blank = (): ShipDraft => ({ name: '', ref: '', type: S.shipTypes[0]?.id ?? '', companyId: companyList[0]?.id ?? '', newCompany: '', flag: '', built: '', homePort: '', owner: '', active: true, invoiceEmails: [''] });
-  const edit = (v: RegisterVessel) => { setTried(false); setDetails(ops.shipDetails?.[v.id] ?? {}); setShip({ id: v.id, name: v.name, ref: v.ref, type: v.type, companyId: companyIdOf(v) ?? '', newCompany: '', flag: v.flag, built: v.built ? String(v.built) : '', homePort: v.homePort ?? '', owner: v.owner ?? '', active: isActive(v), invoiceEmails: v.invoiceEmails?.length ? v.invoiceEmails : [''] }); };
+  const blank = (): ShipDraft => ({ name: '', ref: '', type: S.shipTypes[0]?.id ?? '', companyId: companyList[0]?.id ?? '', newCompany: '', flag: '', built: '', homePort: '', owner: '', active: true, invoiceEmails: [''], billName: '', billAddress: '', billVat: '' });
+  const edit = (v: RegisterVessel) => { setTried(false); setDetails(ops.shipDetails?.[v.id] ?? {}); const bill = ops.shipBilling[v.id]; const mails = bill?.emails?.length ? bill.emails : v.invoiceEmails; setShip({ id: v.id, name: v.name, ref: v.ref, type: v.type, companyId: companyIdOf(v) ?? '', newCompany: '', flag: v.flag, built: v.built ? String(v.built) : '', homePort: v.homePort ?? '', owner: v.owner ?? '', active: isActive(v), invoiceEmails: mails?.length ? mails : [''], billName: bill?.name ?? '', billAddress: bill?.address ?? '', billVat: bill?.vat ?? '' }); };
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'The change was not saved. Check the connection and try again.', 'error');
 
   /** The number is checked as the API does: well formed, and not in use by another ship. */
@@ -112,6 +119,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
     };
     update((d) => (s.id ? { ...d, shipEdits: { ...d.shipEdits, [id]: v } } : { ...d, registered: [...d.registered, v] }));
     keepDetails(id);
+    keepBilling(id, s);
     if (!s.id) for (const c of draftContacts) local.addShipContact(v, { name: c.name, role: c.role ?? undefined, email: c.email, phone: c.phone ?? undefined, main: c.main });
     toast(s.id ? `${v.name} updated.` : `${v.name} registered.`);
     setShip(null);
@@ -149,6 +157,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
         companies: r.companies.map((c) => (c.id === companyId && !ship.id ? { ...c, vessels: c.vessels + 1 } : c)),
       }));
       keepDetails(v.id);
+      keepBilling(v.id, ship);
       toast(ship.id ? `${v.name} updated.` : `${v.name} registered.`);
       setShip(null);
       setDraftContacts([]);
@@ -234,6 +243,20 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
               hint={(() => { const c = companyList.find((x) => x.id === ship.companyId); const own = [c?.invoiceEmail, ...(c?.moreInvoiceEmails ?? [])].filter(Boolean); return `Only when invoices for this ${S.unit.toLowerCase()} go to another address than the company's${own.length ? ` (${own.join(', ')})` : ''}.`; })()} />
               : <span className="hint">Number, owner, status and invoice email can be changed here after the next update of the Green Award service.</span>}
           </div>
+          <fieldset style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '10px 14px 14px', margin: '4px 0 12px' }}>
+            <legend><b>Billing details</b></legend>
+            {(() => {
+              const c = companyList.find((x) => x.id === ship.companyId);
+              return (<>
+                <p className="hint" style={{ marginTop: 0 }}>Invoices for this {S.unit.toLowerCase()} use these first. A field left empty takes the company&apos;s invoice details, and without those the company&apos;s address.</p>
+                <div className="rg-two">
+                  <div className="field"><label htmlFor="sh-bn">Company name on the invoice</label><input className="input" id="sh-bn" value={ship.billName} placeholder={c?.name} onChange={(e) => f('billName', e.target.value)} /></div>
+                  <div className="field"><label htmlFor="sh-bv">VAT number</label><input className="input" id="sh-bv" value={ship.billVat} placeholder={c?.vat ?? undefined} onChange={(e) => f('billVat', e.target.value)} /></div>
+                </div>
+                <div className="field"><label htmlFor="sh-ba">Invoice address</label><textarea className="input" id="sh-ba" rows={3} value={ship.billAddress} placeholder={c?.invoiceAddress || c?.address || undefined} onChange={(e) => f('billAddress', e.target.value)} /></div>
+              </>);
+            })()}
+          </fieldset>
           <details open={!!ship.id} style={{ margin: '4px 0 12px' }}>
             <summary><b>More {S.unit.toLowerCase()} data</b> <span className="small muted">as in the Access database</span></summary>
             {SHIP_GROUPS[scheme].map((g) => <section key={g.title} style={{ marginTop: 12 }}><h3 className="small">{g.title}</h3>

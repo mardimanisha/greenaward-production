@@ -17,7 +17,7 @@ export function certSheetOf(scheme: SchemeKey, S: SchemeConfig, sd: SchemeData, 
     .map((a) => ({ kind: a.auditType as 'annual1' | 'annual2' | 'intermediate', date: a.date, place: portOf(v.id), surveyor: a.person }));
   return {
     scheme, cert: c, holder: v?.name ?? c.company, owner: v?.owner ?? v?.company ?? c.company, manager: c.company,
-    refLabel: v?.type === 'terminal' ? 'Site ID' : S.idLabel, ref: v?.ref ?? '',
+    refLabel: v?.type === 'terminal' ? 'Site ID' : scheme === 'sea' ? 'IMO number' : S.idLabel, ref: v?.ref ?? '',
     address: company?.address ?? undefined,
     officeTypes: c.kind === 'Office' ? [...new Set([
       ...(company?.shipTypes ?? []),

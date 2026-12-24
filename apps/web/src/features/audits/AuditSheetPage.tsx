@@ -12,6 +12,7 @@ import { routes } from '@/lib/routes';
 import { attends, can, canFill, seesAudit } from '@/lib/access';
 import { FindingNotes } from '@/features/findings/FindingNotes';
 import { TravelCosts } from './TravelCosts';
+import { AuditWaste } from './AuditWaste';
 import { atName, personFor, typeName, type Part } from '@/lib/schemes';
 import { rolesOf } from '@/features/admin/bank';
 import { ItemCard } from './ItemCard';
@@ -719,8 +720,10 @@ function AuditSheet({ scheme }: { scheme: SchemeKey }) {
           </div>
         </div>
       )}
+      {/* Seagoing ship surveys: the ship waste criteria, apart from the checklist and its score. */}
+      {scheme === 'sea' && audit.auditType !== 'office' ? <AuditWaste audit={audit} vessel={vessel} /> : null}
       {/* Travel costs: the surveyor or inspector enters them; Finance and the certification team see them on the invoice. */}
-      {filler || can(user, 'invoices.manage') || can(user, 'invoices.view') ? <TravelCosts auditId={audit.id} by={user.name} editable={attends(audit, user.name) || can(user, 'invoices.manage')} /> : null}
+      {filler || can(user, 'invoices.manage') || can(user, 'invoices.view') ? <TravelCosts head={{ auditId: audit.id, ref: audit.ref, unit: S.unit, ship: vessel.name, shipRef: `${S.idLabel} ${vessel.ref}`, company: vessel.company, audit: atName(S, audit.auditType), date: audit.date, place: placeOf(audit), person: audit.person }} by={user.name} editable={attends(audit, user.name) || can(user, 'invoices.manage')} /> : null}
       {/* Role preview only: the drawn phone and a simulated lost connection, for demonstrations. Live, the sheet itself works on a phone and notices a lost connection. */}
       {!remote ? (
         <div className="preview-tools small">

@@ -24,7 +24,7 @@ import { SurveyWindow, positionUrl } from '@/components/SurveyWindow';
 import { findPort, formatPlace } from '@/lib/ports';
 import { SharedCalendar } from './SharedCalendar';
 import { PlaceField, type PlaceValue } from '@/components/PlaceField';
-import { FilterChip, ListToolbar, SearchField } from '@/components/ListToolbar';
+import { FilterChip, ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { Stepper } from '@/components/Stepper';
 import { InfoTip } from '@/components/InfoTip';
 import { Icon } from '@/components/Icon';
@@ -53,6 +53,12 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   const proposal = qs.get('proposal');
   const preVessel = pre && S.vessels.some((v) => v.id === pre) ? pre : null;
   const [step, setStep] = useState(preVessel ? 2 : 1);
+  /* An office audit is of a company, so it is planned from the company and never offered after choosing a ship. */
+  const hasOffice = S.auditTypes.some((t) => t.scope === 'office');
+  const shipTypesOfAudit = S.auditTypes.filter((t) => t.scope !== 'office');
+  const [mode, setMode] = useState<'ship' | 'office'>(hasOffice && !preVessel && (qs.get('kind') === 'office' || (user.roles.includes('office-auditor') && !user.roles.includes('surveyor'))) ? 'office' : 'ship');
+  const [company, setCompany] = useState<string | null>(null);
+  const officeMode = hasOffice && mode === 'office';
   const [vid, setVid] = useState<string | null>(preVessel);
   const [at, setAt] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -120,7 +126,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
         update((d) => ({ ...d, audits: [{ ...audit, ...(crew.length ? { team: crew } : {}) }, ...d.audits] }));
         if (crew.length) save((o) => ({ ...o, auditPlan: { ...o.auditPlan, [audit.id]: { team: crew } } }));
         if (proposal) save((o) => ({ ...o, proposals: o.proposals.map((p) => (p.id === proposal ? { ...p, planned: true } : p)) }));
-        toast(`Planned ${atName(S, at).toLowerCase()} for ${vessel.name} with ${res.cl.name} v${res.cl.version}.`);
+        toast(`Planned ${atName(S, at).toLowerCase()} for ${at === 'office' ? vessel.company : vessel.name} with ${res.cl.name} v${res.cl.version}.`);
         router.push(routes.auditSheet(scheme, audit.id));
       } catch (e) {
         toast(e instanceof Error ? e.message : `The ${S.audit.toLowerCase()} could not be planned.`, 'error');
@@ -133,7 +139,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
     const prefix = scheme === 'sea' ? (at === 'office' ? 'OFF' : 'SUR') : 'INS';
     update((d) => ({ ...d, seq: n, audits: [{ id, ref: `${prefix}-2026-0${n}`, vesselId: vessel.id, auditType: at, checklistId: res.cl.id, person, date, ...(placeText ? { place: placeText } : {}), ...(crew.length ? { team: crew } : {}), status: 'Planned', answers: {}, engines: [] }, ...d.audits] }));
     if (proposal) save((o) => ({ ...o, proposals: o.proposals.map((p) => (p.id === proposal ? { ...p, planned: true } : p)) }));
-    toast(`Planned ${atName(S, at).toLowerCase()} for ${vessel.name} with ${res.cl.name} v${res.cl.version}.`);
+    toast(`Planned ${atName(S, at).toLowerCase()} for ${at === 'office' ? vessel.company : vessel.name} with ${res.cl.name} v${res.cl.version}.`);
     router.push(routes.auditSheet(scheme, id));
   };
 
@@ -142,7 +148,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
     && (!q || `${v.name} ${v.company} ${typeName(S, v.type)} ${v.ref}`.toLowerCase().includes(q.toLowerCase())));
   /* A ship can be planned once a checklist is assigned for its type (any audit type): those come first, with the version. */
   const readyCl = (v: (typeof active)[number]) => {
-    const ats = [...S.auditTypes].sort((a, b) => Number(isDueFor(v.id, b.id)) - Number(isDueFor(v.id, a.id)));
+    const ats = [...shipTypesOfAudit].sort((a, b) => Number(isDueFor(v.id, b.id)) - Number(isDueFor(v.id, a.id)));
     for (const t of ats) {
       if (!inMatrix(sd, `${v.type}|${t.id}`)) continue;
       const id = checklistOn(sd, `${v.type}|${t.id}`, today) ?? upcoming(sd, `${v.type}|${t.id}`, today)[0]?.checklistId;
@@ -151,6 +157,21 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
     }
     return null;
   };
+  /* Office audits: each company, with the ship types of its fleet that have an office checklist. The audit is kept on one of
+     its ships of that type, which also decides the checklist and the tariff. */
+  const officeCl = (type: string) => {
+    const id = checklistOn(sd, `${type}|office`, today) ?? upcoming(sd, `${type}|office`, today)[0]?.checklistId;
+    return sd.checklists.find((c) => c.id === id);
+  };
+  const officeOf = (name: string) => [...new Set(active.filter((v) => v.company === name).map((v) => v.type))].map((type) => {
+    const fleet = active.filter((v) => v.company === name && v.type === type);
+    const free = fleet.find((v) => { const w = underReview(sd.applications, v.ref); return !w || cert.ship(v).yes; });
+    return { type, cl: officeCl(type), vessel: free ?? fleet[0], blocked: !free, count: fleet.length };
+  });
+  const officeCompanies = !officeMode ? [] : [...new Set(active.map((v) => v.company))].sort((a, b) => a.localeCompare(b))
+    .filter((c) => !q || c.toLowerCase().includes(q.toLowerCase()))
+    .map((name) => ({ name, types: officeOf(name) })).filter((c) => !typeF || c.types.some((x) => x.type === typeF))
+    .sort((a, b) => Number(b.types.some((x) => x.cl)) - Number(a.types.some((x) => x.cl)));
   const ready = matches.filter((v) => readyCl(v));
   const notReady = matches.filter((v) => !readyCl(v));
   const shownReady = ready.slice(0, MAX_SHOWN);
@@ -170,13 +191,52 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="plus" title={`Plan ${S.audit.toLowerCase()}`} sub={`Choose the ${S.unit.toLowerCase()} and the ${S.audit.toLowerCase()} type. The checklist is found for you; its version stays the same for this ${S.audit.toLowerCase()}.`} />
+      <PageHead icon="plus" title={`Plan ${S.audit.toLowerCase()}`} sub={`Choose the ${S.unit.toLowerCase()}${hasOffice ? ', or the company for an office audit,' : ''} and the ${S.audit.toLowerCase()} type. The checklist is found for you; its version stays the same for this ${S.audit.toLowerCase()}.`} />
       <div className="na-steps">
-        <Stepper steps={[`Choose ${S.unit.toLowerCase()}`, `Choose ${S.audit.toLowerCase()} type`, 'Plan and confirm']} current={step - 1} onStep={(i) => setStep(i + 1)} />
-        {scheme === 'sea' && step === 1 ? <InfoTip label="About choosing a ship">For an office audit, choose any ship of the company. The office audit is for its manager.</InfoTip> : null}
+        <Stepper steps={officeMode ? ['Choose company', 'Choose ship type', 'Plan and confirm'] : [`Choose ${S.unit.toLowerCase()}`, `Choose ${S.audit.toLowerCase()} type`, 'Plan and confirm']} current={step - 1} onStep={(i) => setStep(i + 1)} />
+        {hasOffice && step === 1 ? <Segments<'ship' | 'office'> label="What to plan" value={mode} onChange={(m) => { setMode(m); setVid(null); setCompany(null); setAt(null); setQ(''); setTypeF(''); setCompanyF(''); setPlaceEdit(null); setTeam([]); }} options={[{ id: 'ship', label: 'Ship survey' }, { id: 'office', label: 'Office audit' }]} /> : null}
       </div>
 
-      {step === 1 ? (
+      {step === 1 && officeMode ? (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <ListToolbar count={`${officeCompanies.length} ${officeCompanies.length === 1 ? 'company' : 'companies'}`} onClear={q || typeF ? () => { setQ(''); setTypeF(''); } : undefined}>
+            <SearchField value={q} onChange={setQ} label="Search companies" placeholder="Search by company" />
+            <FilterChip label="Ship type" value={typeF} onChange={setTypeF} options={[...new Set(active.map((v) => v.type))].map((t) => ({ value: t, label: typeName(S, t) })).sort((a, b) => a.label.localeCompare(b.label))} />
+          </ListToolbar>
+          <div className="pick">
+            {officeCompanies.slice(0, MAX_SHOWN).map((c) => {
+              const can1 = c.types.some((x) => x.cl);
+              return (
+                <button key={c.name} className={`opt${company === c.name ? ' on' : ''}${can1 ? ' ready' : ''}`} disabled={!can1} onClick={() => { setCompany(c.name); setVid(null); setAt(null); setPlaceEdit(null); setTeam([]); setStep(2); }}>
+                  <div className="row"><h3 title={c.name}>{c.name}</h3></div>
+                  <div className="small muted">{c.types.map((x) => `${typeName(S, x.type)} (${x.count})`).join(', ')}</div>
+                  {can1 ? <span className="cl-ok"><Icon n="check" s={13} />Office checklist ready</span> : <div className="small muted">No office checklist for its ship types yet</div>}
+                </button>
+              );
+            })}
+          </div>
+          {!officeCompanies.length ? <p className="empty card">No companies match.</p> : null}
+        </div>
+      ) : null}
+      {step === 2 && officeMode && company ? (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div className="card" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div><b>{company}</b> <span className="muted">· Office audit</span></div>
+            <button className="btn sm" onClick={() => setStep(1)}>Change company</button>
+          </div>
+          <div className="pick">
+            {officeOf(company).map((x) => (
+              <button key={x.type} className={`opt${at === 'office' && vessel?.type === x.type ? ' on' : ''}`} disabled={!x.cl || x.blocked} onClick={() => { setVid(x.vessel.id); setAt('office'); setStep(3); }}>
+                <div className="row"><h3>Office audit · {typeName(S, x.type)}</h3></div>
+                <div className="small muted">{x.count} {x.count === 1 ? 'ship' : 'ships'} of this type. The invoice uses the office tariff of this type.</div>
+                {x.blocked ? <div className="small" style={{ color: 'var(--warn)' }}>Initial review of the application not completed yet</div> : null}
+                <div className="resolve">{x.cl ? <><span className="pill brand">Checklist</span><span>{x.cl.name} <span className="mono muted">v{x.cl.version}</span></span></> : <><span className="pill warn">No checklist</span><span className="muted">Nothing assigned for {typeName(S, x.type)} and office audit.</span></>}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {step === 1 && !officeMode ? (
         <div style={{ display: 'grid', gap: 12 }}>
           <ListToolbar count={countText} onClear={filtered ? () => { setQ(''); setTypeF(''); setCompanyF(''); } : undefined}>
             <SearchField value={q} onChange={setQ} label={`Search ${S.units.toLowerCase()}`} placeholder={`Search by name, company, type or ${S.idLabel}`} />
@@ -197,7 +257,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
         </div>
       ) : null}
 
-      {step === 2 && vessel ? (
+      {step === 2 && vessel && !officeMode ? (
         <div style={{ display: 'grid', gap: 12 }}>
           <div className="card" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
             <div><b>{vessel.name}</b> <span className="muted">· {typeName(S, vessel.type)} · {vessel.company}</span></div>
@@ -210,7 +270,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
             </div>
           ) : null}
           <div className="pick">
-            {S.auditTypes.map((t) => {
+            {shipTypesOfAudit.map((t) => {
               const r = resolve(t.id);
               return (
                 <button key={t.id} className={`opt${at === t.id ? ' on' : ''}`} disabled={!r || blocked(t.id)} onClick={() => { setAt(t.id); setStep(3); }}>
@@ -225,7 +285,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
               );
             })}
           </div>
-          {S.auditTypes.some((t) => !resolve(t.id)) ? (
+          {shipTypesOfAudit.some((t) => !resolve(t.id)) ? (
             <p className="hint">{user.perms.includes('checklists.manage') ? <>Assign the missing checklists in the <Link href={routes.matrix(scheme)}>assignment matrix</Link>.</> : 'Ask an administrator to assign the missing checklists.'}</p>
           ) : null}
         </div>
@@ -273,7 +333,7 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
           </div>
           <div className="card" style={{ padding: 18, display: 'grid', gap: 10, alignContent: 'start' }}>
             <h2>Summary</h2>
-            <div className="kv"><span className="muted">{S.unit}</span><b>{vessel.name}</b></div>
+            {at === 'office' ? <div className="kv"><span className="muted">Company</span><b>{vessel.company}</b></div> : <div className="kv"><span className="muted">{S.unit}</span><b>{vessel.name}</b></div>}
             <div className="kv"><span className="muted">{S.unit} type</span><span>{typeName(S, vessel.type)}</span></div>
             <div className="kv"><span className="muted">{S.audit} type</span><span>{atName(S, at)}</span></div>
             <div className="kv"><span className="muted">Checklist</span><span>{res.cl.name} <span className="mono muted">v{res.cl.version}</span> <InfoTip label="About the checklist version" align="end">If the checklist gets a new version later, this {S.audit.toLowerCase()} stays on v{res.cl.version}.</InfoTip></span></div>

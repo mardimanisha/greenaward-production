@@ -94,24 +94,28 @@ function RuleForm({ scheme, rule, types, onSave, onClose }: { scheme: SchemeKey;
   const [gtTo, setGtTo] = useState(rule.gtTo?.toString() ?? '');
   const [error, setError] = useState<string | null>(null);
   const kinds = (Object.keys(APPLIES) as TariffRule['applies'][]).filter((k) => scheme === 'sea' || (k !== 'office' && k !== 'shipwaste' && k !== 'application'));
+  /** "Office audit · LNG carrier": offered as the name until another one is typed. */
+  const suggested = r.applies !== 'extra' && r.shipTypes?.length ? `${r.applies === 'office' ? 'Office audit' : APPLIES[r.applies].replace(/ fee$/, '')} · ${r.shipTypes.map((id) => types.find((t) => t.id === id)?.name ?? id).join(', ')}` : '';
   const submit = () => {
+    const name = r.name.trim() || suggested;
     const amount = parseAmount(raw.trim().replace(',', '.'));
     const from = gtFrom.trim() ? Number(gtFrom) : undefined, to = gtTo.trim() ? Number(gtTo) : undefined;
-    if (!r.name.trim()) { setError('Give the tariff a name.'); return; }
+    if (!name) { setError('Give the tariff a name.'); return; }
     if (amount === null) { setError('Enter an amount above 0, like 1850 or 1850.50.'); return; }
     if ((from !== undefined && !(from >= 0)) || (to !== undefined && !(to > 0)) || (from !== undefined && to !== undefined && to <= from)) { setError('Gross tonnage: "up to" must be more than "from".'); return; }
-    onSave({ ...r, name: r.name.trim(), note: r.note?.trim() || undefined, amount, gtFrom: from, gtTo: to, key: r.key || `rule-${Date.now().toString(36)}`, shipTypes: r.shipTypes?.length ? r.shipTypes : undefined });
+    onSave({ ...r, name, note: r.note?.trim() || undefined, amount, gtFrom: from, gtTo: to, key: r.key || `rule-${Date.now().toString(36)}`, shipTypes: r.shipTypes?.length ? r.shipTypes : undefined });
   };
   return (
     <Modal title={rule.key ? `Edit ${rule.name}` : 'Add tariff'} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'grid', gap: 12 }}>
-        <div className="field"><label htmlFor="tr-name">Name</label><input className="input" id="tr-name" value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} placeholder={scheme === 'sea' ? 'e.g. Annual fee, ships from 50,000 GT' : 'e.g. Tanker vessel'} /></div>
+        <div className="field"><label htmlFor="tr-name">Name</label><input className="input" id="tr-name" value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} placeholder={suggested || (scheme === 'sea' ? 'e.g. Office audit · LNG carrier' : 'e.g. Tanker vessel')} />{!r.name.trim() && suggested ? <span className="hint">Left empty, it is called “{suggested}”.</span> : null}</div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: 12 }}>
           <div className="field"><label htmlFor="tr-kind">Fee for</label><select className="input" id="tr-kind" value={r.applies} onChange={(e) => setR({ ...r, applies: e.target.value as TariffRule['applies'] })}>{kinds.map((k) => <option key={k} value={k}>{APPLIES[k]}</option>)}</select></div>
           <div className="field"><label htmlFor="tr-amt">Amount (€)</label><input className="input num" id="tr-amt" inputMode="decimal" value={raw} onChange={(e) => setRaw(e.target.value)} /></div>
         </div>
         {r.applies !== 'extra' ? <>
           <fieldset className="field" style={{ border: 0, padding: 0 }}>
+            {r.applies === 'office' ? <p className="hint" style={{ marginTop: 0 }}>An office audit is planned for one ship type of the company. Its invoice takes the tariff of that ship type, for example “Office audit · LNG carrier”.</p> : null}
             <legend className="small">Only for these {scheme === 'sea' ? 'ship' : 'vessel'} types (none ticked: all)</legend>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 4, maxHeight: 160, overflow: 'auto' }}>
               {types.map((t) => <label key={t.id} className="small"><input type="checkbox" checked={!!r.shipTypes?.includes(t.id)} onChange={(e) => setR({ ...r, shipTypes: e.target.checked ? [...(r.shipTypes ?? []), t.id] : (r.shipTypes ?? []).filter((x) => x !== t.id) })} /> {t.name}</label>)}

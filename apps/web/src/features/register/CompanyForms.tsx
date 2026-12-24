@@ -41,7 +41,9 @@ export function CertifiedBadge({ is }: { is: Certified }) {
 type Row = Company;
 
 /** The company register: one fixed-height row per company, paged. Clicking a row opens the company in a side panel; "Edit" opens the form. */
-export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf, typeName, certified, showInactive = true, openId, resetKey, empty, onEdit, onSetAccess, shipContacts, tagOf }: {
+export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf, typeName, certified, showInactive = true, openId, resetKey, empty, onEdit, onSetAccess, shipContacts, tagOf, onShip }: {
+  /** Opens the data of a ship listed for a company. */
+  onShip?: (vesselId: string) => void;
   /** A short tag after the company's name, such as "Ship Waste only". */
   tagOf?: (c: Company) => string | undefined;
   companies: Row[]; unit: string; vessels?: FleetVessel[];
@@ -125,7 +127,7 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
 
       {shownCompany ? (
         <CompanyDrawer company={shownCompany} types={typesOf(shownCompany).map(typeName)} typeName={typeName} certified={certified} unit={unit} fleet={fleetOf(shownCompany)} onClose={() => setOpen(null)}
-          onEdit={onEdit ? () => { setOpen(null); onEdit(shownCompany); } : undefined} onSetAccess={onSetAccess} shipContacts={shipContacts} />
+          onEdit={onEdit ? () => { setOpen(null); onEdit(shownCompany); } : undefined} onSetAccess={onSetAccess} shipContacts={shipContacts} onShip={onShip} />
       ) : null}
     </>
   );
@@ -139,7 +141,8 @@ function CertifiedCount({ fleet, of }: { fleet: FleetVessel[]; of: CertifiedTool
 }
 
 /** One company in a panel from the right: overview, addresses, contacts and ships. */
-function CompanyDrawer({ company: c, types, typeName, certified, unit, fleet, onClose, onEdit, onSetAccess, shipContacts }: {
+function CompanyDrawer({ company: c, types, typeName, certified, unit, fleet, onClose, onEdit, onSetAccess, shipContacts, onShip }: {
+  onShip?: (vesselId: string) => void;
   company: Row; types: string[]; typeName: (id: string) => string; certified?: CertifiedTools; unit: string; fleet: FleetVessel[]; onClose: () => void; onEdit?: () => void;
   onSetAccess?: (contact: ContactInfo, allVessels: boolean, vesselIds: string[]) => Promise<void>;
   shipContacts?: ShipContactTools;
@@ -207,7 +210,7 @@ function CompanyDrawer({ company: c, types, typeName, certified, unit, fleet, on
                     return (
                       <Fragment key={v.id}>
                         <tr>
-                          <td><b>{v.name}</b><span className="sub">{typeName(v.type)}</span><span className="sub mono">{v.ref}{v.active === false ? ' · inactive' : ''}</span>{v.invoiceEmails?.length ? <span className="sub">Invoices to {v.invoiceEmails.join(', ')}</span> : null}</td>
+                          <td>{onShip ? <button type="button" className="link-btn" style={{ fontWeight: 700 }} title={`Open the data of ${v.name}`} onClick={() => onShip(v.id)}>{v.name}</button> : <b>{v.name}</b>}<span className="sub">{typeName(v.type)}</span><span className="sub mono">{v.ref}{v.active === false ? ' · inactive' : ''}</span>{v.invoiceEmails?.length ? <span className="sub">Invoices to {v.invoiceEmails.join(', ')}</span> : null}</td>
                           {certified ? <td><CertifiedBadge is={certified.ship(v)} /></td> : null}
                           <td>{v.owner ?? '–'}</td>
                           <td>{k ? <>{k.name}<span className="sub">{[k.email, k.phone].filter(Boolean).join(' · ')}</span></> : <span className="muted">Company contact</span>}</td>

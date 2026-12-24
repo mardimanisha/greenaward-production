@@ -14,7 +14,8 @@ import { authService } from '@gaf/auth';
 import { readStorage, writeStorage } from '@/lib/storage';
 import { allFindings, countGaps } from '@/lib/findings';
 import { applicationTitle, isOpen } from '@/lib/applications';
-import { certificates, invoices, isApplicationFee, money } from '@/lib/operations';
+import { certificates, daysFrom, invoices, isApplicationFee, money } from '@/lib/operations';
+import { fmtDate, TODAY } from '@/lib/format';
 import { useOps } from '@/lib/ops-store';
 import { routes } from '@/lib/routes';
 import { useLocalRegister } from '@/lib/register-local';
@@ -61,6 +62,15 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  /* The to-do and account menus close when the person clicks anywhere else on the page. */
+  const menus = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!bell && !acct) return;
+    const away = (e: PointerEvent) => { if (!menus.current?.contains(e.target as Node)) { setBell(false); setAcct(false); } };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [bell, acct]);
+
   const { ops } = useOps();
   const needle = q.trim().toLowerCase();
   const results = useMemo<Result[]>(() => !needle ? [] : [
@@ -92,7 +102,15 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
   const drafts = can(user, 'invoices.approve') ? invList.filter((i) => i.status === 'To raise' && ops.invoiceExtras[i.id]?.draftOn && ops.invoiceExtras[i.id]?.draftBy !== user.name) : [];
   const travel = can(user, 'invoices.manage') ? Object.entries(ops.travelCosts).filter(([id]) => sd.audits.some((a) => a.id === id) && !Object.values(ops.invoiceExtras).some((x) => x.lines?.some((l) => l.id === `travel-${id}`))) : [];
   const unsent = can(user, 'invoices.manage') || can(user, 'certificates.issue') ? invList.filter((i) => i.status === 'Raised' && !ops.invoiceExtras[i.id]?.sentOn).length : 0;
+  /* Everyone hears that a certificate was withdrawn, for 30 days: with the ship and the reason. */
+  const withdrawn = useMemo(() => certificates(S, ops, sd).filter((c) => c.revoked && c.revoked <= TODAY && daysFrom(c.revoked) >= -30)
+    .sort((a, b) => b.revoked!.localeCompare(a.revoked!)), [S, ops, sd]);
   const notes = [
+    ...withdrawn.map((c) => {
+      const v = S.vessels.find((x) => x.id === c.vesselId);
+      return { k: `wd${c.id}`, t: `Certificate withdrawn: ${v?.name ?? c.company}`, m: `${c.no} · ${fmtDate(c.revoked!)}${c.revokedNote ? ` · ${c.revokedNote}` : ''}`,
+        to: v && can(user, 'register.view') ? routes.ships(scheme, v.ref) : can(user, 'certificates.view') ? routes.certificates(scheme) : routes.dashboard(scheme) };
+    }),
     /* Invoices: drafts for Finance to approve, travel costs entered by surveyors, and raised invoices not sent yet. */
     ...(drafts.length ? [{ k: 'idraft', t: `${drafts.length} draft invoice${drafts.length > 1 ? 's' : ''} to approve`, m: 'Approving raises the invoice', to: routes.invoices(scheme, 'Draft') }] : []),
     ...travel.map(([id, x]) => ({ k: `tc${id}`, t: `Travel costs entered: ${S.vessels.find((v) => v.id === sd.audits.find((a) => a.id === id)?.vesselId)?.name ?? id}`, m: `${money(x.amount)} by ${x.by} · goes on the invoice`, to: routes.invoices(scheme) })),
@@ -163,6 +181,7 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
       </div>
       <div className="tb-right">
         <button className="bell tb-search-btn" aria-label="Search" aria-expanded={searchOpen} onClick={() => { setSearchOpen((o) => !o); setTimeout(() => input.current?.focus(), 0); }}><Icon n="search" s={19} /></button>
+        <div ref={menus} style={{ display: 'contents' }}>
         <div style={{ position: 'relative' }}>
           <button className="bell" aria-label={`To do, ${notes.length} item${notes.length === 1 ? '' : 's'}`} title="To do" aria-expanded={bell} onClick={() => { setBell(!bell); setAcct(false); }}><Icon n="bell" s={19} />{notes.length ? <i /> : null}</button>
           {bell ? (
@@ -201,6 +220,7 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
                 : <Link role="menuitem" className="menu-link" href="/sign-in/" onClick={() => { setAcct(false); void clearSnapshots(); clearOfflineAccount(); void authService.signOut(); }}><Icon n="logout" s={16} />{t('nav.signOut')}</Link>}
             </div>
           ) : null}
+        </div>
         </div>
       </div>
     </header>

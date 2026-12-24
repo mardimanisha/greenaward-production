@@ -19,8 +19,8 @@ export class ShipWasteController {
     return this.waste.list();
   }
 
-  /** Starts a verification for a certified ship. Other ships come in through their application. */
-  @Post(':scheme/ship-waste') @RequirePermission('applications.decide')
+  /** Starts a verification: for a certified ship, or by the surveyor for the ship of their own survey. Other ships come in through their application. */
+  @Post(':scheme/ship-waste') @RequirePermission('applications.decide', 'audits.fillOwn', 'audits.fillAny')
   start(@CurrentActor() a: Actor, @Param('scheme') scheme: SchemeKey, @Body() dto: StartWasteDto) {
     if (scheme !== 'sea') throw new NotFoundException();
     return this.waste.start(a, dto.vesselId);

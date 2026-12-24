@@ -18,6 +18,7 @@ import { addContact, changeContact, removeContact } from '@/lib/contacts';
 import { typeName } from '@/lib/schemes';
 import { CompaniesTable, type ShipContactTools } from './CompanyForms';
 import { CompanyForm } from './CompanyForm';
+import { ShipDocuments } from './ShipDocuments';
 import { VesselContacts } from './VesselContacts';
 
 type Filter = 'active' | 'inactive' | 'all';
@@ -32,6 +33,9 @@ export function CompaniesPage({ scheme }: { scheme: SchemeKey }) {
   const manage = can(user, 'register.manage');
   const local = useLocalRegister(scheme, S.vessels);
   const { ops } = useOps();
+  /** A ship opened from its company: its data shows on top of the company's panel. */
+  const [shipId, setShipId] = useState<string | null>(null);
+  const openShip = S.vessels.find((v) => v.id === shipId);
   const [filter, setFilter] = useState<Filter>('active');
   /** Seagoing: a ship type. Inland: river cruise terminals apart from the companies with vessels. */
   const [type, setType] = useState('all');
@@ -192,7 +196,7 @@ export function CompaniesPage({ scheme }: { scheme: SchemeKey }) {
         certified={can(user, 'certificates.view') ? { ship: cert.ship, office: scheme === 'sea' ? cert.office : undefined } : undefined} vessels={fleetAll} showInactive={filter !== 'active'} resetKey={`${q}|${filter}|${type}`} openId={openId}
         empty={every.length ? 'No companies match your search and filters.' : 'No companies registered yet.'}
         onEdit={manage ? openForm : undefined}
-        shipContacts={shipContacts} tagOf={tagOf}
+        shipContacts={shipContacts} tagOf={tagOf} onShip={setShipId}
         onSetAccess={remote && manage ? async (contact, all, ids) => {
           try {
             const saved = await setContactVessels(contact.id, all, ids);
@@ -200,6 +204,7 @@ export function CompaniesPage({ scheme }: { scheme: SchemeKey }) {
             toast(all ? `${contact.name} is now the contact for all ${S.units.toLowerCase()}.` : `${contact.name} is now the contact for ${ids.length} ${ids.length === 1 ? S.unit.toLowerCase() : S.units.toLowerCase()}.`);
           } catch (e) { fail(e); throw e; }
         } : undefined} />
+      {openShip ? <ShipDocuments scheme={scheme} vessel={openShip} onClose={() => setShipId(null)} /> : null}
     </>
   );
 }

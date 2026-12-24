@@ -12,6 +12,7 @@ import { families } from '@/lib/checklists';
 import { useStaff } from '@/lib/staff';
 import { useT } from '@/lib/i18n';
 import { TariffsCard } from '@/features/operations/TariffsCard';
+import { SignatoryCard } from './SignatoryCard';
 import { DocRefList } from '@/components/DocRefList';
 import { schemeDocuments } from '@/lib/documents';
 
@@ -49,6 +50,7 @@ export function SettingsPage({ scheme }: { scheme: SchemeKey }) {
         <p className="small muted">Rules and forms of the {S.name} scheme. Blank checklists print from Checklists; each audit document shows the template it is made from.</p>
         <DocRefList label="Scheme documents" docs={schemeDocuments(scheme)} />
       </section>
+      {can(user, 'certificates.issue') ? <SignatoryCard scheme={scheme} /> : null}
       {can(user, 'invoices.view') || can(user, 'tariffs.manage') ? <section id="tariffs" aria-label="Tariffs"><TariffsCard key={scheme} scheme={scheme} /></section> : null}
     </>
   );

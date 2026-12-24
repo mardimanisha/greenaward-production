@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { PlatinumLabel, SchemeKey } from '@gaf/checklist-schema';
 import type { Tariff } from './operations';
 import { readJson, writeStorage } from './storage';
+import type { Signatory } from './signatory';
 
 export interface Leave { id: string; person: string; from: string; to: string; reason: string }
 export interface Proposal { id: string; vesselId: string; date: string; by: string; note?: string; planned?: boolean }
@@ -24,6 +25,8 @@ export interface IncentiveProvider {
   incentive: string;
   /** Which levels it applies to, e.g. "Gold and Platinum" (Inland) or "all certified ships". */
   levels?: string; website?: string; contact?: string; email?: string;
+  /** Postal address, one line per line. */
+  address?: string;
   /** Sent the monthly amendment list. */
   amendments: boolean;
   onWebsite: boolean; active: boolean; validUntil?: string; note?: string; updatedOn: string; updatedBy: string;
@@ -55,7 +58,13 @@ export interface CreditNote {
   status: 'Raised' | 'Exported to finance'; sentOn?: string;
 }
 /** Travel costs a surveyor or inspector entered for an audit: they go on its invoice. */
-export interface TravelCost { amount: number; note?: string; by: string; on: string }
+export interface TravelCost {
+  /** The total of the items; it goes on the invoice. */
+  amount: number; note?: string; by: string; on: string;
+  items?: ExpenseItem[];
+}
+/** One expense of the surveyor, with a photo of its receipt (a small JPEG, kept in this browser). */
+export interface ExpenseItem { id: string; date: string; what: string; amount: number; receipt?: string }
 /** A tariff that Finance added, with the rule that says when an invoice uses it. */
 export interface TariffRule {
   key: string; name: string; amount: number; note?: string;
@@ -124,6 +133,8 @@ export interface OpsState {
   reminderRules?: ReminderRules;
   /** Client reminders sent, by `kind|id|milestone`. */
   remindersSent?: Record<string, { on: string; by: string; to: string }>;
+  /** Who signs certificates and ship waste reports, with the signature. */
+  signatory?: Signatory;
   wasteListsSent: { on: string; by: string; to: string }[];
   /** Inland, Due and overdue: internal comments of inspectors and certification about a ship, by ship id. Never shown to clients. */
   dueComments?: Record<string, DueComment[]>;
@@ -158,9 +169,11 @@ export function useOps() {
     window.addEventListener('storage', refresh);
     return () => { window.removeEventListener(CHANGED, refresh); window.removeEventListener('storage', refresh); };
   }, []);
-  const save = useCallback((fn: (s: OpsState) => OpsState) => {
-    writeStorage(KEY, JSON.stringify(fn(readOps())));
+  /** Saves a change. False when this browser had no room for it (receipt photos take the most), so nothing was changed. */
+  const save = useCallback((fn: (s: OpsState) => OpsState): boolean => {
+    const saved = writeStorage(KEY, JSON.stringify(fn(readOps())));
     window.dispatchEvent(new Event(CHANGED));
+    return saved;
   }, []);
   return { ops, save };
 }

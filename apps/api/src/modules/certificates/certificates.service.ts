@@ -15,7 +15,7 @@ import type { ExtendDto, IssueCertificateDto, LabelsDto, RevokeDto } from './cer
 
 const INCLUDE = {
   company: { select: { id: true, name: true } },
-  vessel: { select: { id: true, name: true, ref: true } },
+  vessel: { select: { id: true, name: true, ref: true, owner: true } },
   events: { orderBy: [{ happenedOn: 'asc' }, { createdAt: 'asc' }], include: { invoices: { where: { status: { not: 'Cancelled' } }, select: { number: true } } } },
 } satisfies Prisma.CertificateInclude;
 type Row = Prisma.CertificateGetPayload<{ include: typeof INCLUDE }>;
@@ -252,7 +252,7 @@ export class CertificatesService {
       surveys = audits.map((a) => ({ date: ymd(a.plannedDate)!, place: a.place, surveyor: a.auditorUserId ? names.get(a.auditorUserId) ?? null : null }));
     }
     const content = await renderCertificatePdf({
-      scheme: c.scheme, scope: c.scope, number: c.number, holder: c.vessel?.name ?? c.company.name, shipRef: c.vessel?.ref, company: c.company.name,
+      scheme: c.scheme, scope: c.scope, number: c.number, holder: c.vessel?.name ?? c.company.name, shipRef: c.vessel?.ref, company: c.company.name, owner: c.vessel?.owner,
       address: office ? [office.address, office.country].filter(Boolean).join('\n') : null,
       level: c.level, platinum: c.platinum, intermediate: c.intermediate, surveys, version: c.version,
       issued: ymd(c.issuedOn)!, validUntil: ymd(endOf(c))!, withdrawn: ymd(c.withdrawnAt),

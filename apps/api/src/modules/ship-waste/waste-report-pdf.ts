@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { WASTE_CRITERIA, type WasteRecord } from '@gaf/checklist-schema';
-import { drawLogo, pdfText } from '../certificates/certificate-pdf';
+import { drawLogo, drawSignature, pdfText, signerName } from '../certificates/certificate-pdf';
 
 const mm = (v: number) => (v * 72) / 25.4;
 const W = mm(210), H = mm(297);
@@ -62,8 +62,9 @@ export function renderWasteReport(r: WasteRecord): Promise<Buffer> {
   put(`Issue date:  ${r.issued ? dmy(r.issued) : ''}`, mm(28), mm(245));
   put(`Expiry date:  ${r.validUntil ? dmy(r.validUntil) : ''}`, mm(28), mm(251));
   doc.moveTo(mm(125), mm(243)).lineTo(mm(183), mm(243)).lineWidth(0.5).strokeColor(INK).stroke();
+  drawSignature(doc, mm(128), mm(244), mm(50), mm(17));
   put('Green Award Foundation', mm(100), mm(245), { width: mm(83), align: 'right' });
-  put('S. Sachdeva / Executive Director', mm(100), mm(251), { width: mm(83), align: 'right' });
+  put(`${signerName('waste')} / Executive Director`, mm(100), mm(251), { width: mm(83), align: 'right' });
   put('Westerkade 7b, 3016 CL Rotterdam, Netherlands', mm(28), mm(279), { size: 8, lineBreak: false });
   put('www.greenaward.org', mm(28), mm(283), { size: 8, lineBreak: false });
   put('Ref. Code: SWM SSR / 20-03-2023 Version 1.4', mm(100), mm(282), { size: 7, width: mm(85), align: 'right' });

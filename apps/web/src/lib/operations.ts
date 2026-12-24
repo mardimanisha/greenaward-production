@@ -9,7 +9,7 @@ import { TODAY } from './format';
 import { isActive } from './api-data';
 import { extensionItem, extensions } from './extensions';
 import type { InvoiceLine, OpsState, TariffRule } from './ops-store';
-import type { SchemeConfig } from './schemes';
+import { typeName, type SchemeConfig } from './schemes';
 import type { SchemeData } from './seed';
 import { sampleDay } from './sample-date';
 
@@ -112,7 +112,7 @@ export function certificates(S: SchemeConfig, ops?: OpsState, sd?: SchemeData): 
     for (const e of ev) {
       if (e.kind === 'Extension') out = { ...out, extendedTo: e.date, version: out.version + 1 };
       if (e.kind === 'Date change') out = { ...out, dateChange: { from: out.expires, to: e.date, reason: e.note }, expires: e.date, version: out.version + 1 };
-      if (e.kind === 'Revoked') out = { ...out, revoked: e.date };
+      if (e.kind === 'Revoked') out = { ...out, revoked: e.date, revokedNote: e.note || out.revokedNote };
       if (e.kind === 'Level change') out = { ...out, level: e.level ?? out.level, platinum: e.platinum ?? out.platinum, version: out.version + 1 };
     }
     return out;
@@ -350,7 +350,7 @@ export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoi
   for (const a of sd.audits.filter((x) => x.status === 'Approved' || x.status === 'Submitted')) {
     const v = vessel(a.vesselId);
     const net = fee(S.key === 'inland' ? inlandTariff(v?.type ?? '') : a.auditType === 'office' ? 'office' : 'annual', `inv-${a.id}`, 'To raise', a.auditType === 'office' ? 'office' : 'survey', v);
-    out.push({ id: `inv-${a.id}`, auditId: a.id, no: '–', company: v?.company ?? '', vesselId: a.vesselId, what: `${a.ref} · ${S.key === 'inland' ? 'inspection fee' : a.auditType === 'office' ? 'office audit fee' : 'survey fee'}`, date: a.date, net, vat: vatFor(v?.flag ?? '', net), status: 'To raise' });
+    out.push({ id: `inv-${a.id}`, auditId: a.id, no: '–', company: v?.company ?? '', vesselId: a.vesselId, what: `${a.ref} · ${S.key === 'inland' ? 'inspection fee' : a.auditType === 'office' ? `office audit fee${v ? ` (${typeName(S, v.type)})` : ''}` : 'survey fee'}`, date: a.date, net, vat: vatFor(v?.flag ?? '', net), status: 'To raise' });
   }
   // The Ship Waste module has its own fee: invoiced once Finance has added a tariff for it (applies to: Ship Waste module).
   for (const app of sd.applications.filter((x) => x.status === 'Accepted' && x.ship)) {

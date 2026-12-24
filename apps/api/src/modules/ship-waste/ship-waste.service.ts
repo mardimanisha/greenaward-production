@@ -118,14 +118,17 @@ export class ShipWasteService {
     const v = await this.db.vessel.findFirst({ where: { id: vesselId, scheme: 'sea', active: true }, include: { shipType: true, company: true } });
     if (!v) throw new NotFoundException('That ship is not in the register.');
     const now = date(today());
-    const certified = await this.db.certificate.findFirst({ where: { vesselId, scope: 'ship', withdrawnAt: null, OR: [{ expiresOn: { gte: now } }, { extendedTo: { gte: now } }] } });
+    // The surveyor records the ship waste criteria during the survey, before certification has decided on the ship.
+    const survey = await this.db.audit.findFirst({ where: { vesselId, auditorUserId: actor.userId, auditType: { scope: 'ship' }, status: { in: ['Planned', 'InProgress', 'Submitted'] } } });
+    if (!survey && !can(actor, 'applications.decide') && !can(actor, 'audits.fillAny')) throw new ForbiddenException('You can only record this for a ship you survey yourself.');
+    const certified = survey ?? await this.db.certificate.findFirst({ where: { vesselId, scope: 'ship', withdrawnAt: null, OR: [{ expiresOn: { gte: now } }, { extendedTo: { gte: now } }] } });
     if (!certified) throw new ConflictException(`${v.name} has no valid Green Award certificate. It needs a Ship Waste module application first.`);
     const applied = await this.db.application.findFirst({ where: { vesselId, programme: SHIP_WASTE, status: { in: ['Submitted', 'InProgress', 'ActionNeeded'] } } });
     if (applied) throw new ConflictException(`${v.name} already has a Ship Waste module application (${applied.ref}). Open it on the Applications page.`);
     if (await this.db.shipWasteVerification.findFirst({ where: { imo: v.ref, issuedOn: null, closedOn: null } })) throw new ConflictException(`${v.name} already has a verification in progress.`);
     const row = await this.db.$transaction(async (tx) => {
       const c = await tx.shipWasteVerification.create({
-        data: { imo: v.ref, name: v.name, shipType: v.shipType.code, companyName: v.company.name, companyId: v.companyId, vesselId, startedOn: now, met: [] }, include: INCLUDE,
+        data: { imo: v.ref, name: v.name, shipType: v.shipType.code, companyName: v.company.name, companyId: v.companyId, vesselId, startedOn: now, met: [], ...(survey ? { verifierId: actor.userId } : {}) }, include: INCLUDE,
       });
       await this.log.record(actor, { action: 'ship-waste.start', entity: 'ship-waste', entityId: c.id, scheme: 'sea', after: { vessel: v.name, imo: v.ref } }, tx);
       return c;

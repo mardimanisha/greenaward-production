@@ -68,45 +68,47 @@
 .inv-tbl tfoot th{border-top:2px solid #111;border-bottom:0;font-size:15px}
 @media print{.inv-doc{border:0;padding:0;max-width:none}}
 
-/* Certificate: A4 portrait, after the example certificates. On screen as a preview, in print as the PDF. */
-.cert-page{--cw:794px;position:relative;width:var(--cw);height:1123px;overflow:hidden;color:#111;background:linear-gradient(180deg,#d9ecf6 0%,#eef6ee 38%,#f6f8d9 100%);font-family:'Source Sans 3',Arial,sans-serif;font-style:italic}
-.cert-banner{font-family:Arial,Helvetica,sans-serif;font-style:italic;font-size:92px;letter-spacing:.2em;color:rgba(255,255,255,.75);padding:34px 0 0 100px;line-height:1;white-space:nowrap;font-weight:300}
-.cert-tab{position:absolute;right:0;top:459px;width:212px;height:auto;-webkit-mask-image:linear-gradient(to right,transparent 0,#000 24%);mask-image:linear-gradient(to right,transparent 0,#000 24%)}
-.cert-body{position:absolute;left:100px;right:100px;top:140px;bottom:90px;font-size:15px;line-height:1.4}
-.cert-lead{text-align:center;margin:0;font-size:15px}
-.cert-holder{text-align:center;margin:46px 0 34px;font-size:36px;font-weight:700;text-transform:uppercase;letter-spacing:.01em}
-.cert-holder.plain{text-transform:none;font-style:normal;font-weight:500;font-size:34px}
-.cert-interim{text-align:center;font-style:normal;font-size:24px;font-weight:700;color:#9a9a9a;margin-top:10px;margin-bottom:60px}
-.cert-lead.plain,.plain{font-style:normal}
-.cert-lines{margin:0;display:grid;gap:16px}
-.cert-lines div{display:grid;grid-template-columns:210px 1fr;align-items:start}
-.cert-lines dt{font-weight:500}
-.cert-lines dd{margin:0;font-weight:700;text-align:center;display:grid}
-.cert-text{margin-top:150px;display:grid;gap:12px;max-width:600px}
-.cert-text p{margin:0}
-.cert-text.plain{text-align:center;max-width:none;margin-top:90px;padding:0 20px}
-.cert-types{display:grid;grid-template-columns:70px 1fr;margin-top:16px}
-.cert-types ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,auto);gap:2px 22px;justify-content:start}
-.cert-types li{display:flex;gap:8px;align-items:center;white-space:nowrap}
-.cert-types i{width:11px;height:11px;border:1px solid #333;border-radius:50%;display:inline-block}
+/* Certificate: A4 portrait, to the measures of Green Award's "Certificate specifications" (mm for places, pt for type).
+   A line of 9 pt on 14 pt starts 1.3 mm above its capitals, so each top below is the specified capital height less that. */
+.cert-page{position:relative;width:210mm;height:297mm;overflow:hidden;color:#000;background:#fff;font:400 9pt/14pt 'Univers LT Std','Univers LT','Univers Next','Univers',Arial,Helvetica,sans-serif;text-align:left;letter-spacing:0}
+.cert-page p,.cert-page dl,.cert-page dd,.cert-page h2{margin:0}
+.cert-bg{position:absolute;inset:0;width:210mm;height:297mm;display:block}
+.cert-lead{position:absolute;left:30mm;width:140mm;top:45.7mm;text-align:center}
+.cert-lead.at-issued{top:66mm}
+.cert-page .cert-interim{position:absolute;left:30mm;width:140mm;top:45mm;text-align:center;font-size:18pt;line-height:24pt;font-weight:700;color:#8a8f94}
+.cert-page .cert-holder{position:absolute;left:30mm;width:140mm;top:74.2mm;text-align:center;font:700 24pt/28pt 'Univers LT Std','Univers LT','Univers Next','Univers',Arial,Helvetica,sans-serif;color:#000;letter-spacing:0;overflow-wrap:anywhere}
+.cert-page .cert-holder.long{font-size:18pt;line-height:24pt}
+.cert-main{position:absolute;left:30mm;width:140mm;top:112.2mm}
+.cert-lines{display:grid;gap:14pt;margin-bottom:14pt !important}
+.cert-lines div{position:relative;min-height:14pt}
+.cert-lines dt{position:absolute;left:0;top:0;font-weight:400}
+.cert-lines dd{width:76mm;margin:0 auto !important;font-weight:700;font-size:10pt;text-align:center;display:grid;overflow-wrap:anywhere}
+.cert-text{display:grid;gap:14pt}
+.k-interim .cert-text{text-align:center}
+.cert-types{display:grid;grid-template-columns:26mm 1fr;margin-top:14pt}
+.cert-types ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,auto);gap:0 6mm;justify-content:start}
+.cert-types li{display:flex;gap:2mm;align-items:center;white-space:nowrap}
+.cert-types i{width:2.8mm;height:2.8mm;border:.3mm solid #333;border-radius:50%;display:inline-block}
 .cert-types i.on{background:radial-gradient(#111 45%,transparent 50%)}
-.cert-sign{display:flex;justify-content:space-between;align-items:flex-end;margin-top:34px}
-.cert-sign .right{text-align:right}
-.cert-sign .gap{margin-top:34px}
-.cert-dates{margin:0;display:grid;gap:2px}
-.cert-dates div{display:flex;gap:14px}
-.cert-dates dt{font-weight:500}
-.cert-dates dd{margin:0}
-.cert-surveys{margin-top:30px}
-.cert-surveys table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
-.cert-surveys th,.cert-surveys td{border:0;border-bottom:1px solid #666;background:transparent;color:#111;padding:6px 4px;text-align:center;height:28px;text-transform:none;letter-spacing:0;font-family:inherit}
-.cert-surveys tbody th{text-align:left;width:70px;font-weight:500;border-bottom:1px solid #666}
-.cert-surveys thead th{font-weight:500;border-bottom:0;text-align:center}
-.cert-surveys p{font-size:9.5px;margin:6px 0 0;line-height:1.3}
-.cert-foot{margin-top:30px;color:#777;font-size:14px;margin-bottom:0}
-.cert-seal{position:absolute;left:34px;top:952px;width:134px;height:134px}
-.cert-seals{position:absolute;left:100px;top:953px;display:flex;gap:19px}
-.cert-seals img{width:132px;height:132px;display:block}
+/* The signature line (0.5 pt, 65 mm, from 70 mm) and, 14 pt under it, the names; the dates stand level with them. */
+.cert-sign{position:absolute;left:30mm;width:140mm;top:214.6mm}
+.k-ship .cert-sign{top:207mm}.k-office .cert-sign{top:231mm}
+.cert-dates{position:absolute;left:0;top:3.6pt}
+.cert-signer{position:absolute;left:70mm;width:65mm;border-top:.5pt solid #000;padding-top:3.6pt;display:grid}
+.cert-signature{position:absolute;left:6mm;bottom:calc(100% - 1.5mm);width:auto;height:auto;max-width:53mm;max-height:19mm}
+.k-ship .cert-signature,.k-office .cert-signature{max-height:15mm}
+.cert-surveys{position:absolute;left:30mm;width:140mm;top:226.5mm}
+.cert-surveys table{width:100%;border-collapse:separate;border-spacing:3mm 0;margin:0 -3mm;table-layout:fixed;font:inherit}
+.cert-page .cert-surveys th,.cert-page .cert-surveys td{border:0;background:transparent;color:#000;padding:0;height:6.4mm;vertical-align:bottom;text-align:center;text-transform:none;letter-spacing:0;font-family:inherit;font-weight:400;font-size:9pt;line-height:11pt}
+.cert-page .cert-surveys tbody th,.cert-page .cert-surveys tbody td{border-bottom:.5pt solid #555}
+.cert-page .cert-surveys tbody th{text-align:left}
+.cert-page .cert-surveys thead th{height:4.5mm}
+.cert-surveys th:first-child{width:26mm}
+.cert-surveys td span{display:block;font-weight:700;font-size:8pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cert-foot{position:absolute;left:67mm;width:103mm;top:256mm;font-size:6.5pt;line-height:9pt;color:#333}
+/* Seals: 35 mm across, 5 mm apart, 10 mm from the bottom, the first at 27.5 mm. */
+.cert-seals{position:absolute;left:27.5mm;bottom:10mm;display:flex;gap:5mm}
+.cert-seals img{width:35mm;height:35mm;display:block}
 .cert-preview{transform-origin:top left}
 .cert-print{display:none}
 .cert-frame{overflow:auto;background:#cfd8dc;border-radius:8px;padding:12px;display:flex;justify-content:center}
