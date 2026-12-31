@@ -52,12 +52,24 @@ test('a surveyor answers a requirement on the Inland audit sheet', async ({ page
 test('the language switch shows the console in German and back in English', async ({ page }) => {
   await preview(page, 'surveyor', 'inland');
   await inlandSheet(page);
-  const lang = page.getByRole('combobox', { name: /language|sprache|langue/i }).or(page.locator('select').filter({ hasText: 'DE' })).first();
-  await lang.selectOption('de');
-  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  // The choice is in the account menu, which closes when the language changes.
+  const choose = async (lang: string) => {
+    await page.locator('.tb-avatar').click();
+    await page.locator('.menu.acct select').selectOption(lang);
+    await expect(page.locator('html')).toHaveAttribute('lang', lang);
+  };
+  await choose('de');
   await expect(nav(page).getByRole('link', { name: 'Feststellungen' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^(Volle Punkte|Löschen)$/ }).first()).toBeVisible();
-  await lang.selectOption('en');
+  // The page itself changes too, not only the side menu.
+  await page.goto('/inland/ships/');
+  await expect(page.locator('main h1')).toHaveText('Schiffe');
+  await expect(page.getByRole('columnheader', { name: 'Unternehmen' })).toBeVisible();
+  await choose('fr');
+  await expect(page.locator('main h1')).toHaveText('Bateaux');
+  await choose('nl');
+  await expect(page.locator('main h1')).toHaveText('Vaartuigen');
+  await choose('en');
+  await expect(page.locator('main h1')).toHaveText('Vessels');
   await expect(nav(page).getByRole('link', { name: 'Findings' })).toBeVisible();
 });
 

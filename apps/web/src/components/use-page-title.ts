@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { consoleText } from '@gaf/translations/console';
 
 /**
  * Gives the browser tab the same name as the page heading. The pages are built once for both schemes, so the title
@@ -9,7 +10,7 @@ import { useEffect } from 'react';
 export function usePageTitle(title: string | undefined) {
   useEffect(() => {
     if (!title) return;
-    const want = `${title} · Green Award`;
+    const want = `${consoleText(title)} · Green Award`;
     const set = () => { if (document.title !== want) document.title = want; };
     set();
     // The framework writes its own title just after a page change.

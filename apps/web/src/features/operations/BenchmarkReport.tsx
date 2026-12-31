@@ -1,3 +1,5 @@
+/** @jsxImportSource react */
+// Goes to the client: stays in English whatever language the console has.
 'use client';
 /* eslint-disable @next/next/no-img-element -- the logo is a small file of our own, printed as it is */
 

@@ -7,11 +7,21 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./console": "./src/console/engine.ts",
+    "./console/nl.json": "./src/console/nl.json",
+    "./console/de.json": "./src/console/de.json",
+    "./console/fr.json": "./src/console/fr.json",
+    "./jsx-runtime": "./src/console/jsx-runtime.ts",
+    "./jsx-dev-runtime": "./src/console/jsx-dev-runtime.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
+  },
+  "peerDependencies": {
+    "next": "^16.0.0",
+    "react": "^19.0.0"
   },
   "devDependencies": {
     "typescript": "~5.9.3",

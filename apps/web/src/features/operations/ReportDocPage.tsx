@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { inEnglish } from '@gaf/translations/console';
 import { severityLabel, levelText, type SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { Icon } from '@/components/Icon';
@@ -115,7 +116,7 @@ export function ReportDoc({ scheme, id, kind, viewer }: { scheme: SchemeKey; id:
       </>}
       {viewer && kind === 'report' && audit.status !== 'Approved' ? <div className="status-banner warn" role="status"><span className="sb-ico"><i>!</i></span><span className="sb-msg"><b>Draft.</b> The report goes to the client after the certification team approves the {S.audit.toLowerCase()}.</span></div> : null}
 
-      <article className="doc">
+      {inEnglish(() => <article className="doc">
         <header className="doc-h">
           <div><div className="doc-org">Green Award Foundation</div><div className="small muted">{S.team}</div></div>
           <div style={{ textAlign: 'right' }}><div className="doc-t">{title}</div><div className="small muted mono">{audit.ref}</div></div>
@@ -176,7 +177,7 @@ export function ReportDoc({ scheme, id, kind, viewer }: { scheme: SchemeKey; id:
           <div className="doc-sign"><div className="small">{office ? 'Company representative' : scheme === 'inland' ? 'Skipper' : 'Master'}: name, date and signature</div><div className="small">{personFor(S, audit.auditType)}: {audit.person}, date and signature</div></div>
         ) : null}
         <footer className="doc-f small muted">Generated {fmtDate(TODAY)} · Green Award Foundation · Rotterdam</footer>
-      </article>
+      </article>)}
     </>
   );
 }

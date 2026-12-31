@@ -1,4 +1,5 @@
 import { SignInScreen } from '@gaf/ui';
+import { InvitationNote } from '@/features/staff-access/AuthFrame';
 
 export const metadata = { title: 'Sign in' };
 
@@ -6,6 +7,6 @@ export const metadata = { title: 'Sign in' };
 export default function Page() {
   return (
     <SignInScreen audience="staff" successHref="/sea/" sub="Sign in with your Green Award work email." emailPlaceholder="name@greenaward.org"
-      footer={<p className="auth-note">Staff accounts are by invitation. Ask a Green Award administrator to invite you.</p>} />
+      footer={<InvitationNote />} />
   );
 }

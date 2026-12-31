@@ -524,3 +524,11 @@ a.mine-row>svg{flex:none;color:var(--brand-ink)}
   .ux-audits td:nth-child(2){white-space:normal}
   .tablewrap .ux-audits :is(th,td){padding-left:6px;padding-right:6px}
 }
+
+/* Dutch, German and French words are longer: headings may break, columns sit closer. */
+html:not([lang=en]) .tablewrap thead th{white-space:normal;hyphens:auto;overflow-wrap:break-word}
+html:not([lang=en]) .tablewrap td .pill{white-space:normal;text-align:left;height:auto}
+html:not([lang=en]) .tablewrap thead th button{white-space:normal;text-align:left}
+@media (max-width:1440px){html:not([lang=en]) .tablewrap table:not(.cal) :is(th,td){padding-left:4px;padding-right:4px}}
+@media (max-width:1440px){html:not([lang=en]) .tablewrap td .btn.sm{padding-left:6px;padding-right:6px;font-size:12px}html:not([lang=en]) .tablewrap td .co-badge{font-size:11px;padding:3px 7px;white-space:normal}html:not([lang=en]) .mx tbody tr>th{min-width:150px}html:not([lang=en]) .mx tbody th>:is(div,span){flex-wrap:wrap}}
+@media (max-width:600px){html:not([lang=en]) .tag{white-space:normal}}

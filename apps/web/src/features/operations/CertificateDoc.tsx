@@ -1,3 +1,5 @@
+/** @jsxImportSource react */
+// Goes to the client: stays in English whatever language the console has.
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
