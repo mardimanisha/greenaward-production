@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { severityLabel, type SchemeKey } from '@gaf/checklist-schema';
+import { useSort } from '@/components/useSort';
+import { LocalOnly } from '@/components/LocalOnly';
 import { PageHead } from '@/components/PageHead';
 import { InfoTip } from '@/components/InfoTip';
 import { RowMenu } from '@/components/RowMenu';
@@ -10,7 +12,7 @@ import { FilterChip, ListToolbar, SearchField, Segments } from '@/components/Lis
 import { can } from '@/lib/access';
 import { allFindings } from '@/lib/findings';
 import { fmtDate, TODAY } from '@/lib/format';
-import { certificates, certStatus } from '@/lib/operations';
+import { addDays, certificates, certStatus } from '@/lib/operations';
 import { DEFAULT_REMINDERS, useOps, type ReminderRules } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { useLocalRegister } from '@/lib/register-local';
@@ -107,12 +109,15 @@ export function RemindersPage({ scheme }: { scheme: SchemeKey }) {
   ] as Row[]).filter((x) => (!kind || (x.r?.kind ?? x.key.split('|')[0]) === kind)
     && (!needle || [x.r?.what, x.r?.ship, x.r?.company, x.sent?.to, x.key].filter(Boolean).join(' ').toLowerCase().includes(needle)));
   const shown = rows.filter((x) => tab === 'all' || x.group === tab);
+  const sort = useSort<Row>();
   const filtered = !!needle || !!kind || tab !== 'now';
 
   const mark = (r: Reminder) => {
     save((o) => ({ ...o, remindersSent: { ...o.remindersSent, [r.key]: { on: TODAY, by: user.name, to: emailOf(r.company) || r.company } } }));
     toast(`Reminder to ${r.company} marked as sent.`);
   };
+  /* Red: the certificate expires within 30 days, or the deadline of a finding has passed. */
+  const isUrgent = (r: Reminder) => (r.kind === 'certificate' ? r.date <= addDays(TODAY, 30) : r.milestone === 'Deadline passed');
   const mail = (r: Reminder) => `mailto:${emailOf(r.company)}?subject=${encodeURIComponent(r.subject)}&body=${encodeURIComponent(r.body)}`;
   const saveRules = () => {
     if (!draft) return;
@@ -125,9 +130,9 @@ export function RemindersPage({ scheme }: { scheme: SchemeKey }) {
   return (
     <>
       <PageHead icon="bell" title="Client reminders" sub={`The reminders clients get about their expiring certificates and the findings that are due. Set when they go out, then email each one and mark it sent.`} />
-      <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card info-bar" style={{ marginBottom: 16 }}>
         <div className="card-h">
-          <div><h2 className="ux-h-tip">When reminders go out <InfoTip label="About sending reminders">The system does not email these by itself yet: <b>Email</b> opens a ready message to the client&apos;s addresses in your mail program. Settings and what was sent are kept in this browser until the Green Award service stores them.</InfoTip></h2><p className="small muted">{rules.certOn ? `Certificates: ${[...rules.certDays].sort((a, b) => b - a).join(', ')} days before they expire.` : 'Certificates: no reminders.'} {rules.findingOn ? `Findings: ${rules.findingDays} days before the corrective action is due.` : 'Findings: no reminder before the deadline.'} {rules.overdueOn ? 'And once the deadline has passed.' : ''}</p></div>
+          <div><h2 className="ux-h-tip">When reminders go out <InfoTip label="About sending reminders">Reminders are not sent by themselves: <b>Email</b> opens a ready message to the client&apos;s addresses in your mail program.<LocalOnly /></InfoTip></h2><p className="small muted">{rules.certOn ? `Certificates: ${[...rules.certDays].sort((a, b) => b - a).join(', ')} days before they expire.` : 'Certificates: no reminders.'} {rules.findingOn ? `Findings: ${rules.findingDays} days before the corrective action is due.` : 'Findings: no reminder before the deadline.'} {rules.overdueOn ? 'And once the deadline has passed.' : ''}</p></div>
           {edit && !draft ? <button type="button" className="btn sm" onClick={() => setDraft(rules)}>Change</button> : null}
         </div>
         {draft ? (
@@ -150,19 +155,19 @@ export function RemindersPage({ scheme }: { scheme: SchemeKey }) {
 
       <div className="tablewrap">
         <table>
-          <thead><tr><th>Reminder</th><th>Client</th><th>Why</th><th>{tab === 'sent' ? 'Sent' : tab === 'soon' ? 'Goes out' : 'When'}</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr>{sort.th('Reminder', (x) => x.r?.what ?? x.key)}{sort.th('Client', (x) => x.r?.company ?? x.sent?.to)}{sort.th('Why', (x) => x.r?.label)}{sort.th('When', (x) => x.sent?.on ?? (x.r ? addDays(TODAY, x.r.days) : null), { label: tab === 'sent' ? 'Sent' : tab === 'soon' ? 'Goes out' : 'When' })}<th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
-            {shown.map(({ key, r, sent: d }) => (
+            {sort.rows(shown).map(({ key, r, sent: d }) => (
               <tr key={key}>
                 <td>{r ? <><Link href={r.href} style={{ fontWeight: 600 }}>{r.what}</Link><div className="small muted">{r.ship}</div></> : <span className="small">{key.split('|').slice(0, 2).join(' ')}</span>}</td>
                 <td className="small">{r?.company ?? ''}<div className="muted">{d ? `To ${d.to}` : r ? emailOf(r.company) || 'No email address on the register' : ''}</div></td>
                 <td className="small">{r ? <>{r.label}<div className="muted">{r.milestone}</div></> : null}</td>
                 <td className="small nowrap">{d ? <><span className="pill status good">Sent {fmtDate(d.on)}</span><div className="muted">by {d.by}</div></>
-                  : r!.days <= 0 ? <span className={`pill ${r!.kind === 'finding' && r!.milestone === 'Deadline passed' ? 'bad' : 'warn'}`}>Now</span>
+                  : r!.days <= 0 ? <span className={`pill ${isUrgent(r!) ? 'urgent' : 'warn'}`}>Now</span>
                   : fmtDate(new Date(Date.parse(TODAY) + r!.days * 864e5).toISOString().slice(0, 10))}</td>
                 <td className="actions">
                   {r && !d ? <>
-                    <a className="btn sm" href={mail(r)}>Email</a>
+                    <a className="btn sm primary" href={mail(r)}>Email</a>
                     <RowMenu label={`More actions for ${r.what}`} items={[edit && { label: 'Mark as sent', onSelect: () => mark(r) }]} />
                   </> : null}
                 </td>

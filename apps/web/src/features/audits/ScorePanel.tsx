@@ -10,12 +10,11 @@ import { lostItems, openPoints } from './ElementHead';
  * are shown), then what to fix or, once submitted, the findings to be issued. The audit's total and
  * verdict are at the top, for the administration and the surveyor alike. Inland: List A and List B points. Same numbers in the laptop and field-app views.
  */
-export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNextOpen, onLocate, current }: {
+export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onLocate, current }: {
   S: SchemeConfig; r: AuditScore; ix: BankIndex; onJump: (e: ElementScore) => void;
   answers?: Record<string, Answer>;
   /** Filling: what is left and what will fall short. Review: the findings to be issued. */
   mode?: 'fill' | 'review';
-  onNextOpen?: () => void;
   onLocate?: (q: Question) => void;
   /** Key of the section open in the sheet, highlighted in the list. */
   current?: string;
@@ -63,8 +62,6 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
               <div className="kv"><span>Minimum required</span><span className="num">{r.min}{short ? <b className="bad"> · {short} short</b> : null}</span></div>
             </>
           ) : null}
-          {r.basic.total ? <div className="kv"><span>Basic requirements</span><span className={`num${r.basic.failed ? ' bad' : ''}`}>{r.basic.met} / {r.basic.total} met{r.basic.failed ? ` · ${r.basic.failed} not` : ''}</span></div> : null}
-          {r.visual.total ? <div className="kv"><span>Visual satisfactory</span><span className="num">{r.visual.ok} / {r.visual.total}{r.visual.nok ? ` · ${r.visual.nok} not` : ''}</span></div> : null}
         </div>
       ) : null}
 
@@ -77,7 +74,6 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
                 <span className="nm"><span className="mono muted">{g.code}</span> {g.name}</span>
                 <span className={`num${g.below ? ' bad' : g.min && g.score >= g.min ? ' good' : ''}`}><b>{g.score}</b> / {g.max}</span>
                 <span className={`min${g.below ? ' bad' : ''}`}>{!g.min ? 'No minimum' : `Minimum ${g.min}`}{!g.min ? '' : g.below ? ` · ${g.below} element${g.below === 1 ? '' : 's'} below` : g.score >= g.min ? ' · met' : ` · ${g.min - g.score} to go`}</span>
-                <span className="min">{g.answered} of {g.n} question{g.n === 1 ? '' : 's'} answered</span>
               </button>
             ))}
           </div>
@@ -96,15 +92,9 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
         </div>
       ) : null}
 
-      {!sea && mode === 'fill' && open ? (
-        <div className="sec left-box">
-          <div className="kv"><span><b>{open}</b> requirement{open === 1 ? '' : 's'} still open</span>{onNextOpen ? <button className="btn sm" onClick={onNextOpen}>Next open →</button> : null}</div>
-        </div>
-      ) : null}
-
       {sea && (fix.length || basicFailed.length || (mode === 'review' && raised.length)) ? (
         <div className="sec fix">
-          <div className="fix-h"><span className="small" style={{ fontWeight: 650 }}>{fixTitle}</span><span className="small muted">a finding is issued for each</span></div>
+          <div className="fix-h"><span className="small" style={{ fontWeight: 650 }}>{fixTitle} <InfoTip label={`About ${fixTitle.toLowerCase()}`}>A finding is issued for each.</InfoTip></span></div>
           {basicFailed.length ? (
             <button className="fix-row" onClick={() => onLocate?.(basicFailed[0])}>
               <span><b>Basic requirements</b><span className="small">{basicFailed.map((q) => q.code).slice(0, 4).join(', ')}{basicFailed.length > 4 ? ` +${basicFailed.length - 4}` : ''} not met</span></span>
@@ -130,10 +120,7 @@ export function ScorePanel({ S, r, ix, onJump, answers = {}, mode = 'fill', onNe
           <div className="sec">
             <div className="kv"><span>List A · engines</span><span className="num"><b>{enginePts}</b> / {getEngineConfig().max}</span></div>
             <div className="kv"><span>List B · additional</span><span className="num"><b>{r.score}</b> / {r.max}</span></div>
-            <div className="kv"><span>Answered</span><span className="num">{r.answered} / {r.total}</span></div>
-            <div className="bar"><i style={{ width: `${r.total ? (r.answered / r.total) * 100 : 0}%` }} /></div>
           </div>
-          <div className="sec hint">List B sections are capped at their maximum, because alternatives exclude each other.</div>
         </>
       ) : null}
     </div>
@@ -148,6 +135,7 @@ export function ScoringHelp({ sea, label = 'How scoring works' }: { sea: boolean
         <>
           <span className="sh-p"><b>Basic</b> requirements are statutory: every one must be met.</span>
           <span className="sh-p"><b>Ranking</b> requirements earn points. They are grouped in elements, and every element has its own minimum; an element below its minimum raises a finding. Each section&apos;s minimum is the sum of its elements&apos; minimums. Min = Max means every item in the element must score.</span>
+          <span className="sh-p"><b>Needs attention</b> lists the requirements with a finding, a negative answer or lost points, across all parts.</span>
           <span className="sh-p">N/A and Not complied both earn no points. An element is capped at its maximum, because alternative items exclude each other.</span>
           <span className="sh-p"><b>Visual</b> items are inspection guidance and are not scored.</span>
           <span className="sh-p">Keyboard: C complied or yes, N not complied or no, A N/A; the sheet moves on to the next open requirement. ↓ / ↑ move between requirements, R opens the remark.</span>

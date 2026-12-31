@@ -107,7 +107,6 @@ export function Kpi({ label, icon, tone, value, of, children, href, hover, conte
         <span className="kpi-l">{label}</span>
         <span className="v num">{value}{of ? <small>{of}</small> : null}</span>
         {context ? <span className="kpi-ctx" title={typeof context === 'string' ? context : undefined}>{context}</span> : null}
-        {href ? <span className="kpi-chev" aria-hidden="true"><Icon n="chevR" s={16} /></span> : null}
       </>
     );
     const cls = `card kpi kpi-c edge-${tone || 'neutral'}`;
@@ -120,6 +119,6 @@ export function Kpi({ label, icon, tone, value, of, children, href, hover, conte
     </>
   );
   return href
-    ? <Link className="card kpi kpi-link" href={href} {...hover}>{body}<span className="kpi-go" aria-hidden="true">View <Icon n="chevR" s={14} /></span></Link>
+    ? <Link className="card kpi kpi-link" href={href} {...hover}>{body}</Link>
     : <div className="card kpi">{body}</div>;
 }

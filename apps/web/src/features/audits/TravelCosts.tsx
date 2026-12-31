@@ -3,14 +3,17 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '@/components/Icon';
+import { InfoTip } from '@/components/InfoTip';
+import { LocalOnly } from '@/components/LocalOnly';
 import { Modal } from '@/components/Modal';
+import { Req } from '@/components/Req';
 import { fmtDate, TODAY } from '@/lib/format';
 import { money } from '@/lib/operations';
 import { newId, useOps, type ExpenseItem, type TravelCost } from '@/lib/ops-store';
 import { receiptImage } from '@/lib/signatory';
 import { downloadCsv } from '@/lib/vessel-report';
 
-export interface ExpenseHeader { auditId: string; ref: string; unit: string; ship: string; shipRef: string; company: string; audit: string; date: string; place: string; person: string }
+export interface ExpenseHeader { auditId: string; ref: string; unit: string; ship: string; shipRef: string; company: string; /** Audit or Inspection. */ auditWord: string; audit: string; date: string; place: string; person: string }
 
 /** Costs entered before each expense had its own line show as one line. */
 const itemsOf = (id: string, t?: TravelCost): ExpenseItem[] => t?.items ?? (t ? [{ id: `old-${id}`, date: t.on, what: t.note ?? 'Travel costs', amount: t.amount }] : []);
@@ -55,7 +58,7 @@ export function TravelCosts({ head, by, editable }: { head: ExpenseHeader; by: s
     if (!/^\d+([.,]\d{1,2})?$/.test(amount.trim()) || n <= 0 || n > 100_000) { setMsg({ text: 'Enter the amount in euros, like 240 or 240.50.', bad: true }); return; }
     if (!put([...items, { id: newId(), date: date || TODAY, what: what.trim(), amount: n, receipt }])) { setMsg({ text: NO_ROOM, bad: true }); return; }
     setAmount(''); setWhat(''); setReceipt(undefined);
-    setMsg({ text: 'Saved. Finance is notified and the total goes on the invoice of this audit.' });
+    setMsg({ text: 'Saved. Finance is notified and the total goes on the invoice for this visit.' });
   };
   const photo = async (file: File | undefined, then: (data: string) => void) => {
     if (!file) return;
@@ -63,7 +66,7 @@ export function TravelCosts({ head, by, editable }: { head: ExpenseHeader; by: s
   };
   const total = cents(items.reduce((n, i) => n + i.amount, 0));
   const excel = () => downloadCsv(`expense-declaration-${head.ship.replace(/[^\w-]+/g, '-')}-${head.ref}.csv`, [
-    ['Expense declaration'], [head.unit, head.ship], ['Number', head.shipRef], ['Company', head.company], ['Audit', `${head.ref} ${head.audit}`], ['Date of the audit', head.date], ['Place', head.place], ['Name', head.person], [],
+    ['Expense declaration'], [head.unit, head.ship], ['Number', head.shipRef], ['Company', head.company], [head.auditWord, `${head.ref} ${head.audit}`], ['Date', head.date], ['Place', head.place], ['Name', head.person], [],
     ['No.', 'Date', 'Description', 'Amount (EUR, without VAT)', 'Receipt'],
     ...items.map((i, k) => [k + 1, i.date, i.what, i.amount.toFixed(2), i.receipt ? 'yes' : 'no']), ['', '', 'Total', total.toFixed(2), ''],
   ]);
@@ -71,8 +74,7 @@ export function TravelCosts({ head, by, editable }: { head: ExpenseHeader; by: s
   return (
     <section className="card" id="travel-costs" aria-label="Travel costs" style={{ padding: 14, margin: '16px 0' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'start' }}>
-        <div><h3 style={{ margin: 0 }}>Travel costs and receipts</h3>
-          <p className="small muted" style={{ margin: '4px 0 10px' }}>What travelling to the ship cost (tickets, hotel, taxi), without VAT, with a photo of each receipt or invoice. The total goes on the invoice for this audit.</p></div>
+        <h3 style={{ margin: '0 0 10px' }} className="ph-title">Travel costs and receipts <InfoTip label="About travel costs">What the journey cost (tickets, hotel, taxi), without VAT, with a photo of each receipt or invoice. The total goes on the invoice for this visit.<LocalOnly /></InfoTip></h3>
         {items.length ? <div className="chips"><button className="btn sm" onClick={excel}><Icon n="download" s={14} />Expense declaration (Excel)</button><button className="btn sm" onClick={() => setPrinting(true)}>Print or PDF, with receipts</button></div> : null}
       </div>
       {items.length ? (
@@ -95,16 +97,15 @@ export function TravelCosts({ head, by, editable }: { head: ExpenseHeader; by: s
       {open ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, alignItems: 'end', marginTop: 10 }}>
           <div className="field"><label htmlFor="tc-date">Date</label><input className="input" type="date" id="tc-date" max={TODAY} value={date} onChange={(e) => setDate(e.target.value)} /></div>
-          <div className="field"><label htmlFor="tc-note">What for</label><input className="input" id="tc-note" placeholder="e.g. Flight Rotterdam–Gdansk" value={what} onChange={(e) => { setWhat(e.target.value); setMsg(null); }} /></div>
-          <div className="field"><label htmlFor="tc-amt">Amount (€)</label><input className="input num" id="tc-amt" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setMsg(null); }} /></div>
+          <div className="field"><label htmlFor="tc-note">What for<Req /></label><input className="input" id="tc-note" aria-required="true" placeholder="e.g. Flight Rotterdam–Gdansk" value={what} onChange={(e) => { setWhat(e.target.value); setMsg(null); }} /></div>
+          <div className="field"><label htmlFor="tc-amt">Amount (€)<Req /></label><input className="input num" id="tc-amt" aria-required="true" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setMsg(null); }} /></div>
           <div className="field"><label htmlFor="tc-photo">Receipt (photo)</label>
             {receipt ? <span className="small">Photo added <button type="button" className="btn sm ghost" onClick={() => setReceipt(undefined)}>Remove</button></span>
               : <input id="tc-photo" type="file" accept="image/*" style={{ maxWidth: '100%' }} onChange={(e) => void photo(e.target.files?.[0], setReceipt)} />}</div>
-          <button className="btn primary" onClick={add}>Add expense</button>
+          <button className="btn primary" onClick={add}>Save</button>
         </div>
       ) : onInvoice ? <p className="small muted">Already on the invoice draft: ask Finance to change it there.</p> : !items.length ? <p className="small muted">No travel costs entered.</p> : null}
       {msg ? <p className={msg.bad ? 'notice small' : 'small'} role={msg.bad ? 'alert' : 'status'}>{msg.text}</p> : null}
-      <p className="small muted" style={{ marginBottom: 0 }}>Kept in this browser for now.</p>
       {shown ? <Modal title={`Receipt · ${shown.what}`} onClose={() => setShown(null)}>
         {/* eslint-disable-next-line @next/next/no-img-element -- a photo kept in this browser */}
         <img src={shown.receipt} alt={`Receipt for ${shown.what}, ${money(shown.amount)}`} style={{ display: 'block', maxWidth: '100%', margin: '0 auto' }} />
@@ -113,7 +114,7 @@ export function TravelCosts({ head, by, editable }: { head: ExpenseHeader; by: s
         <h1>Expense declaration</h1>
         <table><tbody>
           <tr><th>{head.unit}</th><td>{head.ship} ({head.shipRef})</td><th>Company</th><td>{head.company}</td></tr>
-          <tr><th>Audit</th><td>{head.ref} · {head.audit}</td><th>Date and place</th><td>{fmtDate(head.date)}{head.place ? `, ${head.place}` : ''}</td></tr>
+          <tr><th>{head.auditWord}</th><td>{head.ref} · {head.audit}</td><th>Date and place</th><td>{fmtDate(head.date)}{head.place ? `, ${head.place}` : ''}</td></tr>
           <tr><th>Name</th><td>{head.person}</td><th>Total</th><td>{money(total)}</td></tr>
         </tbody></table>
         <h2>Expenses</h2>

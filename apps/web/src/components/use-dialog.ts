@@ -19,7 +19,7 @@ export function useDialog<T extends HTMLElement>(onClose: () => void): RefObject
     stack.push(id);
     const before = document.activeElement as HTMLElement | null;
     const items = () => [...(box.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => el.getClientRects().length > 0);
-    (box.current?.querySelector<HTMLElement>('input:not([disabled]),select:not([disabled]),textarea:not([disabled])') ?? items()[0])?.focus();
+    (box.current?.querySelector<HTMLElement>('input:not([disabled]),select:not([disabled]),textarea:not([disabled])') ?? items().find((el) => !el.matches('.infotip-btn')))?.focus({ preventScroll: true });
     const key = (e: KeyboardEvent) => {
       if (stack[stack.length - 1] !== id) return;
       if (e.key === 'Escape') { e.stopPropagation(); close.current(); return; }

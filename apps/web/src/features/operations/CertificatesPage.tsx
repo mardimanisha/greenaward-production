@@ -1,10 +1,12 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { apiDownload, ApiError } from '@gaf/auth';
 import { INLAND_LEVELS, levelText, platinumText, type PlatinumLabel, type SchemeKey } from '@gaf/checklist-schema';
+import { useSort } from '@/components/useSort';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Drawer } from '@/components/Drawer';
 import { InfoTip } from '@/components/InfoTip';
@@ -43,8 +45,8 @@ const expiryTone = (end: string) => { const d = daysFrom(end); return d < 0 ? 'b
 function LevelFields({ id, name, value, disabled, onChange }: { id: string; name: string; value: LevelPick; disabled?: boolean; onChange: (v: LevelPick) => void }) {
   return (
     <>
-      <div className="field"><label htmlFor={`${id}-level`}>Level</label>
-        <select id={`${id}-level`} className="input" aria-label={`Level for ${name}`} value={value.level} disabled={disabled} onChange={(e) => onChange({ ...value, level: e.target.value })}>
+      <div className="field"><label htmlFor={`${id}-level`}>Level<Req /></label>
+        <select id={`${id}-level`} aria-required="true" className="input" aria-label={`Level for ${name}`} value={value.level} disabled={disabled} onChange={(e) => onChange({ ...value, level: e.target.value })}>
           <option value="">Choose the level…</option>{INLAND_LEVELS.map((l) => <option key={l}>{l}</option>)}
         </select></div>
       <div className="field"><label htmlFor={`${id}-platinum`}>Platinum label</label>
@@ -67,7 +69,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const sendAmend = can(user, 'invoices.manage') || issue;
   const certs = useMemo(() => certificates(S, ops, sd), [S, ops, sd]);
   const qs = useSearchParams();
-  const [tab, setTab] = useState<Tab>(() => (scheme === 'sea' && qs.get('tab') === 'ghg' ? 'ghg' : 'all'));
+  const [tab, setTab] = useState<Tab>(() => (scheme === 'sea' && qs.get('tab') === 'ghg' ? 'ghg' : qs.get('tab') === 'amendments' ? 'amendments' : qs.get('tab') === 'expiring' ? 'expiring' : 'all'));
   const [act, setAct] = useState<{ c: Certificate; mode: Mode; date: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -95,7 +97,8 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   /* The search finds a ship's name or number, the certificate number and the company. */
   const hit = (c: Certificate) => !needle || [vesselName(c), S.vessels.find((v) => v.id === c.vesselId)?.ref, c.no, c.company].some((x) => x?.toLowerCase().includes(needle));
   const listed = (tab === 'expiring' ? expiring : certs).filter(hit);
-  const shown = listed.slice(0, rows.shown);
+  const sort = useSort<Certificate>();
+  const amSort = useSort<(typeof am)[number]>();
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const sea = scheme === 'sea';
   const ghgOpen = sea ? certs.filter((c) => c.kind === 'Ship' && !c.revoked && ['To assess', 'Eligible, in progress'].includes(ghgStepOf(c, ops))).length : 0;
@@ -225,9 +228,9 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
         : tab === 'extensions' ? <ExtensionsTable scheme={scheme} list={exts} billing={can(user, 'invoices.view')} /> : tab !== 'amendments' ? (
         <div className="tablewrap rl cert-list">
           <table>
-            <thead><tr><th>Certificate</th><th>{S.unit} / company</th>{sea ? null : <><th>Level</th><th>Platinum label</th></>}<th>Expiry date</th>{sea ? <th>GHG label</th> : null}{sea ? <th title="Intermediate survey: it can replace annual surveys 1 and 2.">Intermediate</th> : null}<th>Status</th>{issue || remote || ghgEdit ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
+            <thead><tr>{sort.th('Certificate', (c) => c.no)}{sort.th(`${S.unit} / company`, vesselName)}{sea ? null : <>{sort.th('Level', (c) => (c.interim ? 'Interim' : c.level))}{sort.th('Platinum label', (c) => platinumText(c.platinum))}</>}{sort.th('Expiry date', (c) => c.extendedTo ?? c.expires)}{sea ? sort.th('GHG label', (c) => c.ghg) : null}{sea ? sort.th('Intermediate', (c) => (c.kind === 'Office' ? null : c.intermediate ? 'Eligible' : 'Not eligible'), { title: 'Intermediate survey: it can replace annual surveys 1 and 2.' }) : null}{sort.th('Status', (c) => certStatusLabel(certStatus(c)))}{issue || remote || ghgEdit ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
             <tbody>
-              {shown.map((c) => {
+              {sort.rows(listed).slice(0, rows.shown).map((c) => {
                 const st = certStatus(c);
                 const end = c.extendedTo ?? c.expires;
                 const d = dispatch(c);
@@ -235,7 +238,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                 return (
                   <tr key={c.id}>
                     <td data-label="Certificate" className="nowrap"><div className="mono" style={{ fontWeight: 600 }}>{c.no}</div><div className="small muted">Version {c.version}</div></td>
-                    <td data-label={`${S.unit} / company`}><div className="cert-name">{c.vesselId ? <Link href={routes.vesselReport(scheme, c.vesselId, 'certification')} title="Certification record">{vesselName(c)}</Link> : vesselName(c)}{c.kind === 'Office' ? <span className="tag">Office</span> : null}</div>{c.vesselId ? <div className="small muted cert-co" title={ownerOf(c) ? `Ship owner: ${ownerOf(c)}` : undefined}>{c.company}</div> : null}</td>
+                    <td data-label={`${S.unit} / company`}><div className="cert-name">{c.vesselId ? <Link href={routes.vesselReport(scheme, c.vesselId, 'certification')} title="Certification record">{vesselName(c)}</Link> : vesselName(c)}{c.kind === 'Office' ? <span className="tag">Office</span> : null}</div>{c.vesselId ? <div className="small muted cert-co" title={ownerOf(c) ? `${S.unit} owner: ${ownerOf(c)}` : undefined}>{c.company}</div> : null}</td>
                     {sea ? null : <>
                       <td data-label="Level">{c.interim ? <span className="pill neutral">Interim</span> : c.level ? <span className={`level ${c.level.toLowerCase()}`}>{c.level}</span> : <span className="pill warn">Not chosen</span>}</td>
                       <td data-label="Platinum label">{c.platinum?.length ? <span className="plat-seal" title={platinumText(c.platinum)}>{c.platinum.map((p) => (
@@ -245,7 +248,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                     </>}
                     <td data-label="Expiry date" className="num small cert-expcell" title={`Issued ${fmtDate(c.issued)}`}><div className={tone ? `cert-exp ${tone}` : undefined}>{fmtDate(end)}</div>{c.extendedTo ? <div className="small muted">extended from {fmtDate(c.expires)}</div> : <div className={`small ${tone ? `cert-exp ${tone}` : 'muted'}`}>{relDays(end)}</div>}{c.dateChange ? <div className="small muted">date changed: {c.dateChange.reason}</div> : null}</td>
                     {sea ? <td data-label="GHG label">{c.kind === 'Office' ? <span className="muted">–</span> : c.ghg ? <GhgChip label={c.ghg} />
-                      : ghgEdit && !c.revoked ? <button className="lt-clear" aria-label={`Set the GHG label of ${vesselName(c)}`} onClick={() => { setError(''); setReview(c); }}>Set</button> : <span className="muted">–</span>}</td> : null}
+                      : ghgEdit && !c.revoked ? <button className="set-btn" aria-label={`Set the GHG label of ${vesselName(c)}`} onClick={() => { setError(''); setReview(c); }}>+ Set</button> : <span className="muted">–</span>}</td> : null}
                     {sea ? <td data-label="Intermediate" className="small nowrap">{c.kind === 'Office' ? '–' : c.intermediate ? 'Eligible' : 'Not eligible'}</td> : null}
                     <td data-label="Status"><span className={`pill status ${certTone(st)}`}>{certStatusLabel(st)}</span>{d?.sent ? <div className="small muted">sent {fmtDate(d.sent)}</div> : null}</td>
                     {issue || remote || ghgEdit ? <td className="actions" data-label="Actions">
@@ -262,7 +265,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                   </tr>
                 );
               })}
-              {!shown.length ? <tr><td colSpan={11} className="empty">{needle ? `No certificates match “${q.trim()}”.` : certs.length ? 'No certificates in this view.' : 'No certificates yet.'}</td></tr> : null}
+              {!listed.length ? <tr><td colSpan={11} className="empty">{needle ? `No certificates match “${q.trim()}”.` : certs.length ? 'No certificates in this view.' : 'No certificates yet.'}</td></tr> : null}
             </tbody>
           </table>
           <MoreRows total={listed.length} shown={rows.shown} onMore={rows.more} label="certificates" />
@@ -279,9 +282,9 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
           </div>
           <div className="tablewrap" style={{ border: 0, borderRadius: 0 }}>
             <table>
-              <thead><tr><th>Date</th><th>Certificate</th><th>{S.unit} / company</th><th>Change</th></tr></thead>
+              <thead><tr>{amSort.th('Date', (r) => r.date)}{amSort.th('Certificate', (r) => r.cert.no)}{amSort.th(`${S.unit} / company`, (r) => vesselName(r.cert))}{amSort.th('Change', (r) => r.change)}</tr></thead>
               <tbody>
-                {am.map((r, i) => <tr key={i}><td className="num small">{fmtDate(r.date)}</td><td className="mono">{r.cert.no}</td><td>{vesselName(r.cert)}</td><td><span className="tag">{r.change}</span></td></tr>)}
+                {amSort.rows(am).map((r, i) => <tr key={i}><td className="num small">{fmtDate(r.date)}</td><td className="mono">{r.cert.no}</td><td>{vesselName(r.cert)}</td><td><span className="tag">{r.change}</span></td></tr>)}
                 {!am.length ? <tr><td colSpan={4} className="empty">No changes this month.</td></tr> : null}
               </tbody>
             </table>
@@ -291,14 +294,14 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
 
       {review ? (
         <Drawer label="Review certificate" style={{ width: 'min(1040px, 100vw)', maxWidth: '100vw' }} onClose={() => setReview(null)}>
-            <h2>Review certificate</h2>
+            <div className="drawer-head stay"><h2>Review certificate</h2><button type="button" className="btn sm" aria-label="Close panel" onClick={() => setReview(null)}>Close</button></div>
             <p className="small muted">{review.no} · {vesselName(review)}</p>
             <div className="cert-review">
-              <div>
-                {([
+              <div className="cert-side">
+                <div className="cert-facts">{([
                   ['Company', review.company],
-                  ...(ownerOf(review) ? [['Ship owner', ownerOf(review)!]] : []),
-                  ['Type', `${review.kind}${review.interim ? ' (interim)' : ''} · version ${review.version}`],
+                  ...(ownerOf(review) ? [[`${S.unit} owner`, ownerOf(review)!]] : []),
+                  ['Type', `${review.kind === 'Ship' ? S.unit : review.kind}${review.interim ? ' (interim)' : ''} · version ${review.version}`],
                   ...(sea ? [] : [
                     ['Level', review.interim ? `Interim, expected ${review.expectedLevel ?? 'Silver'}` : review.level || 'Not chosen yet'],
                     ...(review.interim ? [] : [['Platinum label', platinumText(review.platinum) || 'None']]),
@@ -307,12 +310,11 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                   ['Expiry date', fmtDate(review.extendedTo ?? review.expires)],
                   ...(sea && review.ghg ? [['GHG label', review.ghg]] : []),
                   ['Status', certStatusLabel(certStatus(review))],
-                ] as [string, string][]).map(([label, value]) => <div key={label} className="field"><span className="small muted">{label}</span><b>{value}</b></div>)}
+                ] as [string, string][]).map(([label, value]) => <div key={label} className="field"><span className="small muted">{label}</span><b>{value}</b></div>)}</div>
                 {sea && review.kind === 'Ship' && ghgEdit && !review.revoked ? <GhgLabelField cert={certs.find((x) => x.id === review.id) ?? review} busy={busy} vesselName={vesselName} onLabel={saveGhg} /> : null}
                 {error ? <div className="notice small" role="alert">{error}</div> : null}
-                <p className="small muted">Check the certificate on the right before marking it as reviewed: it is the PDF the client receives when the certificate is sent.</p>
                 <div className="field">
-                  <span className="small muted">Logo files sent with the certificate</span>
+                  <span className="small muted">Logo files sent with the certificate <InfoTip label="About the logo files">The client may use them while the certificate is valid. The email explains this.</InfoTip></span>
                   <div className="chips" style={{ alignItems: 'flex-end' }}>
                     {logoFilesOf(review, sea).map((f) => (
                       <a key={f.src} className="btn sm ghost" href={f.src} download={f.name} title={`Download ${f.name}`} style={{ display: 'grid', justifyItems: 'center', gap: 4, height: 'auto', padding: 6 }}>
@@ -321,13 +323,12 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                       </a>
                     ))}
                   </div>
-                  <span className="small muted">The client may use them while the certificate is valid. The email explains this.</span>
                 </div>
                 <div className="chips">
                   {dispatch(review) ? <span className="pill status good">Reviewed {fmtDate(dispatch(review)!.reviewed)}</span> : issue && certStatus(review) !== 'Revoked' ? <button className="btn primary" disabled={busy} onClick={() => markReviewed(review)}>Mark as reviewed</button> : null}
                   <button className="btn" onClick={() => certPrint.print(sheetOf(review))}>Print or save as PDF</button>
                   {remote ? <button className="btn" onClick={() => download(review)}>Download PDF</button> : null}
-                  <button className="btn ghost" onClick={() => setReview(null)}>Close</button>
+                  <button className="btn cancel" onClick={() => setReview(null)}>Cancel</button>
                 </div>
               </div>
               <div className="cert-frame" aria-label="Certificate preview">
@@ -341,24 +342,23 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
 
       {relabel ? (
         <Drawer label="Change level or Platinum label" onClose={() => setRelabel(null)}>
-            <h2>Change level or Platinum label</h2>
+            <div className="drawer-head stay"><h2 className="ph-title">Change level or Platinum label <InfoTip label="About changing the level">Both are shown on the certificate, so saving makes version {relabel.c.version + 1}. Review it and send it to the client again.</InfoTip></h2><button type="button" className="btn sm" aria-label="Close panel" onClick={() => setRelabel(null)}>Close</button></div>
             <p className="small muted">{relabel.c.no} · {vesselName(relabel.c)}</p>
             <LevelFields id="rl" name={vesselName(relabel.c)} value={relabel.pick} disabled={busy} onChange={(pick) => setRelabel({ ...relabel, pick })} />
-            <p className="small muted">Both are shown on the certificate, so saving makes version {relabel.c.version + 1}. Review it and send it to the client again.</p>
             {error ? <div className="notice small" role="alert">{error}</div> : null}
-            <div className="chips"><button className="btn primary" disabled={busy || !relabel.pick.level || levelText(relabel.pick.level, relabel.pick.platinum) === levelText(relabel.c.level, relabel.c.platinum)} onClick={saveLevel}>Save</button><button className="btn ghost" onClick={() => setRelabel(null)}>Cancel</button></div>
+            <div className="chips"><button className="btn primary" disabled={busy || !relabel.pick.level || levelText(relabel.pick.level, relabel.pick.platinum) === levelText(relabel.c.level, relabel.c.platinum)} onClick={saveLevel}>Save</button><button className="btn cancel" onClick={() => setRelabel(null)}>Cancel</button></div>
         </Drawer>
       ) : null}
 
       {act ? (
         <Drawer label={MODE_TEXT[act.mode].title} onClose={() => setAct(null)}>
-            <h2>{MODE_TEXT[act.mode].title}</h2>
+            <div className="drawer-head stay"><h2>{MODE_TEXT[act.mode].title}</h2><button type="button" className="btn sm" aria-label="Close panel" onClick={() => setAct(null)}>Close</button></div>
             <p className="small muted">{act.c.no} · {vesselName(act.c)}</p>
             <p>The certificate is no longer valid from the date below. The main contacts of {vesselName(act.c)} get an email with the date and the reason. This cannot be undone here.</p>
-            <div className="field"><label htmlFor="ce-d">{MODE_TEXT[act.mode].label}</label><input id="ce-d" type="date" className="input" value={act.date} onChange={(e) => setAct({ ...act, date: e.target.value })} /></div>
-            <div className="field"><label htmlFor="ce-n">Reason</label><input id="ce-n" className="input" value={act.note} onChange={(e) => setAct({ ...act, note: e.target.value })} /></div>
+            <div className="field"><label htmlFor="ce-d">{MODE_TEXT[act.mode].label}<Req /></label><input id="ce-d" aria-required="true" type="date" className="input" value={act.date} onChange={(e) => setAct({ ...act, date: e.target.value })} /></div>
+            <div className="field"><label htmlFor="ce-n">Reason<Req /></label><input id="ce-n" aria-required="true" className="input" value={act.note} onChange={(e) => setAct({ ...act, note: e.target.value })} /></div>
             {error ? <div className="notice small" role="alert">{error}</div> : null}
-            <div className="chips"><button className="btn" style={act.mode === 'revoke' ? { background: 'var(--bad)', color: '#fff' } : undefined} disabled={!act.date || !act.note.trim() || busy} onClick={() => setConfirmWithdraw(true)}>{MODE_TEXT[act.mode].button}</button><button className="btn ghost" onClick={() => setAct(null)}>Cancel</button></div>
+            <div className="chips"><button className={act.mode === 'revoke' ? 'btn danger' : 'btn primary'} disabled={!act.date || !act.note.trim() || busy} onClick={() => setConfirmWithdraw(true)}>{MODE_TEXT[act.mode].button}</button><button className="btn cancel" onClick={() => setAct(null)}>Cancel</button></div>
         </Drawer>
       ) : null}
       {act && confirmWithdraw ? (

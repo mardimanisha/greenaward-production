@@ -43,8 +43,7 @@ function CertificateView({ scheme, cert, onClose }: { scheme: SchemeKey; cert: C
   const sheet = certSheetOf(scheme, S, sd, companies, cert);
   const scale = 0.8;
   return (
-    <Modal wide title={`Certificate ${cert.no}`} onClose={onClose}>
-      <div className="chips"><button className="btn primary" onClick={() => print.print(sheet)}>Print or save as PDF</button></div>
+    <Modal wide title={`Certificate ${cert.no}`} onClose={onClose} actions={<><button className="btn primary" onClick={() => print.print(sheet)}>Print or save as PDF</button></>}>
       <div className="cert-frame" style={{ justifyContent: 'safe center' }}>
         <div style={{ width: 794 * scale, height: 1123 * scale, flex: 'none' }}><div style={{ transform: `scale(${scale})`, transformOrigin: 'top left', width: 794 }}><CertificateDoc sheet={sheet} preview /></div></div>
       </div>
@@ -66,8 +65,7 @@ function ReportView({ scheme, id, kind, onClose }: { scheme: SchemeKey; id: stri
   }, [printing]);
   if (!audit) return null;
   return (
-    <Modal wide title={`${docName(S, audit, kind)} · ${audit.ref}`} onClose={onClose}>
-      <div className="chips"><button className="btn primary" onClick={() => setPrinting(true)}>Print or save as PDF</button><Link className="btn" href={routes.reportDoc(scheme, id, kind)}>Prepare or send it</Link></div>
+    <Modal wide title={`${docName(S, audit, kind)} · ${audit.ref}`} onClose={onClose} actions={<><button className="btn primary" onClick={() => setPrinting(true)}>Print or save as PDF</button><Link className="btn" href={routes.reportDoc(scheme, id, kind)}>Prepare or send it</Link></>}>
       <div><ReportDoc viewer scheme={scheme} id={id} kind={kind} /></div>
       {printing ? createPortal(<div id="print-root" className="print-only"><ReportDoc viewer scheme={scheme} id={id} kind={kind} /></div>, document.body) : null}
     </Modal>
@@ -82,8 +80,7 @@ function ChecklistView({ scheme, id, onClose }: { scheme: SchemeKey; id: string;
   if (!audit || !vessel) return null;
   const job = auditPrintJob(S, ix, sd.checklists.find((c) => c.id === audit.checklistId), audit, vessel, false);
   return (
-    <Modal wide title={`Checklist · ${audit.ref}`} onClose={onClose}>
-      <div className="chips"><button className="btn primary" onClick={() => pdf.print(job)}>Print or save as PDF</button><Link className="btn" href={routes.auditSheet(scheme, id)}>Fill in or review</Link></div>
+    <Modal wide title={`Checklist · ${audit.ref}`} onClose={onClose} actions={<><button className="btn primary" onClick={() => pdf.print(job)}>Print or save as PDF</button><Link className="btn" href={routes.auditSheet(scheme, id)}>Fill in or review</Link></>}>
       <PrintDocument screen S={S} ix={ix} job={job} />
       {pdf.node(S, ix)}
     </Modal>
@@ -97,8 +94,8 @@ function ApplicationView({ scheme, app: a, onClose }: { scheme: SchemeKey; app: 
     ['Company', a.company], ['Contact person', a.contact], ['Email', a.email], ['Sent through', a.source],
   ] as [string, string][] }];
   return (
-    <Modal wide title={`Application ${a.ref} · ${applicationTitle(a)}`} onClose={onClose}>
-      <div className="chips"><span className="pill neutral">{applicationStatusLabel(a.status)}</span><span className="small muted">received {fmtDate(a.received)}</span>{canOpen(user, 'applications') ? <Link className="btn sm" href={routes.applications(scheme, a.id)}>Review it</Link> : null}</div>
+    <Modal wide title={`Application ${a.ref} · ${applicationTitle(a)}`} onClose={onClose} actions={canOpen(user, 'applications') ? <Link className="btn primary" href={routes.applications(scheme, a.id)}>Review it</Link> : null}>
+      <div className="chips"><span className="pill neutral">{applicationStatusLabel(a.status)}</span><span className="small muted">received {fmtDate(a.received)}</span></div>
       <article className="doc" style={{ margin: 0, maxWidth: 'none' }}>
         {form.map((s) => (
           <section key={s.title}><h3>{s.title}</h3><table className="doc-kv"><tbody>{s.rows.map(([k, v]) => <tr key={k}><th>{k}</th><td>{v || '–'}</td></tr>)}</tbody></table></section>

@@ -1,10 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { SEVERITIES, severityLabel, questionIn, wasteStep, type SchemeKey, type Severity } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
+import { useSort, type SortValue } from '@/components/useSort';
 import { InfoTip } from '@/components/InfoTip';
+import { SectionCard } from '@/components/SectionCard';
+import { FLEET_MIN_SHIPS, type FleetAverage } from '@/lib/benchmark';
 import { BarChart } from '@/components/charts';
 import { Donut, LineChart } from '@/components/statcharts';
 import { FilterChip, ListToolbar } from '@/components/ListToolbar';
@@ -23,32 +26,20 @@ import { ghgStepOf } from './GhgFollowUp';
 type View = 'table' | 'chart';
 type Found = { qid: string; code: string; text: string; severity: Severity };
 
-export function Bars({ rows, unit = '' }: { rows: [string, number][]; unit?: string }) {
+/** Bars by name. A row with an address opens the list it counts. */
+export function Bars({ rows, unit = '' }: { rows: [name: string, n: number, href?: string][]; unit?: string }) {
   const max = Math.max(1, ...rows.map((r) => r[1]));
   if (!rows.length) return <p className="empty">Nothing in this selection.</p>;
   return (
     <div className="bars">
-      {rows.map(([k, n]) => (
-        <div key={k} className="hbar"><span className="small">{k}</span><div className="bar"><i style={{ width: `${(n / max) * 100}%` }} /></div><span className="num small">{n}{unit}</span></div>
-      ))}
+      {rows.map(([k, n, href]) => {
+        const row = <><span className="small">{k}</span><div className="bar"><i style={{ width: `${(n / max) * 100}%` }} /></div><span className="num small">{n}{unit}</span></>;
+        return href && n ? <Link key={k} className="hbar" href={href}>{row}</Link> : <div key={k} className="hbar">{row}</div>;
+      })}
     </div>
   );
 }
 
-/** Below this many scored ships the fleet average is not shown (UX spec I1): one or two ships say little about a fleet. */
-export const FLEET_MIN_SHIPS = 5;
-export interface FleetAverage { avg: number; ships: number; enough: boolean }
-/**
- * The one fleet average, used by the KPI, the selection and the benchmarking (UX spec I1): the latest score of each
- * certified ship, from its approved audits only, averaged over the ships.
- */
-export function fleetAverage(scores: { shipId: string; date: string; pct: number }[]): FleetAverage {
-  const latest = new Map<string, { date: string; pct: number }>();
-  for (const x of scores) { const had = latest.get(x.shipId); if (!had || x.date > had.date) latest.set(x.shipId, x); }
-  const pcts = [...latest.values()].map((x) => x.pct);
-  const avg = pcts.length ? Math.round(pcts.reduce((n, p) => n + p, 0) / pcts.length) : 0;
-  return { avg, ships: pcts.length, enough: pcts.length >= FLEET_MIN_SHIPS };
-}
 /** "86 %", or "Not enough data" with the reason behind an (i). */
 export function FleetValue({ fleet, unit = 'ship' }: { fleet: FleetAverage; unit?: string }) {
   if (fleet.enough) return <>{fleet.avg}%</>;
@@ -66,34 +57,43 @@ const by = <T,>(xs: T[], key: (x: T) => string) => {
   return m;
 };
 
-function Section({ title, sub, view, onView, onExport, children, tools }: { title: string; sub: string; view: View; onView: (v: View) => void; onExport?: () => void; children: ReactNode; tools?: ReactNode }) {
+function Section({ title, sub, view, onView, onExport, children, tools }: { title: string; sub: string; view: View; onView: (v: View) => void; onExport: (() => void) | null; children: ReactNode; tools?: ReactNode }) {
   return (
-    <div className="card" style={{ gridColumn: '1 / -1' }}>
-      <div className="card-h">
-        <h2 className="ph-title">{title} <InfoTip label={`About ${title}`}>{sub}</InfoTip></h2>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          {tools}
-          <div className="seg" role="group" aria-label={`${title}: view`}>
-            <button type="button" className={view === 'table' ? 'on' : ''} aria-pressed={view === 'table'} onClick={() => onView('table')}>Table</button>
-            <button type="button" className={view === 'chart' ? 'on' : ''} aria-pressed={view === 'chart'} onClick={() => onView('chart')}>Chart</button>
-          </div>
-          {onExport ? <button type="button" className="btn sm" onClick={onExport}>Export (Excel)</button> : null}
-        </div>
+    <SectionCard id={`sec-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`} title={title} tip={sub} wide onExport={onExport} tools={<>
+      {tools}
+      <div className="seg" role="group" aria-label={`${title}: view`}>
+        <button type="button" className={view === 'table' ? 'on' : ''} aria-pressed={view === 'table'} onClick={() => onView('table')}>Table</button>
+        <button type="button" className={view === 'chart' ? 'on' : ''} aria-pressed={view === 'chart'} onClick={() => onView('chart')}>Chart</button>
       </div>
-      {children}
+    </>}>{children}</SectionCard>
+  );
+}
+
+/** A table whose columns sort: each heading with the value to sort by. */
+function SortedTable<T>({ cols, rows, row }: { cols: [string, (r: T) => SortValue][]; rows: T[]; row: (r: T) => ReactNode }) {
+  const sort = useSort<T>();
+  return (
+    <div className="tablewrap" style={{ border: 0 }}>
+      <table>
+        <thead><tr>{cols.map(([h, get]) => <Fragment key={h}>{sort.th(h, get)}</Fragment>)}</tr></thead>
+        <tbody>{sort.rows(rows).map(row)}{!rows.length ? <tr><td colSpan={cols.length} className="empty">Nothing in this selection.</td></tr> : null}</tbody>
+      </table>
     </div>
   );
 }
+/** Counts per name, such as ships per GHG label. */
+const CountTable = ({ of, unit, rows }: { of: string; unit: string; rows: [string, number][] }) => (
+  <SortedTable cols={[[of, (r) => r[0]], [unit, (r) => r[1]]]} rows={rows} row={([k, n]) => <tr key={k}><td>{k}</td><td className="num">{n}</td></tr>} />
+);
 
 /**
  * Statistics to select and compare: audits by ship type, year, checklist version, audit type, score, ship and
  * certificate holder; findings by question, ship or type; how a ship's findings changed over the years; GHG labels
  * and the Ship Waste module. Each part shows as a table or a chart and exports to a file that opens in Excel.
  */
-export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
+export function StatisticsExplorer({ scheme, fleet }: { scheme: SchemeKey; fleet: FleetAverage }) {
   const { S, sd, ix, remote } = useWorkspace(scheme);
   const { ops } = useOps();
-  const certified = useMemo(() => new Set(certificates(S, ops, sd).filter((c) => c.vesselId && !c.revoked).map((c) => c.vesselId as string)), [S, ops, sd]);
   const [f, setF] = useState({ type: '', year: '', version: '', auditType: '', company: '', ship: '', min: '', max: '' });
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   const [views, setViews] = useState<Record<string, View>>({});
@@ -115,7 +115,6 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
     return [{ a, v, cl, r, found, pct: r.max ? Math.round((r.score / r.max) * 100) : 0, year: a.date.slice(0, 4), answered: new Set(Object.keys(a.answers ?? {})) }];
   }), [S, sd, ix, scheme]);
   type Row = (typeof all)[number];
-  const fleet = fleetAverage(all.filter((x) => x.a.status === 'Approved' && certified.has(x.v.id)).map((x) => ({ shipId: x.v.id, date: x.a.date, pct: x.pct })));
 
   const rows = all.filter((x) => (!f.type || x.v.type === f.type) && (!f.year || x.year === f.year) && (!f.version || x.cl.version === f.version)
     && (!f.auditType || x.a.auditType === f.auditType) && (!f.company || x.v.company === f.company) && (!f.ship || x.v.id === f.ship)
@@ -127,6 +126,7 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
 
   /* Findings grouped. */
   const keyOf = (x: Row, g: Found) => (group === 'question' ? `${g.code} ${g.text}` : group === 'ship' ? x.v.name : group === 'type' ? typeName(S, x.v.type) : group === 'company' ? x.v.company : x.year);
+  const rowKey = rows.map((x) => x.a.id).join();
   const findingRows = useMemo(() => {
     const m = new Map<string, Record<Severity, number>>();
     for (const x of rows) for (const g of x.found) {
@@ -137,7 +137,7 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
     }
     return [...m.entries()].map(([k, c]) => ({ k, c, total: SEVERITIES.reduce((n, s) => n + c[s], 0) })).sort((a, b) => b.total - a.total || a.k.localeCompare(b.k));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows.map((x) => x.a.id).join(), group]);
+  }, [rowKey, group]);
 
   /* Compliance over the years, for the selection and for the whole fleet. */
   const years = uniq(all.map((x) => x.year)).sort();
@@ -191,12 +191,6 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
   const wasteTypeRows = [...by(waste, (r) => (r.type ? typeName(S, r.type) : 'Unknown type')).entries()].map(([k, xs]) => [k, xs.length] as [string, number]).sort((a, b) => b[1] - a[1]);
   const metAvg = (() => { const issued = waste.filter((r) => r.issued); return issued.length ? Math.round((issued.reduce((n, r) => n + r.met.length, 0) / issued.length) * 10) / 10 : 0; })();
 
-  const table = (head: string[], body: ReactNode, empty: boolean, cols = head.length) => (
-    <div className="tablewrap" style={{ border: 0 }}>
-      <table><thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{body}{empty ? <tr><td colSpan={cols} className="empty">Nothing in this selection.</td></tr> : null}</tbody></table>
-    </div>
-  );
-
   return (
     <>
       <div className="card stat-select" style={{ gridColumn: '1 / -1' }}>
@@ -221,7 +215,7 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
         onExport={() => downloadCsv(name('audits'), [[S.unit, 'IMO / ENI', 'Company', 'Type', S.audit, `${S.audit} type`, 'Date', 'Checklist', 'Version', 'Result', 'Score %', 'Findings', ...SEVERITIES.map(severityLabel)], ...rows.map((x) => [x.v.name, x.v.ref, x.v.company, typeName(S, x.v.type), x.a.ref, atName(S, x.a.auditType), x.a.date, x.cl.name, x.cl.version, x.r.result, x.pct, x.found.length, ...SEVERITIES.map((s) => x.found.filter((g) => g.severity === s).length)])])}>
         {view('audits') === 'chart'
           ? <div className="stat-charts"><div><h3>Average score by year</h3><LineChart label="Average score by year" unit="%" labels={years.filter((y) => rows.some((x) => x.year === y))} series={[{ name: 'Average score', values: years.filter((y) => rows.some((x) => x.year === y)).map((y) => avg(rows.filter((x) => x.year === y))) }]} /></div><div><h3>Average score by {S.unit.toLowerCase()} type</h3><Bars unit="%" rows={[...by(rows, (x) => typeName(S, x.v.type)).entries()].map(([k, xs]) => [k, avg(xs)] as [string, number]).sort((a, b) => b[1] - a[1])} /></div></div>
-          : table([S.unit, S.audit, 'Checklist version', 'Result', 'Score', 'Findings'], rows.map((x) => (
+          : <SortedTable cols={[[S.unit, (x) => x.v.name], [S.audit, (x) => x.a.date], ['Checklist version', (x) => x.cl.version], ['Result', (x) => x.r.result], ['Score', (x) => x.pct], ['Findings', (x) => x.found.length]]} rows={rows} row={(x) => (
             <tr key={x.a.id}>
               <td><Link href={routes.vesselReport(scheme, x.v.id)} style={{ fontWeight: 600 }}>{x.v.name}</Link><div className="small muted">{typeName(S, x.v.type)} · {x.v.company}</div></td>
               <td className="small" style={{ minWidth: 200 }}><span style={{ whiteSpace: 'nowrap' }}>{x.a.ref}</span> · {atName(S, x.a.auditType)}<div className="muted">{fmtDate(x.a.date)}</div></td>
@@ -230,7 +224,7 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
               <td className="num">{x.pct}%</td>
               <td className="num">{x.found.length}</td>
             </tr>
-          )), !rows.length)}
+          )} />}
       </Section>
 
       <Section title="Findings" sub="How often each finding was raised in the selection, by severity." view={view('findings')} onView={setView('findings')}
@@ -238,44 +232,45 @@ export function StatisticsExplorer({ scheme }: { scheme: SchemeKey }) {
         onExport={() => downloadCsv(name(`findings-by-${group}`), [[group === 'question' ? 'Question' : group === 'ship' ? S.unit : group === 'type' ? 'Type' : group === 'company' ? 'Certificate holder' : 'Year', ...SEVERITIES.map(severityLabel), 'Total'], ...findingRows.map((r) => [r.k, ...SEVERITIES.map((s) => r.c[s]), r.total])])}>
         {view('findings') === 'chart'
           ? <div className="stat-charts"><div><h3>By severity</h3><Donut label="Findings by severity" rows={SEVERITIES.map((sv) => [severityLabel(sv), findingRows.reduce((n, r) => n + (r.c[sv] || 0), 0)] as [string, number])} /></div><div><h3>Most frequent, by {group === 'question' ? 'question' : group === 'ship' ? S.unit.toLowerCase() : group === 'type' ? 'type' : group === 'company' ? 'certificate holder' : 'year'}</h3><Bars rows={[...findingRows].sort((a, b) => b.total - a.total).slice(0, 10).map((r) => [r.k.length > 60 ? `${r.k.slice(0, 58)}…` : r.k, r.total])} /></div></div>
-          : table([group === 'question' ? 'Question' : group === 'ship' ? S.unit : group === 'type' ? 'Type' : group === 'company' ? 'Certificate holder' : 'Year', ...SEVERITIES.map(severityLabel), 'Total'], findingRows.map((r) => (
+          : <SortedTable cols={[[group === 'question' ? 'Question' : group === 'ship' ? S.unit : group === 'type' ? 'Type' : group === 'company' ? 'Certificate holder' : 'Year', (r) => r.k], ...SEVERITIES.map((s): [string, (r: (typeof findingRows)[number]) => SortValue] => [severityLabel(s), (r) => r.c[s]]), ['Total', (r) => r.total]]} rows={findingRows} row={(r) => (
             <tr key={r.k}><td className="small">{r.k}</td>{SEVERITIES.map((s) => <td key={s} className="num">{r.c[s] || ''}</td>)}<td className="num" style={{ fontWeight: 600 }}>{r.total}</td></tr>
-          )), !findingRows.length)}
+          )} />}
       </Section>
 
-      <Section title="Compliance over the years" sub="Findings per audit each year, and the share of findings that were fixed by the next audit of the same ship: the selection against the whole Green Award fleet." view={view('years')} onView={setView('years')}
-        onExport={() => downloadCsv(name('compliance-by-year'), [['Year', `${S.audits} (selection)`, 'Findings (selection)', 'Findings per audit (selection)', 'Fixed by the next audit (selection)', `${S.audits} (fleet)`, 'Findings per audit (fleet)', 'Fixed by the next audit (fleet)'], ...years.map((y) => { const s = perYear(rows, y), a = perYear(all, y); return [y, s.audits, s.findings, s.per, fixedShare(rows, y), a.audits, a.per, fixedShare(all, y)]; })])}>
+      <Section title="Compliance over the years" sub={`Findings per ${S.audit.toLowerCase()} each year, and the share of findings that were fixed by the next ${S.audit.toLowerCase()} of the same ${S.unit.toLowerCase()}: the selection against the whole Green Award fleet.`} view={view('years')} onView={setView('years')}
+        onExport={() => downloadCsv(name('compliance-by-year'), [['Year', `${S.audits} (selection)`, 'Findings (selection)', `Findings per ${S.audit.toLowerCase()} (selection)`, `Fixed by the next ${S.audit.toLowerCase()} (selection)`, `${S.audits} (fleet)`, `Findings per ${S.audit.toLowerCase()} (fleet)`, `Fixed by the next ${S.audit.toLowerCase()} (fleet)`], ...years.map((y) => { const s = perYear(rows, y), a = perYear(all, y); return [y, s.audits, s.findings, s.per, fixedShare(rows, y), a.audits, a.per, fixedShare(all, y)]; })])}>
         {view('years') === 'chart'
           ? <div className="stat-charts"><div><h3>Findings per {S.audit.toLowerCase()}</h3><LineChart label={`Findings per ${S.audit.toLowerCase()}`} labels={years} series={[...(selection ? [{ name: 'Selection', values: years.map((y) => (perYear(rows, y).audits ? perYear(rows, y).per : null)) }] : []), { name: 'Whole fleet', values: years.map((y) => (perYear(all, y).audits ? perYear(all, y).per : null)) }]} /></div></div>
-          : table(['Year', S.audits, 'Findings', 'Per audit', 'Fixed by next audit', 'Fleet: per audit', 'Fleet: fixed'], years.map((y) => { const s = perYear(rows, y), a = perYear(all, y); return (
+          : <SortedTable cols={[['Year', (y) => y], [S.audits, (y) => perYear(rows, y).audits], ['Findings', (y) => perYear(rows, y).findings], [`Per ${S.audit.toLowerCase()}`, (y) => perYear(rows, y).per], [`Fixed by next ${S.audit.toLowerCase()}`, (y) => parseInt(fixedShare(rows, y))], [`Fleet: per ${S.audit.toLowerCase()}`, (y) => perYear(all, y).per], ['Fleet: fixed', (y) => parseInt(fixedShare(all, y))]]} rows={years} row={(y) => { const s = perYear(rows, y), a = perYear(all, y); return (
             <tr key={y}><td style={{ fontWeight: 600 }}>{y}</td><td className="num">{s.audits}</td><td className="num">{s.findings}</td><td className="num">{s.per}</td><td className="num">{fixedShare(rows, y)}</td><td className="num muted">{a.per}</td><td className="num muted">{fixedShare(all, y)}</td></tr>
-          ); }), !years.length)}
+          ); }} />}
       </Section>
 
-      <Section title={`Evolution of one ${S.unit.toLowerCase()}`} sub={`Each finding the ${S.unit.toLowerCase()} had, audit by audit: for example a minor finding on a question in one year that was fixed the next.`} view={view('evo')} onView={setView('evo')}
+      <Section title={`Evolution of one ${S.unit.toLowerCase()}`} sub={`Each finding the ${S.unit.toLowerCase()} had, ${S.audit.toLowerCase()} by ${S.audit.toLowerCase()}: for example a minor finding on a question in one year that was fixed the next.`} view={view('evo')} onView={setView('evo')}
         tools={<select className="input" aria-label={`${S.unit} for the evolution`} value={evoId} onChange={(e) => setEvoShip(e.target.value)} style={{ width: 'auto' }}>{shipsWithHistory.map((v) => <option key={v.id} value={v.id}>{v.name} ({all.filter((x) => x.v.id === v.id).length})</option>)}</select>}
-        onExport={evoAudits.length ? () => downloadCsv(name(`evolution-${S.vessels.find((v) => v.id === evoId)?.name ?? evoId}`), [['Code', 'Question', ...evoAudits.map((x) => `${x.year} ${atName(S, x.a.auditType)}`), 'Outcome'], ...evoQuestions.map((g) => [g.code, g.text, ...evoAudits.map((x) => cell(x, g.qid)), outcome(g.qid).t])]) : undefined}>
+        onExport={evoAudits.length ? () => downloadCsv(name(`evolution-${S.vessels.find((v) => v.id === evoId)?.name ?? evoId}`), [['Code', 'Question', ...evoAudits.map((x) => `${x.year} ${atName(S, x.a.auditType)}`), 'Outcome'], ...evoQuestions.map((g) => [g.code, g.text, ...evoAudits.map((x) => cell(x, g.qid)), outcome(g.qid).t])]) : null}>
         {!evoAudits.length ? <p className="empty">No {S.unit.toLowerCase()} in this selection has a result yet.</p>
           : view('evo') === 'chart'
             ? <div style={{ padding: '12px 16px', maxWidth: 720 }}><h3 className="small muted" style={{ margin: '0 0 6px' }}>Findings per {S.audit.toLowerCase()}</h3><BarChart label="Findings" data={evoAudits.map((x) => x.found.length)} labels={evoAudits.map((x) => `${x.year} ${atName(S, x.a.auditType).replace(/ (ship )?survey| audit| inspection/i, '')}`)} tip={(i) => <><b>{fmtDate(evoAudits[i].a.date)}</b><br />{atName(S, evoAudits[i].a.auditType)} · {evoAudits[i].pct}%<br />{evoAudits[i].found.length} findings</>} /></div>
-            : table(['Question', ...evoAudits.map((x) => `${x.year} · ${atName(S, x.a.auditType)} (${x.pct}%)`), 'Outcome'], evoQuestions.map((g) => { const o = outcome(g.qid); return (
+            : <SortedTable cols={[['Question', (g) => g.code], ...evoAudits.map((x): [string, (g: Found) => SortValue] => [`${x.year} · ${atName(S, x.a.auditType)} (${x.pct}%)`, (g) => cell(x, g.qid)]), ['Outcome', (g) => outcome(g.qid).t]]} rows={evoQuestions} row={(g) => { const o = outcome(g.qid); return (
               <tr key={g.qid}><td className="small"><b>{g.code}</b> {g.text}</td>{evoAudits.map((x) => <td key={x.a.id} className="small">{cell(x, g.qid)}</td>)}<td><span className={`pill ${o.tone}`}>{o.t}</span></td></tr>
-            ); }), !evoQuestions.length, evoAudits.length + 2)}
+            ); }} />}
       </Section>
 
-      <Section title="GHG labels" sub={`The GHG labels on the ${S.units.toLowerCase()} certificates in force, and where each ship stands in the GHG follow-up.`} view={view('ghg')} onView={setView('ghg')}
+      {/* Inland certificates have a level and a Platinum label instead. */}
+      {scheme === 'sea' ? <Section title="GHG labels" sub={`The GHG labels on the ${S.units.toLowerCase()} certificates in force, and where each ship stands in the GHG follow-up.`} view={view('ghg')} onView={setView('ghg')}
         onExport={() => downloadCsv(name('ghg-labels'), [['GHG label', `${S.units}`], ...labelRows, [], ['GHG follow-up', `${S.units}`], ...stepRows])}>
         {view('ghg') === 'chart'
           ? <div className="stat-charts"><div><h3>Labels</h3><Donut label="GHG labels" rows={labelRows} /></div><div><h3>Follow-up</h3><Donut label="GHG follow-up" rows={stepRows} /></div></div>
-          : <div className="dash">{table(['GHG label', S.units], labelRows.map(([k, n]) => <tr key={k}><td>{k}</td><td className="num">{n}</td></tr>), !labelRows.length)}{table(['GHG follow-up', S.units], stepRows.map(([k, n]) => <tr key={k}><td>{k}</td><td className="num">{n}</td></tr>), !stepRows.length)}</div>}
-      </Section>
+          : <div className="dash"><CountTable of="GHG label" unit={S.units} rows={labelRows} /><CountTable of="GHG follow-up" unit={S.units} rows={stepRows} /></div>}
+      </Section> : null}
 
       {scheme === 'sea' ? (
         <Section title="Ship Waste module" sub={`${waste.length} ships in the module. Issued reports meet on average ${metAvg} of the ten criteria.`} view={view('waste')} onView={setView('waste')}
           onExport={() => downloadCsv(name('ship-waste'), [['Where it stands', 'Ships'], ...wasteRows, [], ['Publication', 'Ships'], ...consentRows, [], ['Ship type', 'Ships'], ...wasteTypeRows])}>
           {view('waste') === 'chart'
             ? <div className="stat-charts"><div><h3>Where it stands</h3><Donut label="Where it stands" rows={wasteRows} /></div><div><h3>Publication</h3><Donut label="Publication" rows={consentRows} /></div><div><h3>Ship type</h3><Bars rows={wasteTypeRows} /></div></div>
-            : <div className="dash">{table(['Where it stands', 'Ships'], wasteRows.map(([k, n]) => <tr key={k}><td>{k}</td><td className="num">{n}</td></tr>), !wasteRows.length)}{table(['Publication', 'Ships'], consentRows.map(([k, n]) => <tr key={k}><td>{k}</td><td className="num">{n}</td></tr>), false)}{table(['Ship type', 'Ships'], wasteTypeRows.map(([k, n]) => <tr key={k}><td>{k}</td><td className="num">{n}</td></tr>), !wasteTypeRows.length)}</div>}
+            : <div className="dash"><CountTable of="Where it stands" unit="Ships" rows={wasteRows} /><CountTable of="Publication" unit="Ships" rows={consentRows} /><CountTable of="Ship type" unit="Ships" rows={wasteTypeRows} /></div>}
         </Section>
       ) : null}
     </>

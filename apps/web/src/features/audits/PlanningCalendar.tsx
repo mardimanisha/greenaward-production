@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Audit, SchemeKey } from '@gaf/checklist-schema';
+import { Person } from '@/components/Person';
 import { attends, can } from '@/lib/access';
 import type { ApiAudit } from '@/lib/api-data';
 import { availabilityOn, leaveOf } from '@/lib/availability';
@@ -223,7 +224,7 @@ export function PlanningCalendar({ scheme, people, proposals, shared }: { scheme
           })}</tr></thead>
           <tbody>
             {people.map((p) => (
-              <tr key={p}><th className="who">{p}{p === user.name ? <span className="small muted"> (you)</span> : null}</th>{dates.map((d) => {
+              <tr key={p}><th className="who"><Person name={p} label={<>{p}{p === user.name ? <span className="small muted"> (you)</span> : null}</>} /></th>{dates.map((d) => {
                 const wd = new Date(`${d}T00:00:00Z`).getUTCDay();
                 return <td key={d} className={`${wd === 0 || wd === 6 ? 'we' : ''}${d === TODAY ? ' today' : ''}`}>{cell(p, d)}</td>;
               })}</tr>

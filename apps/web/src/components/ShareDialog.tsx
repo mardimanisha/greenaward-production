@@ -44,12 +44,9 @@ export function ShareDialog({ vesselId, vesselName, what, onClose, onSent }: {
 
   const label = REPORT_LABEL[what];
   return (
-    <Modal title={`Share the ${label} of ${vesselName}`} onClose={onClose}>
+    <Modal title={`Share the ${label} of ${vesselName}`} tip={<>The client gets an email with the {label} as a table and the same figures attached as a spreadsheet (CSV). Replies come to you.
+          {what === 'benchmark' ? ' Other vessels are not named.' : ''}</>} onClose={onClose}>
       <form onSubmit={send} style={{ display: 'grid', gap: 14 }}>
-        <p className="small muted" style={{ margin: 0 }}>
-          The client gets an email with the {label} as a table and the same figures attached as a spreadsheet (CSV). Replies come to you.
-          {what === 'benchmark' ? ' Other vessels are not named.' : ''}
-        </p>
         <fieldset className="af-group">
           <legend>Send to</legend>
           {list === null ? <p className="small muted">Loading contacts…</p>
@@ -72,7 +69,7 @@ export function ShareDialog({ vesselId, vesselName, what, onClose, onSent }: {
         {error ? <div className="pill bad" role="alert" style={{ justifySelf: 'start' }}>{error}</div> : null}
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="submit" className="btn primary" disabled={busy || !to.length}>{busy ? 'Sending…' : !to.length ? 'Choose a recipient' : `Email to ${to.length} ${to.length === 1 ? 'person' : 'people'}`}</button>
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn cancel" onClick={onClose}>Cancel</button>
         </div>
       </form>
     </Modal>

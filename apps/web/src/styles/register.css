@@ -130,3 +130,22 @@
 .co-ships .sub{display:block;font-size:12px;color:var(--muted)}
 @media (max-width:640px){.co-table.ww-table{min-width:560px}.co-toolbar{flex-wrap:wrap}.co-toolbar .seg{max-width:100%;overflow-x:auto}.co-search{flex-basis:100%;max-width:none}}
 @media (max-width:720px){.co-dl{grid-template-columns:1fr}.co-dl > div:nth-last-child(2){border-bottom:1px solid var(--line-2)}.co-pager{justify-content:space-between}}
+
+/* red star after the label of a field that has to be filled in */
+.req{color:var(--bad);margin-left:3px;font-weight:700}
+/* ship form: the sections of the application form */
+.sf-wide{grid-column:1/-1}
+.sf-sub{margin:4px 0 -4px;font-size:14px}
+.sf-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sf-choice{border:0;margin:0;padding:0;min-width:0}
+.sf-choice legend{float:left;width:100%;padding:0;font-size:12.5px;font-weight:600;color:var(--muted)}
+.sf-options{clear:both;display:flex;flex-wrap:wrap;gap:6px 18px;padding:5px 0}
+.sf-options label{display:inline-flex;gap:7px;align-items:center;cursor:pointer;color:var(--ink);font-weight:400;font-size:14px}
+.sf-engines .input{min-width:96px;padding:5px 9px}
+.sf-left{align-self:center;order:3}
+@media (max-width:640px){.sf-three{grid-template-columns:minmax(0,1fr)}}
+/* a wide table scrolls in its own box and does not make the panel wider than the screen */
+.drawer{grid-template-columns:minmax(0,1fr)}
+/* the name and Close of a side panel stay in view while it scrolls */
+.drawer-head.stay{position:sticky;top:-22px;z-index:3;background:var(--bg);margin:-22px 0 0;padding:16px 0 10px}
+.drawer-head.stay .btn{flex:none}

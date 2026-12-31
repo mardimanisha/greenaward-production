@@ -1,7 +1,9 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import { useState, type FormEvent } from 'react';
 import { elementCode as codeInSection, elKey, isElementNumber, nextLetterCode, nextRequirementCode, sectionNumberError, type Element, type Question, type RequirementType, type Scope, type Section } from '@gaf/checklist-schema';
+import { FieldTip, InfoTip } from '@/components/InfoTip';
 import { useDialog } from '@/components/use-dialog';
 import type { WorkspaceProps } from '@/lib/platform';
 import { checklistsUsing, type QuestionUpdate } from '@/lib/checklists';
@@ -24,7 +26,7 @@ export function TagPicker({ value, onChange, known }: { value: string[]; onChang
         <input className="input" id="ftag" placeholder="Add your own tag" value={nv} onChange={(e) => setNv(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(nv); } }} />
         <button type="button" className="btn sm" onClick={() => add(nv)}>Add</button>
       </div>
-      <span className="hint">Tags group requirements, for example by hardware or documentation, and can be used to filter the question bank.</span>
+      <FieldTip>Tags group requirements, for example by hardware or documentation, and can be used to filter the question bank.</FieldTip>
     </div>
   );
 }
@@ -50,7 +52,7 @@ export function InterviewPicker({ value, onChange, known, inherited, office }: {
         <input className="input" id="fiv" placeholder={office ? 'Add another department' : 'Add another crew role'} value={nv} onChange={(e) => setNv(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
         <button type="button" className="btn sm" onClick={add}>Add</button>
       </div>
-      <span className="hint">{own ? `The ${office ? 'auditor' : 'surveyor'} asks this question to ${value.join(', ')}.` : inherited.length ? `Asked to the element’s interviewees: ${inherited.join(', ')}. Pick ${office ? 'departments' : 'roles'} to ask this question to someone else.` : `The element names no one to interview. Pick who this question is asked to.`}</span>
+      <FieldTip>{own ? `The ${office ? 'auditor' : 'surveyor'} asks this question to ${value.join(', ')}.` : inherited.length ? `Asked to the element’s interviewees: ${inherited.join(', ')}. Pick ${office ? 'departments' : 'roles'} to ask this question to someone else.` : `The element names no one to interview. Pick who this question is asked to.`}</FieldTip>
     </div>
   );
 }
@@ -67,7 +69,7 @@ function SubElementField({ id, value, onChange, options, newName, onNewName }: {
           <option value="__new">New element…</option>
         </select>
       </div>
-      {value === '__new' ? <div className="field"><label htmlFor={`${id}-new`}>Element name</label><input className="input" id={`${id}-new`} value={newName} onChange={(e) => onNewName(e.target.value)} placeholder="e.g. Alternative fuels" /></div> : null}
+      {value === '__new' ? <div className="field"><label htmlFor={`${id}-new`}>Element name<Req /></label><input className="input" id={`${id}-new`} aria-required="true" value={newName} onChange={(e) => onNewName(e.target.value)} placeholder="e.g. Alternative fuels" /></div> : null}
     </>
   );
 }
@@ -190,10 +192,7 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
   return (
     <div className="drawer-back" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <form className={`drawer ws-${S.key}`} onSubmit={submit} role="dialog" aria-modal="true" aria-label={title} ref={box}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2>{title}</h2><button type="button" className="btn sm ghost" onClick={onClose}>Close</button></div>
-        {editing ? (
-          <div className="notice small">Section and element stay as they are, so the code does not change. {using.length ? 'A published version keeps its wording; the checklists below get a new version with your change.' : 'Published checklists keep the wording they were published with; new checklists use this version.'}</div>
-        ) : null}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2 className="ph-title">{title}{editing ? <InfoTip label="About changing a requirement">Section and element stay as they are, so the code does not change. {using.length ? 'A published version keeps its wording; the checklists below get a new version with your change.' : 'Published checklists keep the wording they were published with; new checklists use this version.'}</InfoTip> : null}</h2><button type="button" className="btn sm ghost" onClick={onClose}>Close</button></div>
         {sea && !editing ? (
           <>
             <div className="field"><label>Used in</label>
@@ -214,9 +213,9 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
             </div>
             {sectionCode === '__new' ? (
               <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 8 }}>
-                <div className="field"><label htmlFor="fnsc">Code</label><input className="input" id="fnsc" value={newSecCode} onChange={(e) => setNewSecCode(e.target.value)} placeholder={!sea ? 'e.g. B80' : type === 'basic' ? 'e.g. 600' : type === 'visual' ? 'e.g. 8600' : 'e.g. 1900'} aria-invalid={!!secError} /></div>
-                <div className="field"><label htmlFor="fnsn">Section name</label><input className="input" id="fnsn" value={newSecName} onChange={(e) => setNewSecName(e.target.value)} /></div>
-                {sea && type !== 'visual' ? <span className="hint" style={{ gridColumn: '1 / -1', color: secError ? 'var(--bad)' : undefined }}>{secError ?? (type === 'basic' ? 'Basic sections use a number up to 999.' : 'Ranking sections use a number from 1000.')}</span> : null}
+                <div className="field"><label htmlFor="fnsc">Code<Req /></label><input className="input" id="fnsc" aria-required="true" value={newSecCode} onChange={(e) => setNewSecCode(e.target.value)} placeholder={!sea ? 'e.g. B80' : type === 'basic' ? 'e.g. 600' : type === 'visual' ? 'e.g. 8600' : 'e.g. 1900'} aria-invalid={!!secError} /></div>
+                <div className="field"><label htmlFor="fnsn">Section name<Req /></label>{sea && type !== 'visual' ? <FieldTip>{type === 'basic' ? 'Basic sections use a number up to 999.' : 'Ranking sections use a number from 1000.'}</FieldTip> : null}<input className="input" id="fnsn" aria-required="true" value={newSecName} onChange={(e) => setNewSecName(e.target.value)} /></div>
+                {sea && type !== 'visual' && secError ? <span className="pill bad" role="alert" style={{ gridColumn: '1 / -1', justifySelf: 'start', whiteSpace: 'normal' }}>{secError}</span> : null}
               </div>
             ) : null}
             {!sea && !newSection ? <SubElementField id="fsub" value={subEl} onChange={setSubEl} options={subElements} newName={newSubEl} onNewName={setNewSubEl} /> : null}
@@ -229,9 +228,8 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
                 </div>
                 {elementCode === '__new' ? (
                   <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 8 }}>
-                    <div className="field"><label htmlFor="fnc">Number</label><input className="input" id="fnc" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="e.g. 2" /></div>
-                    <div className="field"><label htmlFor="fnn">Element name</label><input className="input" id="fnn" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
-                    <span className="hint" style={{ gridColumn: '1 / -1' }}>The number counts inside this section only: other sections can use the same one.</span>
+                    <div className="field"><label htmlFor="fnc">Number<Req /></label><FieldTip>The number counts inside this section only: other sections can use the same one.</FieldTip><input className="input" id="fnc" aria-required="true" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="e.g. 2" /></div>
+                    <div className="field"><label htmlFor="fnn">Element name<Req /></label><input className="input" id="fnn" aria-required="true" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
                   </div>
                 ) : null}
               </>
@@ -239,12 +237,12 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
           </>
         ) : null}
         {!editing ? (
-          <div className="notice small" aria-live="polite">{codeNow ? <>Code: <b className="mono">{codeNow}</b>. </> : null}{sea ? 'Section, then element, then requirement: 600.2.1 is section 600, element 2, requirement 1. Elements from GAF’s own checklists keep their code, such as 1200.' : 'The section and its next free letter.'}</div>
+          <div className="notice small" aria-live="polite">{codeNow ? <>Code: <b className="mono">{codeNow}</b> </> : 'Code '}<InfoTip label="About the code">{sea ? 'Section, then element, then requirement: 600.2.1 is section 600, element 2, requirement 1. Elements from GAF’s own checklists keep their code, such as 1200.' : 'The section and its next free letter.'}</InfoTip></div>
         ) : null}
         {editing && !sea ? <SubElementField id="fsub" value={subEl} onChange={setSubEl} options={subElements} newName={newSubEl} onNewName={setNewSubEl} /> : null}
-        <div className="field"><label htmlFor="ft">Requirement (required)</label><textarea className="input" id="ft" value={text} onChange={(e) => setText(e.target.value)} /></div>
+        <div className="field"><label htmlFor="ft">Requirement<Req /></label><textarea className="input" id="ft" aria-required="true" value={text} onChange={(e) => setText(e.target.value)} /></div>
         <div className="field"><label htmlFor="fint">Question interpretation</label><textarea className="input" id="fint" value={interpretation} onChange={(e) => setInterpretation(e.target.value)} aria-describedby="fint-h" />
-          <span className="hint" id="fint-h">What the {qScope === 'office' ? 'auditor' : S.person.toLowerCase()} has to check, or how to read the question. Shown under it on the {S.audit.toLowerCase()} sheet.</span></div>
+          <FieldTip id="fint-h">What the {qScope === 'office' ? 'auditor' : S.person.toLowerCase()} has to check, or how to read the question. Shown under it on the {S.audit.toLowerCase()} sheet.</FieldTip></div>
         {!sea || type === 'ranking' ? <div className="field"><label htmlFor="fpt">Points</label><input className="input num" style={{ maxWidth: 120 }} type="number" min={0} id="fpt" value={points} onChange={(e) => setPoints(e.target.value)} /></div> : null}
         {sea && type === 'visual' ? <div className="field"><label htmlFor="fg">Inspection focus</label><textarea className="input" id="fg" value={guidance} onChange={(e) => setGuidance(e.target.value)} /></div> : null}
         <div className="field"><label>Applies to</label>
@@ -263,12 +261,12 @@ export function QuestionForm({ ws, editing, onClose, onSave }: {
             ))}
             {updating.length ? (
               <div className="field"><label htmlFor="fq-from">New version replaces the old one on</label><input className="input" type="date" id="fq-from" min={TODAY} value={from} onChange={(e) => { setFrom(e.target.value); setError(''); }} />
-                <span className="hint">Until that date the old version stays in use. {S.audits} already planned keep their version. Several changes for the same date go into one new version.</span></div>
-            ) : <span className="hint">The checklists keep the old wording. The next version you make in the checklist builder uses the new one.</span>}
+                <FieldTip>Until that date the old version stays in use. {S.audits} already planned keep their version. Several changes for the same date go into one new version.</FieldTip></div>
+            ) : <InfoTip label="About the wording">The checklists keep the old wording. The next version you make in the checklist builder uses the new one.</InfoTip>}
           </fieldset>
         ) : null}
         {error ? <div className="pill bad" role="alert" style={{ justifySelf: 'start' }}>{error}</div> : null}
-        <div style={{ display: 'flex', gap: 8 }}><button type="submit" className="btn primary">{editing ? 'Save changes' : 'Add to question bank'}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
+        <div style={{ display: 'flex', gap: 8 }}><button type="submit" className="btn primary">{editing ? 'Save changes' : 'Add to question bank'}</button><button type="button" className="btn cancel" onClick={onClose}>Cancel</button></div>
       </form>
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { Question, Scope } from '@gaf/checklist-schema';
+import { InfoTip } from '@/components/InfoTip';
 import { Modal } from '@/components/Modal';
 import { inMatrix } from '@/lib/assignments';
 import type { WorkspaceProps } from '@/lib/platform';
@@ -131,13 +132,13 @@ export function BankLists({ ws, until, onClose }: { ws: WorkspaceProps; until: s
   const tabs: [List, string][] = [['types', `${S.unit} types`], ['tags', 'Tags'], ...(sea ? [['roles', 'Interview'] as [List, string]] : [])];
 
   return (
-    <Modal title="Edit lists" onClose={onClose}>
+    <Modal title="Edit lists" onClose={onClose} actions={null}>
       <div className="seg" role="group" aria-label="List">
         {tabs.map(([id, n]) => <button type="button" key={id} className={list === id ? 'on' : ''} aria-pressed={list === id} onClick={() => setList(id)}>{n}</button>)}
       </div>
       {list === 'types' ? (
         <>
-          <p className="small muted">The {unit} types a requirement can apply to. The register, the checklist builder and the assignment matrix use the same list.</p>
+          <InfoTip label="About this list">The {unit} types a requirement can apply to. The register, the checklist builder and the assignment matrix use the same list.</InfoTip>
           <AddRow label={`New ${unit} type`} taken={S.shipTypes.map((t) => t.name)} onAdd={addType} />
           <ul className="bl">
             {S.shipTypes.map((t) => (
@@ -150,7 +151,7 @@ export function BankLists({ ws, until, onClose }: { ws: WorkspaceProps; until: s
       ) : null}
       {list === 'tags' ? (
         <>
-          <p className="small muted">Correct a tag here and it changes on every requirement that has it.</p>
+          <InfoTip label="About tags">Correct a tag here and it changes on every requirement that has it.</InfoTip>
           <AddRow label="New tag" taken={tags} onAdd={(v) => { update((d) => ({ ...d, tagList: [...tagsOf(d), v] })); toast(`Added the tag ${v}.${until}`); }} />
           <ul className="bl">
             {tags.map((t) => (
@@ -162,7 +163,7 @@ export function BankLists({ ws, until, onClose }: { ws: WorkspaceProps; until: s
       ) : null}
       {list === 'roles' ? (
         <>
-          <p className="small muted">Who the questions are asked to: departments in the office, crew roles on board. A change here reaches every element and requirement of that kind.</p>
+          <InfoTip label="About interviews">Who the questions are asked to: departments in the office, crew roles on board. A change here reaches every element and requirement of that kind.</InfoTip>
           <div className="seg" role="group" aria-label="Interview list">
             {S.scopes.map((s) => <button type="button" key={s.id} className={scope === s.id ? 'on' : ''} aria-pressed={scope === s.id} onClick={() => setScope(s.id)}>{s.name}</button>)}
           </div>

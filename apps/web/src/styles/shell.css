@@ -24,9 +24,6 @@ button.ws-badge:hover{border-color:var(--brand)}
 .badge{min-width:22px;height:20px;padding:0 6px;border-radius:6px;font-size:11.5px;font-family:var(--f-mono);display:inline-grid;place-items:center;color:var(--muted)}
 .badge.bad{background:var(--bad-tint);color:var(--bad)}
 .badge.warn{background:var(--warn-tint);color:var(--warn)}
-.side-foot{margin-top:auto;display:grid;gap:6px;border-top:1px solid var(--line);padding-top:10px;position:relative}
-.side-foot a.pub{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;color:var(--muted);text-decoration:none;font-size:13.5px;border-radius:8px}
-.side-foot a.pub:hover{background:var(--nav-active);color:var(--ink)}
 .user{display:flex;align-items:center;gap:10px;padding:6px;border-radius:10px;border:0;background:transparent;text-align:left;flex:1;min-width:0}
 .user:hover{background:var(--nav-active)}
 .avatar{width:36px;height:36px;border-radius:50%;background:var(--surface-2);border:1px solid var(--line);display:grid;place-items:center;font-size:12.5px;font-weight:600;flex:none}
@@ -42,9 +39,8 @@ button.ws-badge:hover{border-color:var(--brand)}
 .menu button:hover{background:var(--nav-active)}
 .menu.pop{left:auto;right:0;bottom:auto;top:calc(100% + 8px);width:330px;max-width:calc(100vw - 32px)}
 .menu.pop button{display:grid;gap:2px}
-.collapsed .lbl,.collapsed .grp,.collapsed .ws-badge div,.collapsed .logo-row .t,.collapsed .badge,.collapsed .user > div,.collapsed .side-foot a.pub span{display:none}
-.collapsed .side a.nav,.collapsed .ws-badge,.collapsed .logo-row,.collapsed .side-foot a.pub{justify-content:center}
-.collapsed .side-foot > div{flex-direction:column}
+.collapsed .lbl,.collapsed .grp,.collapsed .ws-badge div,.collapsed .logo-row .t,.collapsed .badge,.collapsed .user > div{display:none}
+.collapsed .side a.nav,.collapsed .ws-badge,.collapsed .logo-row{justify-content:center}
 .collapsed .user{flex:none}
 .main{min-width:0;display:flex;flex-direction:column}
 .topbar{display:flex;align-items:center;gap:12px;padding-block:12px;padding-left:max(28px,env(safe-area-inset-left,0px));padding-right:max(28px,env(safe-area-inset-right,0px));border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:6;box-shadow:inset 0 2px 0 var(--brand)}
@@ -85,7 +81,6 @@ button.ws-badge:hover{border-color:var(--brand)}
 .side a.nav.on{background:color-mix(in srgb,var(--brand) 22%,var(--side-bg));color:var(--ink);font-weight:700;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand) 35%,transparent)}
 .side a.nav.on .ico{color:var(--brand-ink)}
 .side a.nav.on::before{background:var(--brand)}
-.side .side-foot{border-top-color:var(--side-line)}
 h1,h2,h3{letter-spacing:-.005em}
 
 /* mobile drawer controls */
@@ -140,8 +135,6 @@ main.page:focus{outline:none}
 
 /* ---- Shared UI kit (UX implementation spec, Dec 2026) ---- */
 /* Page header: breadcrumb above the title, help behind an (i), one status line */
-.ph-crumb{font-size:13px;color:var(--muted);margin-bottom:4px}
-.ph-crumb b{color:var(--ink);font-weight:600}
 .ph-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ph-status{color:var(--muted);margin-top:4px;font-size:14px}
 .ph-status b{color:var(--ink)}
@@ -150,8 +143,10 @@ main.page:focus{outline:none}
 .infotip{position:relative;display:inline-flex;vertical-align:middle}
 .infotip-btn{border:0;background:transparent;color:var(--muted);padding:3px;border-radius:50%;display:grid;place-items:center}
 .infotip-btn:hover,.infotip-btn[aria-expanded=true]{color:var(--brand-ink);background:var(--nav-active)}
-.infotip-pop{position:absolute;top:calc(100% + 6px);left:-8px;z-index:40;width:max-content;max-width:min(380px,80vw);background:#0b2340;color:#fff;font-size:13px;font-weight:400;line-height:1.45;letter-spacing:0;text-transform:none;padding:9px 12px;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.25);white-space:normal;text-align:left}
-.infotip-pop.end{left:auto;right:-8px}
+.infotip-pop{position:fixed;top:0;left:0;z-index:80;width:max-content;max-width:min(380px,80vw);background:#0b2340;color:#fff;font-size:13px;font-weight:400;line-height:1.45;letter-spacing:0;text-transform:none;padding:9px 12px;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.25);white-space:normal;text-align:left}
+.field:has(>.field-tip){position:relative}
+.field-tip{position:absolute;top:-2px;right:0}
+.menu.pop.bell-list{max-height:min(480px,70vh);overflow-y:auto}
 [data-theme=dark] .infotip-pop{background:#e8eef6;color:#0b2340}
 /* List toolbar */
 .list-toolbar{gap:8px 10px}

@@ -1,6 +1,8 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import { useState } from 'react';
+import { useSort } from '@/components/useSort';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import type { ContactInfo, ContactInput } from '@/lib/api-data';
 
@@ -44,6 +46,7 @@ export function VesselContacts({ title, contacts, fallback, canEdit, busy, embed
     setEditing(null);
   };
 
+  const sort = useSort<ContactInfo>();
   return (
     <div className={embedded ? undefined : 'card'} style={embedded ? { display: 'grid', gap: 12, borderTop: '1px solid var(--line)', paddingTop: 12 } : { padding: 18, display: 'grid', gap: 12, marginBottom: 14 }} role="group" aria-label={`Contacts for ${title}`}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -57,9 +60,9 @@ export function VesselContacts({ title, contacts, fallback, canEdit, busy, embed
       {contacts.length ? (
         <div className="tablewrap">
           <table>
-            <thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Phone</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr>{sort.th('Name', (c) => c.name)}{sort.th('Role', (c) => c.role)}{sort.th('Email', (c) => c.email)}{sort.th('Phone', (c) => c.phone)}<th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
-              {contacts.map((c) => (
+              {sort.rows(contacts).map((c) => (
                 <tr key={c.id}>
                   <td style={{ fontWeight: 600 }}>{c.name} {c.main ? <span className="pill good">Main</span> : null}</td>
                   <td>{c.role ?? ''}</td><td>{c.email}</td><td className="small">{c.phone ?? ''}</td>
@@ -86,14 +89,14 @@ export function VesselContacts({ title, contacts, fallback, canEdit, busy, embed
       {editing !== null ? (
         <div style={{ display: 'grid', gap: 10 }}>
           <div className="rg-two">
-            <div className="field"><label htmlFor="vc-name">Name (required)</label><input className="input" id="vc-name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></div>
+            <div className="field"><label htmlFor="vc-name">Name<Req /></label><input className="input" id="vc-name" aria-required="true" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></div>
             <div className="field"><label htmlFor="vc-role">Role</label><input className="input" id="vc-role" placeholder="Master, Technical superintendent…" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value })} /></div>
-            <div className="field"><label htmlFor="vc-email">Email{emailOptional ? '' : ' (required)'}</label><input className="input" id="vc-email" type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></div>
+            <div className="field"><label htmlFor="vc-email">Email{emailOptional ? null : <Req />}</label><input className="input" id="vc-email" aria-required={!emailOptional} type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></div>
             <div className="field"><label htmlFor="vc-phone">Phone</label><input className="input" id="vc-phone" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} /></div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn" onClick={() => setEditing(null)}>Cancel</button>
             <button className="btn primary" disabled={!valid || busy} onClick={submit}>{editing === 'new' ? 'Add contact' : 'Save contact'}</button>
+            <button className="btn cancel" onClick={() => setEditing(null)}>Cancel</button>
             {!valid ? <span className="hint" style={{ alignSelf: 'center' }}>{emailOptional ? 'Enter a name to save. The email address may stay empty.' : 'Enter a name and an email address to save.'}</span> : null}
           </div>
         </div>

@@ -5,9 +5,9 @@ import { Icon } from './Icon';
 
 /**
  * A filter dropdown in which several options can be ticked, styled like FilterSelect ("Due: This month + Next month").
- * Nothing ticked means `all`.
+ * Nothing ticked means everything.
  */
-export function MultiSelect<T extends string>({ label, all, options, value, onChange, short }: { label: string; all: string; options: { id: T; label: string }[]; value: T[]; onChange: (v: T[]) => void; short?: string }) {
+export function MultiSelect<T extends string>({ label, options, value, onChange, short }: { label: string; options: { id: T; label: string }[]; value: T[]; onChange: (v: T[]) => void; short?: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -19,7 +19,7 @@ export function MultiSelect<T extends string>({ label, all, options, value, onCh
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key); };
   }, [open]);
   const picked = options.filter((o) => value.includes(o.id));
-  const text = !picked.length ? all : picked.length < 3 ? picked.map((o) => o.label).join(' + ') : `${picked.length} chosen`;
+  const text = !picked.length ? 'All' : picked.length < 3 ? picked.map((o) => o.label).join(' + ') : `${picked.length} chosen`;
   const row = (on: boolean, text: string, toggle: () => void, key: string) => (
     <label key={key} className={`fsel-opt${on ? ' sel' : ''}`}>
       <input type="checkbox" className="fsel-check" checked={on} onChange={toggle} />
@@ -33,7 +33,6 @@ export function MultiSelect<T extends string>({ label, all, options, value, onCh
       </button>
       {open ? (
         <div className="fsel-list multi-list" role="group" aria-label={label}>
-          {row(!picked.length, all, () => onChange([]), '__all')}
           {options.map((o) => row(value.includes(o.id), o.label, () => onChange(value.includes(o.id) ? value.filter((x) => x !== o.id) : [...value, o.id]), o.id))}
         </div>
       ) : null}

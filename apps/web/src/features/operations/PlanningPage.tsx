@@ -1,13 +1,18 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
+import { useSort } from '@/components/useSort';
+import { LocalOnly } from '@/components/LocalOnly';
 import { PageHead } from '@/components/PageHead';
-import { can } from '@/lib/access';
+import { can, seesAudit } from '@/lib/access';
 import { availabilityOn, leaveOf } from '@/lib/availability';
+import { DUE_STATES, dueState, dueStatus, dueTarget } from '@/lib/due';
 import { fmtDate, relDays, TODAY } from '@/lib/format';
-import { daysFrom, dueList } from '@/lib/operations';
+import { daysFrom, dueList, type DueRow } from '@/lib/operations';
 import { newId, useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
@@ -23,7 +28,7 @@ type Tab = 'calendar' | 'due' | 'proposals' | 'availability';
  * Surveyors see their own row; the certification team sees everyone's.
  */
 export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
-  const { S, sd, user, toast, remote } = useWorkspace(scheme);
+  const { S, sd, user, toast } = useWorkspace(scheme);
   const { ops, save } = useOps();
   const planner = can(user, 'audits.plan');
   const [tab, setTab] = useState<Tab>('calendar');
@@ -36,6 +41,9 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
   const free = availabilityOn(S, sd, day, ops.leave).filter((d) => people.includes(d.name));
   const due = useMemo(() => dueList(S, sd, ops), [S, sd, ops]);
   const proposals = ops.proposals.filter((p) => !p.planned && S.vessels.some((v) => v.id === p.vesselId));
+  const router = useRouter();
+  const dueSort = useSort<DueRow>();
+  const proposalSort = useSort<(typeof proposals)[number]>();
 
   const [propose, setPropose] = useState<Record<string, string>>({});
   const sendProposal = (vesselId: string) => {
@@ -58,6 +66,7 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
   };
   const myLeave = (planner && everyone ? S.people : [user.name]).flatMap((p) => leaveOf(p, ops.leave).map((l) => ({ ...l, person: p, own: 'id' in l })));
 
+  const leaveSort = useSort<(typeof myLeave)[number]>();
   const tabs: [Tab, string, number?][] = [['calendar', 'Calendar'], ['due', 'Due and overdue', due.filter((d) => d.overdue).length], ...(planner && shared ? [['proposals', 'Proposed dates', proposals.length] as [Tab, string, number]] : []), ...(shared ? [['availability', planner && everyone ? 'Leave and training' : 'My availability'] as [Tab, string]] : [])];
 
   return (
@@ -67,7 +76,6 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
         : shared ? 'Propose a date; the certification team confirms it when they plan.' : 'The certification team plans them.'}`}>
         {planner ? <Link className="btn primary" href={routes.newAudit(scheme)}>Plan {S.audit.toLowerCase()}</Link> : null}
       </PageHead>
-      {remote ? <p className="notice small">Leave, training and proposed dates are kept in this browser for now. Colleagues see them once the Green Award service stores them; planned {S.audits.toLowerCase()} are shared already.</p> : null}
       <section className="card" style={{ padding: '12px 16px', marginBottom: 12, display: 'grid', gap: 8 }} aria-label="Who is available">
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <h2 style={{ margin: 0 }}>Who is available on</h2>
@@ -90,13 +98,14 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
       {tab === 'due' ? (
         <div className="tablewrap">
           <table>
-            <thead><tr><th>{S.unit}</th><th>Port</th><th>Type</th><th>Due</th><th>Certificate issued</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr>{dueSort.th(S.unit, (r) => r.vessel.name)}{dueSort.th('Port', (r) => r.port)}{dueSort.th('Type', (r) => r.kind)}{dueSort.th('Due', (r) => r.due)}{dueSort.th('Certificate issued', (r) => r.last)}{dueSort.th('Status', (r) => `${DUE_STATES[scheme].indexOf(dueState(r))} ${dueStatus(r).label}`, { steps: DUE_STATES[scheme] })}{dueSort.th('Planning', (r) => r.planned?.date)}</tr></thead>
             <tbody>
-              {due.map((r) => {
+              {dueSort.rows(due).map((r) => {
                 const mine = r.proposals.find((p) => p.by === user.name);
+                const href = dueTarget(scheme, user, r);
                 return (
-                  <tr key={r.vessel.id}>
-                    <td><div style={{ fontWeight: 600 }}>{r.vessel.name}</div><div className="small muted">{r.vessel.company}</div></td>
+                  <tr key={r.vessel.id} className={href ? 'click' : undefined} onClick={(e) => { if (href && !(e.target as HTMLElement).closest('a, button, input, select, label')) router.push(href); }}>
+                    <td><div style={{ fontWeight: 600 }}>{href ? <Link className="ux-rowlink" href={href}>{r.vessel.name}</Link> : r.vessel.name}</div><div className="small muted">{r.vessel.company}</div></td>
                     <td className="small">{r.port}</td>
                     <td><span className="tag mono" title={r.kind}>{r.code}</span><div className="small muted">{r.kind}</div></td>
                     <td className="num small nowrap">{fmtDate(r.due)}<div className="small muted">window {fmtDate(r.windowFrom).slice(0, 6)} – {fmtDate(r.windowTo)}</div></td>
@@ -104,11 +113,11 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
                     <td>{r.planned
                       ? <span className="pill status good">Planned {fmtDate(r.planned.date)} · {r.planned.person}</span>
                       : r.overdue ? <span className="pill status bad">Overdue</span>
-                      : r.due < TODAY ? <span className="pill status warn">Window closes {relDays(r.windowTo)}</span>
+                      : r.due < TODAY ? <span className={`pill status ${dueStatus(r).tone}`}>Window closes {relDays(r.windowTo)}</span>
                       : r.proposals.length ? <span className="pill status brand">{r.proposals.length} date{r.proposals.length > 1 ? 's' : ''} proposed</span>
                       : <span className={`pill status ${daysFrom(r.due) <= 30 ? 'warn' : 'neutral'}`}>Due</span>}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>
-                      {r.planned ? <Link className="btn sm ghost" href={routes.brief(scheme, r.planned.id)}>{briefName(S, r.planned)}</Link>
+                      {r.planned && !seesAudit(user, r.planned) ? <span className="small muted">Planned</span> : r.planned ? <Link className="btn sm ghost" href={routes.brief(scheme, r.planned.id)}>{briefName(S, r.planned)}</Link>
                         : planner ? <Link className="btn sm" href={planHref(r.vessel.id, r.proposals[0]?.date, r.proposals[0]?.by, r.proposals[0]?.id)}>Plan</Link>
                         : !shared ? <span className="small muted">Not planned yet</span>
                         : mine ? <span className="small muted">You proposed {fmtDate(mine.date)}</span>
@@ -126,9 +135,9 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
       {tab === 'proposals' ? (
         <div className="tablewrap">
           <table>
-            <thead><tr><th>{S.unit}</th><th>Proposed date</th><th>By</th><th>Available that day</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr>{proposalSort.th(S.unit, (p) => S.vessels.find((x) => x.id === p.vesselId)?.name)}{proposalSort.th('Proposed date', (p) => p.date)}{proposalSort.th('By', (p) => p.by)}<th>Available that day</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
-              {proposals.map((p) => {
+              {proposalSort.rows(proposals).map((p) => {
                 const v = S.vessels.find((x) => x.id === p.vesselId)!;
                 const off = leaveOf(p.by, ops.leave).find((l) => p.date >= l.from && p.date <= l.to);
                 const booked = sd.audits.find((a) => a.person === p.by && a.date === p.date);
@@ -155,9 +164,9 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
         <div className="grid2">
           <div className="tablewrap">
             <table>
-              <thead><tr>{planner && everyone ? <th>{S.person}</th> : null}<th>From</th><th>To</th><th>Reason</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr>{planner && everyone ? leaveSort.th(S.person, (l) => l.person) : null}{leaveSort.th('From', (l) => l.from)}{leaveSort.th('To', (l) => l.to)}{leaveSort.th('Reason', (l) => l.reason)}<th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
-                {myLeave.sort((a, b) => a.from.localeCompare(b.from)).map((l, i) => (
+                {leaveSort.rows(myLeave.sort((a, b) => a.from.localeCompare(b.from))).map((l, i) => (
                   <tr key={i}>
                     {planner && everyone ? <td>{l.person}</td> : null}
                     <td className="num">{fmtDate(l.from)}</td><td className="num">{fmtDate(l.to)}</td>
@@ -170,10 +179,9 @@ export function PlanningPage({ scheme }: { scheme: SchemeKey }) {
             </table>
           </div>
           <div className="card pad" style={{ display: 'grid', gap: 10, alignContent: 'start' }}>
-            <h2>Add leave or training</h2>
-            <p className="small muted">The planner only offers people who are free on the chosen date.</p>
+            <h2 className="ph-title">Add leave or training <InfoTip label="About leave and training">The planner only offers people who are free on the chosen date.<LocalOnly /></InfoTip></h2>
             {planner && everyone ? <div className="field"><label htmlFor="lv-p">{S.person}</label><select id="lv-p" className="input" value={lv.person} onChange={(e) => setLv({ ...lv, person: e.target.value })}>{S.people.map((p) => <option key={p}>{p}</option>)}</select></div> : null}
-            <div className="field"><label htmlFor="lv-f">From</label><input id="lv-f" type="date" className="input" value={lv.from} onChange={(e) => setLv({ ...lv, from: e.target.value })} /></div>
+            <div className="field"><label htmlFor="lv-f">From<Req /></label><input id="lv-f" aria-required="true" type="date" className="input" value={lv.from} onChange={(e) => setLv({ ...lv, from: e.target.value })} /></div>
             <div className="field"><label htmlFor="lv-t">To</label><input id="lv-t" type="date" className="input" value={lv.to} min={lv.from} onChange={(e) => setLv({ ...lv, to: e.target.value })} /></div>
             <div className="field"><label htmlFor="lv-r">Reason</label><select id="lv-r" className="input" value={lv.reason} onChange={(e) => setLv({ ...lv, reason: e.target.value })}><option>Leave</option><option>Training</option><option>Other work</option></select></div>
             <button className="btn primary" disabled={!lv.from} onClick={addLeave}>Add</button>

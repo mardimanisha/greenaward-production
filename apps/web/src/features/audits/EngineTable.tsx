@@ -3,6 +3,7 @@
 import type { Engine } from '@gaf/checklist-schema';
 import { engineScore, getEngineConfig } from '@gaf/scoring-engine';
 import { useState } from 'react';
+import { InfoTip } from '@/components/InfoTip';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 
@@ -34,7 +35,7 @@ export function EngineTable({ engines, onChange, locked, compact, notes, onNotes
   return (
     <div className="card engines" style={{ display: 'grid' }}>
       <div className="card-h">
-        <div><h2>A. Engine performance</h2><p className="small muted">Record every main and auxiliary engine. Points per engine come from its NOx and PM level, weighted by its share of the vessel&apos;s energy use.</p></div>
+        <div><h2 className="ph-title">A. Engine performance <InfoTip label="About the engine table">Record every main and auxiliary engine. Points per engine come from its NOx and PM level, weighted by its share of the vessel&apos;s energy use.</InfoTip></h2></div>
         <div style={{ textAlign: 'right' }}><div className="lvl num">{sc.score} / {sc.max}</div><div className="small muted">List A points</div></div>
       </div>
       {sc.stopper ? (
@@ -72,7 +73,7 @@ export function EngineTable({ engines, onChange, locked, compact, notes, onNotes
       ) : null}
       <div style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
         {locked ? <span /> : <button className="btn" onClick={() => onChange([...engines, NEW_ENGINE(engines.length + 1)])}><Icon n="plus" s={16} />Add engine</button>}
-       <span className="hint">Score table: {Object.entries(cfg.levels).map(([k, v]) => `${k} ${v}`).join(', ')} (each for NOx and PM). SCR lifts CCR 2 NOx to {cfg.ccr2Bonus}, DPF lifts CCR 2 PM to {cfg.ccr2Bonus}. Electric {cfg.electric} + {cfg.electric}.</span>
+       <InfoTip label="About the score table">Score table: {Object.entries(cfg.levels).map(([k, v]) => `${k} ${v}`).join(', ')} (each for NOx and PM). SCR lifts CCR 2 NOx to {cfg.ccr2Bonus}, DPF lifts CCR 2 PM to {cfg.ccr2Bonus}. Electric {cfg.electric} + {cfg.electric}.</InfoTip>
       </div>
       {previous ? <PreviousEngines previous={previous} locked={locked} hasEngines={engines.length > 0} onUse={() => onChange(previous.engines.map((e) => ({ ...e })))} /> : null}
       <details className="eng-ref" style={{ padding: '0 16px 12px' }}>

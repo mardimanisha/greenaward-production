@@ -2,10 +2,13 @@
 
 import { useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
+import { useSort } from '@/components/useSort';
+import { InfoTip } from '@/components/InfoTip';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 import { FilterChip, ListToolbar, SchemeToggle, SearchField, Segments, type SchemeFilter } from '@/components/ListToolbar';
 import { PageHead } from '@/components/PageHead';
+import { Person } from '@/components/Person';
 import { RowMenu } from '@/components/RowMenu';
 import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
@@ -49,6 +52,7 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
   /** Accounts in the list (requests have their own card), before the status filter. */
   const listed = inScope.filter((u) => u.status !== 'Requested' && matchesText(u) && matchesRole(u));
   const shown = listed.filter((u) => status === 'all' || u.status === status);
+  const sort = useSort<StaffUser>();
   const statusCount = (k: StatusFilter) => listed.filter((u) => k === 'all' || u.status === k).length;
   const statusOptions = (['all', 'Active', 'Invited', 'Deactivated', 'Declined'] as StatusFilter[])
     .filter((k) => k === 'all' || k === 'Active' || k === status || statusCount(k) > 0)
@@ -112,7 +116,7 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
       {error ? <div className="status-banner bad" role="alert"><span className="sb-ico"><i>!</i></span><span className="sb-msg">{error}</span></div> : null}
       {fresh ? (
         <section className="card" aria-label="Invitation link" style={{ padding: 16, marginBottom: 16 }}>
-          <div className="small" style={{ marginBottom: 8 }}><b>Invitation for {fresh.name}</b> ({fresh.email}). We email this link; if the email does not arrive, copy it and send it yourself. It works for 7 days.</div>
+          <div className="small" style={{ marginBottom: 8 }}><b>Invitation for {fresh.name}</b> ({fresh.email}) <InfoTip label="About the invitation link">We email this link; if the email does not arrive, copy it and send it yourself. It works for 7 days.</InfoTip></div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input className="input" readOnly value={inviteLink(fresh)} onFocus={(e) => e.currentTarget.select()} aria-label="Invitation link" style={{ flex: 1, minWidth: 240 }} />
             <button className="btn primary" onClick={() => copyLink(fresh)}>Copy link</button>
@@ -130,7 +134,7 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
       {requests.length ? (
         <section className="card requests" aria-labelledby="req-title">
           <div className="card-h">
-            <div><h2 id="req-title">Access requests <span className="pill warn">{requests.length}</span></h2><p className="small muted">Staff who signed up and are waiting for approval. They cannot sign in until you approve them.</p></div>
+            <div><h2 id="req-title" className="ph-title">Access requests <span className="pill warn">{requests.length}</span> <InfoTip label="About access requests">Staff who signed up and are waiting for approval. They cannot sign in until you approve them.</InfoTip></h2></div>
           </div>
           <ul className="req-list">
             {requests.map((u) => (
@@ -158,15 +162,15 @@ export function UsersPage({ scheme }: { scheme: SchemeKey }) {
 
       <div className="tablewrap rl">
         <table className="ux-users">
-          <thead><tr><th>Name</th><th>Role</th><th>Schemes</th><th>Status</th><th>Last sign-in</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr>{sort.th('Name', (u) => u.name)}{sort.th('Role', (u) => u.roles.map((r) => roleDisplay(r, u.schemes).title).join(', '))}{sort.th('Schemes', (u) => u.schemes.map((k) => TAG[k]).join(', '))}{sort.th('Status', (u) => u.status)}{sort.th('Last sign-in', (u) => u.lastSignIn)}<th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
-            {shown.map((u) => {
+            {sort.rows(shown).map((u) => {
               const live = u.status === 'Active' || u.status === 'Invited';
               const parts = u.roles.map((r) => roleDisplay(r, u.schemes));
               const departments = [...new Set(parts.map((p) => p.department).filter(Boolean))];
               return (
                 <tr key={u.id}>
-                  <td data-label="Name"><div style={{ fontWeight: 600 }}>{u.name}{isMe(u) ? <span className="small muted"> (you)</span> : null}</div>{jobOf(u) ? <div className="small">{jobOf(u)}</div> : null}<div className="small muted">{u.email}</div></td>
+                  <td data-label="Name"><Person large name={u.name} label={<>{u.name}{isMe(u) ? <span className="small muted"> (you)</span> : null}</>}>{jobOf(u) ? <span className="small">{jobOf(u)}</span> : null}<span className="small muted">{u.email}</span></Person></td>
                   <td data-label="Role"><div style={{ fontWeight: 500 }}>{parts.map((p) => p.title).join(', ')}</div>{departments.length ? <div className="small muted">{departments.join(', ')}</div> : null}</td>
                   <td data-label="Schemes"><span className="ux-tags">{u.schemes.map((k) => <span key={k} className="tag mono" title={SCHEMES[k].name}>{TAG[k]}</span>)}</span></td>
                   <td data-label="Status"><span className={`pill status ${TONE[u.status]}`}>{u.status}</span>{u.status === 'Declined' && u.decidedBy ? <div className="small muted">by {u.decidedBy}</div> : null}</td>

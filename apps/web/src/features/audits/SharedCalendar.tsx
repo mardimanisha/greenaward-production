@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import type { Audit, SchemeKey } from '@gaf/checklist-schema';
+import { InfoTip } from '@/components/InfoTip';
 import { Modal } from '@/components/Modal';
 import { attends, can, canOpen } from '@/lib/access';
 import { loadCalendar, type CalendarVisit } from '@/lib/api-data';
@@ -99,7 +100,7 @@ export function SharedCalendar({ scheme, date, today = TODAY }: { scheme: Scheme
   return (
     <section className="card sc" aria-label="Shared calendar">
       <div className="card-h sc-head">
-        <div><h2 aria-live="polite">{view === 'year' ? year : title}</h2><p className="small muted">Who attends which {S.unit.toLowerCase()}. Everyone who does {S.audits.toLowerCase()} sees this calendar.</p></div>
+        <div><h2 aria-live="polite" className="ph-title">{view === 'year' ? year : title} <InfoTip label="About the shared calendar">Who attends which {S.unit.toLowerCase()}. Everyone who does {S.audits.toLowerCase()} sees this calendar.</InfoTip></h2></div>
         <div className="sc-tools">
           <select className="input" aria-label={`Show ${S.person.toLowerCase()}`} value={who} onChange={(e) => setWho(e.target.value)}>
             <option value="">Everyone</option>{people.map((p) => <option key={p} value={p}>{p}{p === user.name ? ' (you)' : ''}</option>)}
@@ -115,7 +116,7 @@ export function SharedCalendar({ scheme, date, today = TODAY }: { scheme: Scheme
         </div>
       </div>
       {partial ? <p className="notice small sc-note">{partial === 'old'
-        ? `Colleagues' ${S.audits.toLowerCase()} are not in this calendar yet for signed-in staff: that needs the next update of the Green Award service. You see the ones you can open.`
+        ? `Colleagues' ${S.audits.toLowerCase()} are not in this calendar yet. You see the ones you can open.`
         : `Colleagues' ${S.audits.toLowerCase()} could not be loaded. You see the ones already on this device. Check the connection and reload the page.`}</p> : null}
       {view === 'year' ? (
         <div className="sc-year" aria-busy={loading}>
@@ -155,14 +156,14 @@ export function SharedCalendar({ scheme, date, today = TODAY }: { scheme: Scheme
       </>}
       <p className="small muted sc-foot">{loading ? 'Loading colleagues’ visits…' : view === 'month' && !inMonth ? `Nothing planned in ${title}${who ? ` for ${who}` : ''}.` : <><i className="sc-key me" />Yours <i className="sc-key" />Colleagues <i className="sc-key done" />Visit done</>}</p>
       {open ? (
-        <Modal title={open.vessel} onClose={() => setOpen(null)}>
+        <Modal title={open.vessel} onClose={() => setOpen(null)} actions={to ? <Link className="btn primary" href={to.href}>{to.label}</Link> : null}>
           <div className="kv"><span className="muted">{open.kind === 'ship-waste' || open.auditType !== 'office' ? S.person : 'Auditor'}</span><b>{person(open)}</b></div>
           <div className="kv"><span className="muted">{S.audit} type</span><span>{kindOf(open)}</span></div>
           <div className="kv"><span className="muted">Date</span><span>{fmtDate(open.date)}{open.days > 1 ? ` – ${fmtDate(lastDay(open))}` : ''}</span></div>
           <div className="kv"><span className="muted">Place</span><span>{open.place || '–'}</span></div>
           <div className="kv"><span className="muted">{S.idLabel}</span><span className="mono">{open.vesselRef}</span></div>
           <div className="kv"><span className="muted">Status</span><span>{open.status === 'Submitted' ? 'Submitted for review' : open.status}</span></div>
-          {to ? <div><Link className="btn primary" href={to.href}>{to.label}</Link></div> : <p className="hint">Only {person(open)} and the certification team can open this {S.audit.toLowerCase()}.</p>}
+          {to ? null : <p className="hint">Only {person(open)} and the certification team can open this {S.audit.toLowerCase()}.</p>}
         </Modal>
       ) : null}
     </section>

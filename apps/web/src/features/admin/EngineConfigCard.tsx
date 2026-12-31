@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ENGINE_DEFAULT, type EngineConfig } from '@gaf/scoring-engine';
 import type { EmissionLevel } from '@gaf/checklist-schema';
+import { Icon } from '@/components/Icon';
 import { InfoTip } from '@/components/InfoTip';
 
 /** A list of options the audit sheet offers: rename, remove, add. */
@@ -10,7 +11,7 @@ function ListEditor({ title, hint, items, onChange, idp }: { title: string; hint
   const [nv, setNv] = useState('');
   const add = () => { const v = nv.trim(); if (!v || items.includes(v)) return; onChange([...items, v]); setNv(''); };
   return (
-    <div className="field">
+    <div className="field" style={{ alignContent: 'start' }}>
       <span className="flabel" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>{title}{hint ? <InfoTip label={`About ${title.toLowerCase()}`}>{hint}</InfoTip> : null}</span>
       <div style={{ display: 'grid', gap: 6 }}>
         {items.map((it, i) => (
@@ -32,22 +33,19 @@ function ListEditor({ title, hint, items, onChange, idp }: { title: string; hint
 const asInt = (raw: string, fallback: number) => { const n = Number(raw); return raw === '' || raw === '-' || Number.isNaN(n) ? fallback : Math.round(n); };
 
 /** Inland List A: the engine table's points and option lists, editable like the requirements below it. */
-export function EngineConfigCard({ cfg, onChange, onReset }: { cfg: EngineConfig; onChange: (patch: Partial<EngineConfig>) => void; onReset: () => void }) {
-  const [open, setOpen] = useState(true);
+export function EngineConfigCard({ open, onToggle, cfg, onChange, onReset }: { /** Opened and closed like the sections below it. */ open: boolean; onToggle: () => void; cfg: EngineConfig; onChange: (patch: Partial<EngineConfig>) => void; onReset: () => void }) {
   const edited = JSON.stringify(cfg) !== JSON.stringify(ENGINE_DEFAULT);
   const points = (id: string, label: string, value: number, set: (n: number) => void, min?: number) => (
     <input className="input num" style={{ maxWidth: 110 }} id={id} aria-label={label} type="number" step={1} min={min} value={value} onChange={(e) => set(asInt(e.target.value, value))} />
   );
   return (
-    <div className="card" style={{ display: 'grid', marginBottom: 16 }}>
+    <div className={`card sec-card${open ? '' : ' shut'}`} style={{ marginBottom: 16 }}>
       <div className="card-h">
         <div>
-          <h2 style={{ display: 'flex', alignItems: 'center', gap: 4 }}>A. Engine performance<InfoTip label="About the engine table">Scoring table and option lists. Points per engine come from its NOx and PM level, weighted by its share of the vessel&apos;s energy use. A Drive engine with an unknown NOx level always stays a show stopper.</InfoTip></h2>
-          <p className="small muted">Changes apply to the score straight away, also for inspections already started.</p>
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: 4 }}><button type="button" className="sec-toggle" aria-expanded={open} onClick={onToggle}><Icon n="caretR" s={18} />A. Engine performance</button><InfoTip label="About the engine table">Scoring table and option lists. Points per engine come from its NOx and PM level, weighted by its share of the vessel&apos;s energy use. A Drive engine with an unknown NOx level always stays a show stopper. Changes apply to the score straight away, also for inspections already started.</InfoTip></h2>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {edited ? <span className="pill warn">Edited</span> : null}
-          <button className="btn sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Edit table'}</button>
         </div>
       </div>
       {open ? (
@@ -65,7 +63,7 @@ export function EngineConfigCard({ cfg, onChange, onReset }: { cfg: EngineConfig
               </tbody>
             </table>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 16, alignItems: 'start' }}>
             <ListEditor title="Applications" idp="ea" items={cfg.applications} onChange={(v) => onChange({ applications: v })} />
             <ListEditor title="Fuels" idp="ef" hint="Fuels or applications containing the word battery score as full electric." items={cfg.fuels} onChange={(v) => onChange({ fuels: v })} />
             <ListEditor title="After-treatment" idp="ex" hint="Names containing SCR or DPF earn the after-treatment points." items={cfg.afterTreatment} onChange={(v) => onChange({ afterTreatment: v })} />

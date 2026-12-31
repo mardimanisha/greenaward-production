@@ -5,6 +5,8 @@ import { useMemo, useState } from 'react';
 import { apiDownload } from '@gaf/auth';
 import type { SchemeKey, Vessel } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
+import { useSort } from '@/components/useSort';
+import { InfoTip } from '@/components/InfoTip';
 import { Drawer } from '@/components/Drawer';
 import { can, canOpen, seesAudit } from '@/lib/access';
 import { useAuditDocuments } from '@/lib/audit-documents';
@@ -14,6 +16,8 @@ import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
+import { formAnswers } from '@/lib/ship-form';
+import { countryName } from '@/lib/countries';
 import { SHIP_GROUPS, shipFieldText } from '@/lib/ship-details';
 import type { RegisterVessel } from '@/lib/api-data';
 import { billTo } from '@/features/operations/InvoiceDoc';
@@ -55,11 +59,14 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
   const lastResult = lastAudit && lastList ? scoreAudit(scheme, ix, lastList, lastAudit, vessel) : null;
   const docCount = audits.reduce((n, a) => n + DOC_KINDS.filter((k) => stateOf(a)[DOC_STATE_KEY[k]]).length, 0);
 
+  const appSort = useSort<(typeof apps)[number]>();
+  const auditSort = useSort<(typeof audits)[number]>();
+  const certSort = useSort<(typeof certs)[number]>();
+  const invSort = useSort<(typeof invs)[number]>();
   return (
     <Drawer label={`Documents of ${vessel.name}`} style={{ width: 'min(860px, 100vw)', maxWidth: '100vw' }} onClose={onClose}>
-      <h2>{vessel.name}</h2>
+      <div className="drawer-head stay"><h2 className="ph-title">{vessel.name} <InfoTip label="About the documents">Documents are emailed to the client from the Green Award address. The dates show when each was sent.</InfoTip></h2><button type="button" className="btn sm" aria-label={`Close ${vessel.name}`} onClick={onClose}>Close</button></div>
       <p className="small muted">{S.idLabel} {vessel.ref} · {vessel.company} · {audits.length} {(audits.length === 1 ? S.audit : S.audits).toLowerCase()}, {docCount} document{docCount === 1 ? '' : 's'} done{certs.length ? `, ${certs.length} certificate${certs.length === 1 ? '' : 's'}` : ''}{invs.length ? `, ${invs.length} invoice${invs.length === 1 ? '' : 's'}` : ''}</p>
-      <p className="small muted">Emails to the client go out from the system itself (from the Green Award address, not through the client portal). The dates below show when each was sent.</p>
       {(() => {
         const rv = vessel as RegisterVessel;
         const more = ops.shipDetails?.[vessel.id] ?? {};
@@ -70,7 +77,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
         const groups: { title: string; rows: [string, string][] }[] = [
           { title: 'Register', rows: [
             ['Name', vessel.name], [vessel.type === 'terminal' ? 'Site ID' : S.idLabel, vessel.ref], ['Type', typeName(S, vessel.type)], ['Company', vessel.company], ['Owner', rv.owner || '–'],
-            ['Flag', vessel.flag || '–'], ['Year built', rv.built ? String(rv.built) : '–'], ...(scheme === 'inland' ? [['Home port', rv.homePort || '–'] as [string, string]] : []),
+            [scheme === 'sea' ? 'Flag' : 'Country', countryName(vessel.flag) || '–'], ['Year built', rv.built ? String(rv.built) : '–'], ...(scheme === 'inland' ? [['Home port', rv.homePort || '–'] as [string, string]] : []),
           ] },
           { title: 'Billing details', rows: [
             ['Invoice to', `${bill.name}\n(${from(own?.name)})`],
@@ -78,6 +85,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
             ['VAT number', bill.vat ? `${bill.vat}\n(${from(own?.vat)})` : '–'], ['Invoice email', bill.emails.join('\n') || '–'],
           ] },
           ...SHIP_GROUPS[scheme].filter((g) => !g.title.startsWith('Other') || g.fields.some((f) => more[f.key])).map((g) => ({ title: g.title, rows: g.fields.map((f) => [f.label, shipFieldText(f, more[f.key])] as [string, string]) })),
+          ...formAnswers(scheme, more, fmtDate),
         ];
         return (
           <section className="card" aria-label={`${S.unit} data`} style={{ padding: 12, margin: '8px 0 12px' }}>
@@ -85,7 +93,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
             {groups.map((g) => (
               <div key={g.title} style={{ marginBottom: 12 }}>
                 <h4 className="small" style={{ margin: '0 0 6px' }}>{g.title}</h4>
-                <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px 16px', margin: 0 }}>
+                <dl className="ship-facts" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px 16px', margin: 0 }}>
                   {g.rows.map(([k, v]) => <div key={k}><dt className="small muted">{k}</dt><dd style={{ margin: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{v}</dd></div>)}
                 </dl>
               </div>
@@ -95,8 +103,8 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
         );
       })()}
       <section className="card" aria-label="Numbers" style={{ padding: 12, margin: '8px 0 12px' }}>
-        <h3 style={{ marginTop: 0 }}>Numbers</h3>
-        <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px 16px', margin: 0 }}>
+        <h3 style={{ marginTop: 0 }} className="ph-title">Numbers <InfoTip label="About the numbers">Certificate and invoice numbers are given by the system in order (one series per year). The cycle code is the next {scheme === 'sea' ? 'survey' : 'inspection'}: {scheme === 'sea' ? 'I initial, A1 and A2 annual, IM intermediate, R renewal' : 'I initial inspection, RI re-inspection'}. Search for any of these numbers in the search bar at the top.</InfoTip></h3>
+        <dl className="ship-facts" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px 16px', margin: 0 }}>
           <div><dt className="small muted">{S.idLabel}</dt><dd className="mono" style={{ margin: 0 }}>{vessel.ref}</dd></div>
           {can(user, 'certificates.view') ? <div><dt className="small muted">Green Award certificate number</dt><dd className="mono" style={{ margin: 0 }}>{current ? `${current.no} (version ${current.version})` : 'None yet'}</dd></div> : null}
           <div><dt className="small muted">Number of {S.audits.toLowerCase()}</dt><dd className="num" style={{ margin: 0 }}>{allAudits.length}</dd></div>
@@ -105,7 +113,6 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
           {ops.reportMail?.[vessel.id] ? <div><dt className="small muted">Reports go to (own addresses)</dt><dd className="small" style={{ margin: 0 }}>{ops.reportMail[vessel.id].emails.join(', ')}{ops.reportMail[vessel.id].note ? <div className="muted">{ops.reportMail[vessel.id].note}</div> : null}</dd></div> : null}
           {can(user, 'invoices.view') ? <div><dt className="small muted">Latest invoice number</dt><dd className="mono" style={{ margin: 0 }}>{lastInvoice ? lastInvoice.no : 'None yet'}{invs.length > 1 ? <div className="small muted">{invs.length} invoices in all</div> : null}</dd></div> : null}
         </dl>
-        <p className="small muted" style={{ margin: '8px 0 0' }}>Certificate and invoice numbers are given by the system in order (one series per year). The cycle code is the next survey: {scheme === 'sea' ? 'I initial, A1 and A2 annual, IM intermediate, R renewal' : 'I initial inspection, RI re-inspection'}. Search for any of these numbers in the search bar at the top.</p>
       </section>
       <div className="chips" style={{ margin: '8px 0 16px' }}>
         {canOpen(user, 'vessel') ? <Link className="btn sm" href={routes.vesselReport(scheme, vessel.id, 'history')}>Benchmark and history</Link> : null}
@@ -116,8 +123,8 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
         <section style={{ marginBottom: 18 }}>
           <h3>Applications</h3>
           <div className="tablewrap"><table>
-            <thead><tr><th>Application</th><th>Received</th><th>Status</th><th><span className="sr-only">Open</span></th></tr></thead>
-            <tbody>{apps.map((a) => (
+            <thead><tr>{appSort.th('Application', (a) => a.ref)}{appSort.th('Received', (a) => a.received)}{appSort.th('Status', (a) => a.status)}<th><span className="sr-only">Open</span></th></tr></thead>
+            <tbody>{appSort.rows(apps).map((a) => (
               <tr key={a.id}><td><button type="button" className="link-btn" onClick={() => setDoc({ type: 'application', app: a })}>{a.ref}</button><div className="small muted">{a.shipWaste ? 'Ship Waste module' : 'Certification'}</div></td><td className="num small">{fmtDate(a.received)}</td><td><span className="pill neutral">{a.status}</span></td>
                 <td><button type="button" className="btn sm ghost" onClick={() => setDoc({ type: 'application', app: a })}>Open</button></td></tr>
             ))}</tbody>
@@ -128,9 +135,9 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
       <section style={{ marginBottom: 18 }}>
         <h3>{S.audits}: checklists and documents</h3>
         <div className="tablewrap"><table>
-          <thead><tr><th>{S.audit}</th><th>Checklist</th><th>Status</th><th>Documents</th></tr></thead>
+          <thead><tr>{auditSort.th(S.audit, (a) => a.date)}{auditSort.th('Checklist', (a) => sd.checklists.find((c) => c.id === a.checklistId)?.name)}{auditSort.th('Status', (a) => statusLabel(a.status))}<th>Documents</th></tr></thead>
           <tbody>
-            {audits.map((a) => {
+            {auditSort.rows(audits).map((a) => {
               const cl = sd.checklists.find((c) => c.id === a.checklistId);
               const st = stateOf(a);
               return (
@@ -162,9 +169,9 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
         <section style={{ marginBottom: 18 }}>
           <h3>Certificates</h3>
           <div className="tablewrap"><table>
-            <thead><tr><th>Certificate</th><th>Valid</th><th>Status</th><th>Sent to the client</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr>{certSort.th('Certificate', (c) => c.no)}{certSort.th('Valid', (c) => c.extendedTo ?? c.expires)}{certSort.th('Status', (c) => certStatusLabel(certStatus(c)))}{certSort.th('Sent to the client', (c) => sentOf(c))}<th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
-              {certs.map((c) => (
+              {certSort.rows(certs).map((c) => (
                 <tr key={c.id}>
                   <td><button type="button" className="link-btn" onClick={() => setDoc({ type: 'certificate', cert: c })}>{c.no}</button><div className="small muted">version {c.version}{c.level && scheme === 'inland' ? ` · ${c.level}` : ''}{c.interim ? ' · interim' : ''}</div></td>
                   <td className="num small">{fmtDate(c.issued)} – {fmtDate(c.extendedTo ?? c.expires)}</td>
@@ -183,9 +190,9 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
         <section style={{ marginBottom: 18 }}>
           <h3>Invoices</h3>
           <div className="tablewrap"><table>
-            <thead><tr><th>Invoice</th><th>Date</th><th>Amount</th><th>Status</th><th><span className="sr-only">Open</span></th></tr></thead>
+            <thead><tr>{invSort.th('Invoice', (i) => (i.status === 'To raise' ? null : i.no))}{invSort.th('Date', (i) => i.date)}{invSort.th('Amount', (i) => i.net + i.vat)}{invSort.th('Status', (i) => i.status)}<th><span className="sr-only">Open</span></th></tr></thead>
             <tbody>
-              {invs.map((i) => (
+              {invSort.rows(invs).map((i) => (
                 <tr key={i.id}>
                   <td>{i.status === 'To raise' ? <span className="muted">Not raised yet</span> : i.no}<div className="small muted">{i.what}</div></td>
                   <td className="num small">{fmtDate(i.date)}</td>
@@ -200,7 +207,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
         </section>
       ) : null}
 
-      <div className="chips"><button className="btn ghost" onClick={onClose}>Close</button></div>
+      <div className="chips"><button className="btn cancel" onClick={onClose}>Cancel</button></div>
       {doc ? <DocumentViewer scheme={scheme} doc={doc} onClose={() => setDoc(null)} /> : null}
     </Drawer>
   );

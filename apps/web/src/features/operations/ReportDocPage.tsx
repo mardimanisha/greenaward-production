@@ -7,7 +7,7 @@ import { severityLabel, levelText, type SchemeKey } from '@gaf/checklist-schema'
 import { scoreAudit } from '@gaf/scoring-engine';
 import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
-import { UnsavedNotice } from '@/components/UnsavedNotice';
+import { InfoTip } from '@/components/InfoTip';
 import { can, canFill, seesAudit } from '@/lib/access';
 import { useAuditDocuments } from '@/lib/audit-documents';
 import { allFindings } from '@/lib/findings';
@@ -90,23 +90,24 @@ export function ReportDoc({ scheme, id, kind, viewer }: { scheme: SchemeKey; id:
     <>
       {viewer ? null : <>
       <PageHead back={{ href: routes.reports(scheme), label: `${S.audit.toLowerCase()} reports` }} icon="file" title={title}
+        sub={template ? <>Made from Green Award&apos;s template <b>{template.name}</b>{template.version ? ` · ${template.version}` : ''}.{template.file ? '' : ' The template file is not uploaded yet.'}</> : undefined}
         status={<>{audit.ref} · {vessel.name} · {fmtDate(audit.date)} · <Link href={routes.brief(scheme, audit.id)}>{briefName(S, audit)}</Link></>}>
         <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>
         {done ? <span className="pill status good">{doneText} · {fmtDate(done)}</span>
-          : mayFinish ? (canFinish ? <button className="btn primary" onClick={finish}>Mark as {doneText.toLowerCase()}</button> : (
+          : mayFinish ? (canFinish ? <><button className="btn primary" onClick={finish}>Mark as {doneText.toLowerCase()}</button><InfoTip label="About this step" align="end"><b>Marking it does not send the document.</b> Save it as a PDF and send it yourself, then mark it here.</InfoTip></> : (
             <span className="ux-locked-act">
               <button className="btn ux-locked" disabled aria-describedby="doc-lock-why"><LockIcon />Mark as {doneText.toLowerCase()}</button>
               <span id="doc-lock-why" className="small muted">Available after the {S.audit.toLowerCase()} is approved</span>
             </span>
           )) : null}
       </PageHead>
-      {mayFinish && !done && canFinish ? <UnsavedNotice title="Marking it does not send the document.">Save it as a PDF and send it yourself.</UnsavedNotice> : null}
-      {template ? <p className="small muted no-print docref-line"><Icon n="file" s={14} />Made from Green Award&apos;s template <b>{template.name}</b>{template.version ? ` · ${template.version}` : ''}{template.file ? <> · <a href={template.file} download>Download the template</a></> : ' · template file not uploaded yet'}</p> : null}
+      {template?.file ? <p className="small no-print docref-line"><Icon n="file" s={14} /><a href={template.file} download>Download the template</a></p> : null}
       <ReportMail scheme={scheme} audit={audit} vessel={vessel} kind={kind} title={title} />
       {kind === 'note' || kind === 'report' ? (
         <label className="small no-print" style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 10 }}>
           <input type="checkbox" checked={sign} onChange={(e) => setSign(e.target.checked)} />
-          Add signature lines ({office ? 'company representative' : scheme === 'inland' ? 'skipper' : 'master'} and {personFor(S, audit.auditType).toLowerCase()}) when printing. Not needed by default.
+          Add signature lines ({office ? 'company representative' : scheme === 'inland' ? 'skipper' : 'master'} and {personFor(S, audit.auditType).toLowerCase()}) when printing
+          <InfoTip label="About signature lines">Not needed by default.</InfoTip>
         </label>
       ) : null}
       {kind === 'report' ? <ReportSteps step={done ? 3 : audit.status === 'Approved' ? 2 : audit.status === 'Submitted' ? 1 : 0}

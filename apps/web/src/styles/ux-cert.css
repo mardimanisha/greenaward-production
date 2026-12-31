@@ -10,7 +10,7 @@
 .inv-gaps p{margin:0 0 8px}
 .inv-gaps ul{margin:0;padding:0;list-style:none;display:grid;gap:4px}
 .inv-gaps li{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
-.inv-stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.inv-stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .inv-stage{display:grid;gap:4px;text-align:left;font:inherit;color:var(--ink);background:transparent;border:0;border-right:1px solid var(--line);border-bottom:3px solid transparent;padding:12px 16px;cursor:pointer;min-width:0}
 .inv-stage:last-child{border-right:0}
 .inv-stage > .small{color:var(--muted)}
@@ -22,7 +22,9 @@
 th.inv-pick,td.inv-pick{width:36px;padding-right:0}
 .inv-pick input{width:16px;height:16px;cursor:pointer}
 .tablewrap tr.picked td{background:var(--brand-tint)}
-.inv-tariffs{display:flex;align-items:center;gap:6px;margin:0}
+.inv-act{display:flex;gap:6px;align-items:center;justify-content:flex-end}
+.inv-steps{margin:0 0 12px;padding:0;list-style:none;display:grid;gap:2px;color:var(--muted)}
+.drawer-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
 @media (max-width:900px){.inv-stages{grid-template-columns:repeat(2,minmax(0,1fr))}.inv-stage{border-bottom:1px solid var(--line)}}
 
 /* Certificates (H2) */

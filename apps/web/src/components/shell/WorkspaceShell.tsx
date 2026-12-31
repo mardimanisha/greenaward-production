@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { InfoTip } from '../InfoTip';
 import { useRouter } from '@/lib/nav-progress';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
@@ -12,7 +13,6 @@ import { Loader } from '@/components/Loader';
 import { usePlatform } from '@/lib/platform';
 import { pageFromPath, routes, type PageId } from '@/lib/routes';
 import { SETTINGS_PAGES } from '@/lib/nav';
-import { fmtDate, TODAY } from '@/lib/format';
 import { canOpen } from '@/lib/access';
 import { SCHEMES } from '@/lib/schemes';
 import { roleName, VISIBLE_ROLES, type RoleId } from '@/lib/staff';
@@ -79,7 +79,7 @@ export function WorkspaceShell({ scheme, children }: { scheme: SchemeKey; childr
                   {VISIBLE_ROLES.map((r) => <option key={r.id} value={r.id}>{roleName(r.id, [scheme])}</option>)}
                 </select>
               </label>
-              <span className="small pv-note">Sample data · today is {fmtDate(TODAY)} · not signed in</span>
+              <InfoTip label="About the preview">Sample data. Nothing you change here reaches clients or colleagues.</InfoTip>
               <Link className="pv-exit" href="/preview/">Exit</Link>
             </div>
           ) : null}

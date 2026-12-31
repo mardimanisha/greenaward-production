@@ -1,8 +1,11 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import { useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import type { SchemeKey } from '@gaf/checklist-schema';
+import { useSort } from '@/components/useSort';
+import { InfoTip, FieldTip } from '@/components/InfoTip';
 import { Drawer } from '@/components/Drawer';
 import { Modal } from '@/components/Modal';
 import { extendCertificate, invoiceExtension, loadCertificates, loadInvoices, noChargeExtension } from '@/lib/api-data';
@@ -54,15 +57,14 @@ export function ExtendDrawer({ scheme, cert, holder, onClose }: { scheme: Scheme
   return (
     <Drawer label="Extend certificate" onClose={onClose}>
       <form noValidate style={{ display: 'grid', gap: 14 }} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <h2>Extend certificate</h2>
+        <div className="drawer-head stay"><h2 className="ph-title">Extend certificate <InfoTip label="About extending">This makes version {cert.version + 1}, which has to be reviewed and sent to the client again. Finance {remote ? 'gets an email and ' : ''}finds the extension on the Invoices page, to invoice it or record that there is no charge. The original expiry date stays on record.</InfoTip></h2><button type="button" className="btn sm" aria-label="Close panel" onClick={onClose}>Close</button></div>
         <p className="small muted">{cert.no} · {holder}</p>
-        <p>Expires {fmtDate(end)}{cert.extendedTo ? `, already extended from ${fmtDate(cert.expires)}` : ''}. The original expiry date stays on record.</p>
-        <div className="field"><label htmlFor="ex-u">New expiry date</label><input id="ex-u" type="date" className="input" min={end} max={limit} value={until} onChange={(e) => setUntil(e.target.value)} /></div>
-        <div className="field"><label htmlFor="ex-d">Decided by management on</label><input id="ex-d" type="date" className="input" max={TODAY} value={decidedOn} onChange={(e) => setDecidedOn(e.target.value)} /></div>
-        <div className="field"><label htmlFor="ex-n">Reason</label><input id="ex-n" className="input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></div>
-        <p className="small muted">This makes version {cert.version + 1}, which has to be reviewed and sent to the client again. Finance {remote ? 'gets an email and ' : ''}finds the extension on the Invoices page, to invoice it or record that there is no charge.</p>
+        <p>Expires {fmtDate(end)}{cert.extendedTo ? `, already extended from ${fmtDate(cert.expires)}` : ''}.</p>
+        <div className="field"><label htmlFor="ex-u">New expiry date<Req /></label><input id="ex-u" aria-required="true" type="date" className="input" min={end} max={limit} value={until} onChange={(e) => setUntil(e.target.value)} /></div>
+        <div className="field"><label htmlFor="ex-d">Decided by management on<Req /></label><input id="ex-d" aria-required="true" type="date" className="input" max={TODAY} value={decidedOn} onChange={(e) => setDecidedOn(e.target.value)} /></div>
+        <div className="field"><label htmlFor="ex-n">Reason<Req /></label><input id="ex-n" aria-required="true" className="input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></div>
         {error ? <div className="notice small" role="alert">{error}</div> : null}
-        <div className="chips"><button type="submit" className="btn primary" disabled={busy}>{busy ? 'Extending…' : 'Extend certificate'}</button><button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Cancel</button></div>
+        <div className="chips"><button type="submit" className="btn primary" disabled={busy}>{busy ? 'Extending…' : 'Extend certificate'}</button><button type="button" className="btn cancel" disabled={busy} onClick={onClose}>Cancel</button></div>
       </form>
     </Drawer>
   );
@@ -72,6 +74,7 @@ export function ExtendDrawer({ scheme, cert, holder, onClose }: { scheme: Scheme
 export function ExtensionsTable({ scheme, list, billing, actions }: { scheme: SchemeKey; list: Extension[]; billing: boolean; actions?: (e: Extension) => React.ReactNode }) {
   const { S } = useWorkspace(scheme);
   const name = (e: Extension) => (e.cert.vesselId ? S.vessels.find((v) => v.id === e.cert.vesselId)?.name : undefined) ?? 'Office certificate';
+  const sort = useSort<Extension>();
   const exportCsv = () => downloadCsv(`gaf-${scheme}-extensions-${TODAY}.csv`, [
     ['Certificate', S.unit, 'Company', 'Original expiry date', 'Extended from', 'Extended to', 'Days', 'Decided on', 'Recorded on', 'Reason', ...(billing ? ['Finance', 'Invoice', 'Finance date', 'Finance note'] : [])],
     ...list.map((e) => [e.cert.no, name(e), e.cert.company, e.cert.expires, e.from, e.to, days(e), e.decidedOn ?? '', e.recordedOn, e.reason, ...(billing ? [e.status, e.invoice ?? '', e.billedOn ?? '', e.billingNote ?? ''] : [])]),
@@ -79,14 +82,14 @@ export function ExtensionsTable({ scheme, list, billing, actions }: { scheme: Sc
   return (
     <div className="card">
       <div className="card-h">
-        <div><h2>Certificate extensions</h2><p className="small muted">Certificates that got a later expiry date. The original date stays on record.</p></div>
+        <div><h2 className="ph-title">Certificate extensions <InfoTip label="About certificate extensions">Certificates that got a later expiry date. The original date stays on record.</InfoTip></h2></div>
         <button className="btn" disabled={!list.length} onClick={exportCsv}>Export (CSV)</button>
       </div>
       <div className="tablewrap" style={{ border: 0, borderRadius: 0 }}>
         <table>
-          <thead><tr><th>Certificate</th><th>{S.unit} / company</th><th>Expiry date before</th><th>Extended to</th><th>Decided on</th><th>Reason</th>{billing ? <th>Finance</th> : null}{actions ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
+          <thead><tr>{sort.th('Certificate', (e) => e.cert.no)}{sort.th(`${S.unit} / company`, name)}{sort.th('Expiry date before', (e) => e.from)}{sort.th('Extended to', (e) => e.to)}{sort.th('Decided on', (e) => e.decidedOn)}{sort.th('Reason', (e) => e.reason)}{billing ? sort.th('Finance', (e) => e.status) : null}{actions ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
           <tbody>
-            {list.map((e) => (
+            {sort.rows(list).map((e) => (
               <tr key={e.id}>
                 <td className="mono nowrap">{e.cert.no}{e.cert.revoked ? <div className="small muted">withdrawn</div> : null}</td>
                 <td><div>{name(e)}</div><div className="small muted">{e.cert.company}</div></td>
@@ -127,7 +130,7 @@ export function ExtensionBilling({ scheme, list, manage }: { scheme: SchemeKey; 
     const done = mode === 'invoice' ? `Invoice raised for the extension of ${e.cert.no}: ${money(net)} without VAT.` : `No charge recorded for the extension of ${e.cert.no}.`;
     if (!remote) {
       save((o) => ({ ...o, extensionBilling: { ...o.extensionBilling, [e.id]: mode === 'invoice'
-        ? { status: 'Invoiced', on: TODAY, net, invoice: `${scheme === 'sea' ? 'SE' : 'IS'} 026.${200 + Object.values(o.extensionBilling).filter((b) => b.net).length + 1}` }
+        ? { status: 'Invoiced', on: TODAY, net, invoice: `${scheme === 'sea' ? '' : 'IS '}026.${200 + Object.values(o.extensionBilling).filter((b) => b.net).length + 1}` }
         : { status: 'No charge', on: TODAY, note: text } } }));
     } else {
       try { await (mode === 'invoice' ? invoiceExtension(e.id, net) : noChargeExtension(e.id, text)); }
@@ -153,10 +156,10 @@ export function ExtensionBilling({ scheme, list, manage }: { scheme: SchemeKey; 
           <form noValidate style={{ display: 'grid', gap: 14 }} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
             <p className="small muted">{act.e.cert.no} · {act.e.cert.company}. Extended from {fmtDate(act.e.from)} to {fmtDate(act.e.to)} ({days(act.e)} days).</p>
             {act.mode === 'invoice'
-              ? <div className="field"><label htmlFor="xb-v">Amount without VAT (€)</label><input id="xb-v" className="input num" inputMode="decimal" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} /><span className="small muted">The tariffs have no fixed fee for extensions. VAT is added for Dutch clients.</span></div>
-              : <div className="field"><label htmlFor="xb-v">Reason</label><input id="xb-v" className="input" maxLength={500} value={value} onChange={(e) => setValue(e.target.value)} /></div>}
+              ? <div className="field"><label htmlFor="xb-v">Amount without VAT (€)<Req /></label><input id="xb-v" aria-required="true" className="input num" inputMode="decimal" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} /><FieldTip>The tariffs have no fixed fee for extensions. VAT is added for Dutch clients.</FieldTip></div>
+              : <div className="field"><label htmlFor="xb-v">Reason<Req /></label><input id="xb-v" aria-required="true" className="input" maxLength={500} value={value} onChange={(e) => setValue(e.target.value)} /></div>}
             {error ? <div className="notice" role="alert">{error}</div> : null}
-            <div className="chips"><button type="submit" className="btn primary" disabled={busy}>{act.mode === 'invoice' ? 'Raise invoice' : 'Record no charge'}</button><button type="button" className="btn" disabled={busy} onClick={() => setAct(null)}>Cancel</button></div>
+            <div className="chips"><button type="submit" className="btn primary" disabled={busy}>{act.mode === 'invoice' ? 'Raise invoice' : 'Record no charge'}</button><button type="button" className="btn cancel" disabled={busy} onClick={() => setAct(null)}>Cancel</button></div>
           </form>
         </Modal>
       ) : null}

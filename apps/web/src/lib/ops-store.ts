@@ -55,7 +55,7 @@ export interface InvoiceExtra {
 export interface CreditNote {
   id: string; no: string; invoiceId: string; invoiceNo: string; company: string; vesselId?: string;
   reason: string; net: number; vat: number; date: string; by: string;
-  status: 'Raised' | 'Exported to finance'; sentOn?: string;
+  status: 'Raised'; sentOn?: string;
 }
 /** Travel costs a surveyor or inspector entered for an audit: they go on its invoice. */
 export interface TravelCost {
@@ -85,6 +85,7 @@ export interface FindingNote {
   acceptedOn?: string; acceptedBy?: string;
   updatedOn?: string; updatedBy?: string;
 }
+/** 'Exported to finance' is only in data saved before that step was dropped; it reads as Raised. */
 export type InvoiceStatus = 'To raise' | 'Raised' | 'Exported to finance' | 'Paid';
 
 export interface OpsState {

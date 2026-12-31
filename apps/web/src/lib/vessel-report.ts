@@ -8,20 +8,9 @@ import type { SchemeData } from './seed';
 import { atName, typeName, type SchemeConfig } from './schemes';
 
 /*
- * A vessel's benchmark and history. With the API these come from the server (the official scores); in the role
+ * A vessel's history and certification record. With the API these come from the server (the official scores); in the role
  * preview they are worked out from the sample data the same way, so the screens look the same.
  */
-
-export interface BenchmarkAudit { ref: string; type: string; date: string; status: string; result: string; pct: number }
-export interface Benchmark {
-  vessel: { id: string; name: string; ref: string; type: string; company: string };
-  audits: BenchmarkAudit[];
-  latest: BenchmarkAudit | null;
-  fleet: { average: number | null; vessels: number };
-  sameType: { average: number | null; vessels: number };
-  rank: number | null;
-  generated: string;
-}
 
 export interface HistoryAudit {
   ref: string; type: string; date: string; place: string | null; status: string; result: string | null; pct: number | null;
@@ -55,7 +44,6 @@ export interface Recipient { email: string; name: string; role: string; main: bo
 
 /** The console's date (fixed in the sample data), so a report is never dated after the other pages' "today". */
 const today = () => TODAY;
-const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null);
 const SCORED = new Set(['Submitted', 'Approved']);
 
 type Ctx = { scheme: SchemeKey; S: SchemeConfig; sd: SchemeData; ix: BankIndex };
@@ -66,30 +54,6 @@ function scoreOf({ scheme, S, sd, ix }: Ctx, a: SchemeData['audits'][number]) {
   if (!v || !cl) return null;
   const r = scoreAudit(scheme, ix, cl, a, v);
   return { result: r.result, pct: r.max ? Math.round((r.score / r.max) * 100) : 0 };
-}
-
-export function localBenchmark(c: Ctx, vesselId: string): Benchmark | null {
-  const v = c.S.vessels.find((x) => x.id === vesselId);
-  if (!v) return null;
-  const scored = c.sd.audits.filter((a) => SCORED.has(a.status)).sort((a, b) => b.date.localeCompare(a.date));
-  const latest = new Map<string, number>();
-  for (const a of scored) if (!latest.has(a.vesselId)) { const s = scoreOf(c, a); if (s) latest.set(a.vesselId, s.pct); }
-  const fleet = [...latest.entries()];
-  const typeOf = (id: string) => c.S.vessels.find((x) => x.id === id)?.type;
-  const same = fleet.filter(([id]) => typeOf(id) === v.type);
-  const audits = scored.filter((a) => a.vesselId === vesselId).flatMap((a) => {
-    const s = scoreOf(c, a);
-    return s ? [{ ref: a.ref, type: atName(c.S, a.auditType), date: a.date, status: a.status, ...s }] : [];
-  });
-  const mine = latest.get(vesselId);
-  return {
-    vessel: { id: v.id, name: v.name, ref: v.ref, type: typeName(c.S, v.type), company: v.company },
-    audits, latest: audits[0] ?? null,
-    fleet: { average: avg(fleet.map(([, p]) => p)), vessels: fleet.length },
-    sameType: { average: avg(same.map(([, p]) => p)), vessels: same.length },
-    rank: mine === undefined ? null : 1 + fleet.filter(([, p]) => p > mine).length,
-    generated: today(),
-  };
 }
 
 export function localHistory(c: Ctx, certs: Certificate[], vesselId: string): History | null {
@@ -140,7 +104,6 @@ export function localRecord(c: Ctx, certs: Certificate[], vesselId: string): Cer
 }
 
 export const fetchRecord = (vesselId: string) => api<CertRecord>(`/vessels/${vesselId}/certification`);
-export const fetchBenchmark = (vesselId: string) => api<Benchmark>(`/vessels/${vesselId}/benchmark`);
 export const fetchHistory = (vesselId: string) => api<History>(`/vessels/${vesselId}/history`);
 export const fetchRecipients = (vesselId: string) => api<Recipient[]>(`/vessels/${vesselId}/recipients`);
 export const shareReport = (vesselId: string, what: ReportKind, to: string[], message?: string) =>

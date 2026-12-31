@@ -1,8 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Fragment, useState } from 'react';
 import type { Audit, SchemeKey } from '@gaf/checklist-schema';
+import { useSort } from '@/components/useSort';
 import { PageHead } from '@/components/PageHead';
 import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { can, visibleAudits } from '@/lib/access';
@@ -22,7 +24,7 @@ const short = (d: string) => fmtDate(d).replace(/ \d{4}$/, '');
 export function ReportsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user } = useWorkspace(scheme);
   const { stateOf } = useAuditDocuments(scheme);
-  const [show, setShow] = useState<Show>('todo');
+  const [show, setShow] = useState<Show>('all');
   const [q, setQ] = useState('');
   const letters = can(user, 'certificates.issue');
   const kinds: DocKind[] = DOC_KINDS.filter((k) => k !== 'letter' || letters || can(user, 'audits.viewAll'));
@@ -48,8 +50,17 @@ export function ReportsPage({ scheme }: { scheme: SchemeKey }) {
     if (states.some((s) => s.key === 'draft')) return { text: 'Report in draft' };
     return { text: a.status === 'Planned' ? `Waiting for the ${S.audit.toLowerCase()} to start` : 'Waiting for approval' };
   };
+  /** What a row opens: the first document this person can send now, otherwise all documents of the audit. */
+  const hrefOf = (a: Audit) => {
+    const st = stateOf(a);
+    const next = kinds.find((k) => (k !== 'letter' || letters) && docState(a, k, st[DOC_STATE_KEY[k]]).key === 'send');
+    return next ? routes.reportDoc(scheme, a.id, next) : `${routes.auditSheet(scheme, a.id)}&tab=documents`;
+  };
   const count = (s: Show) => (s === 'all' ? audits.length : audits.filter((a) => groupOf(a) === s).length);
   const rows = audits.filter((a) => show === 'all' || groupOf(a) === show);
+  const sort = useSort<Audit>();
+  const router = useRouter();
+  const ORDER = ['locked', 'draft', 'final', 'send', 'sent'];
   const noun = (n: number) => `${n} ${S.audit.toLowerCase()}${n === 1 ? '' : 's'}`;
 
   return (
@@ -57,22 +68,23 @@ export function ReportsPage({ scheme }: { scheme: SchemeKey }) {
       <PageHead icon="file" title={`${S.audit} reports`} sub={own
         ? `Documents for your ${S.audits.toLowerCase()}: the agenda you send before, the note you hand over at the end, and the report the client gets after approval.`
         : `Agendas, notes and reports for every ${S.audit.toLowerCase()}${letters ? ', and the certification letter (SLT) once approved' : ''}.`} />
-      <ListToolbar count={noun(rows.length)} onClear={needle || show !== 'todo' ? () => { setQ(''); setShow('todo'); } : undefined}>
+      <ListToolbar count={noun(rows.length)} onClear={needle || show !== 'all' ? () => { setQ(''); setShow('all'); } : undefined}>
         <SearchField value={q} onChange={setQ} label="Search reports" placeholder={`Search ${S.unit.toLowerCase()}, reference or person`} />
         <Segments label="Show" value={show} onChange={setShow} options={([['all', 'All'], ['todo', 'To do'], ['waiting', 'Waiting'], ['done', 'Done']] as [Show, string][]).map(([id, label]) => ({ id, label, count: count(id) }))} />
       </ListToolbar>
       <div className="tablewrap">
         <table className="ux-reports">
-          <thead><tr><th>{S.audit}</th><th>Status</th>{kinds.map((k) => <th key={k}>{HEAD[k]}</th>)}</tr></thead>
+          <thead><tr>{sort.th(S.audit, (a) => S.vessels.find((x) => x.id === a.vesselId)?.name)}{sort.th('Status', (a) => statusLabel(a.status))}{kinds.map((k) => <Fragment key={k}>{sort.th(HEAD[k], (a) => { const d = docState(a, k, stateOf(a)[DOC_STATE_KEY[k]]); return `${ORDER.indexOf(d.key)} ${d.date ?? ''}`; }, { steps: ['Not started', 'Sent'] })}</Fragment>)}</tr></thead>
           <tbody>
-            {rows.map((a) => {
+            {sort.rows(rows).map((a) => {
               const v = S.vessels.find((x) => x.id === a.vesselId);
               const st = stateOf(a);
               const left = leftOf(a);
+              const open = hrefOf(a);
               return (
-                <tr key={a.id}>
+                <tr key={a.id} className="click" onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button')) router.push(open); }}>
                   <td>
-                    <Link href={routes.brief(scheme, a.id)} style={{ fontWeight: 600 }}>{v?.name}</Link>
+                    <Link className="ux-rowlink" href={open} style={{ fontWeight: 600 }}>{v?.name}</Link>
                     <div className="small muted">{a.ref} · {atName(S, a.auditType)} · {fmtDate(a.date)}{own ? '' : ` · ${a.person}`}</div>
                     <div className={`small${left.tone ? ' ux-left' : ''}`}>{left.text}</div>
                   </td>

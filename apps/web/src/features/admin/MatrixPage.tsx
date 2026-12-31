@@ -25,8 +25,8 @@ export function MatrixPage({ scheme }: { scheme: SchemeKey }) {
   const [filling, setFilling] = useState<string | null>(null);
   const unit = S.unit.toLowerCase(), audit = S.audit.toLowerCase();
 
-  /** The row already names the type: "Oil tanker · Ship survey" shows as "Ship survey". */
-  const short = (name: string, type: string) => (name.toLowerCase().startsWith(type.toLowerCase()) && name.slice(type.length).replace(/^[\s·:–-]+/, '')) || name;
+  /** The row already names the type: "Oil tanker · Ship survey" shows as "Ship survey", and the page names the scheme. */
+  const short = (name: string, type: string) => (name.toLowerCase().startsWith(type.toLowerCase()) && name.slice(type.length).replace(/^[\s·:–-]+/, '')) || name.replace(/^Inland navigation · /, '');
   const keyOf = (t: string, a: string) => `${t}|${a}`;
   const total = S.shipTypes.length * S.auditTypes.length;
   const covered = S.shipTypes.reduce((n, t) => n + S.auditTypes.filter((a) => sd.assignments[keyOf(t.id, a.id)]).length, 0);
@@ -85,7 +85,7 @@ export function MatrixPage({ scheme }: { scheme: SchemeKey }) {
       <PageHead icon="table" title="Assignment matrix"
         sub={<>Which checklist is used for each {unit} type and {audit} type. Without a checklist, that {audit} cannot be planned. Choices are saved immediately. The requirement count is for that {unit} type: requirements tagged for other types are left out. A new version with a start date is listed under ▾; choose it there to change the date.</>}
         admin={<>
-          <label className="mx-gaps"><input type="checkbox" checked={gapsOnly} onChange={(e) => setGapsOnly(e.target.checked)} />Show only gaps</label>
+          <label className="mx-gaps"><input type="checkbox" checked={gapsOnly} onChange={(e) => setGapsOnly(e.target.checked)} />Not assigned</label>
           <Link className="btn primary" href={routes.builder(scheme)}><Icon n="plus" s={16} />New checklist</Link>
         </>} />
       <div className="card mx-cover">
@@ -185,8 +185,8 @@ function FillRow({ S, type, empty, choices, onSave, onClose }: {
         ))}
       </div>
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-        <button type="button" className="btn" onClick={onClose}>Cancel</button>
         <button type="button" className="btn primary" disabled={!n} onClick={() => onSave(picks)}>Assign {n} checklist{n === 1 ? '' : 's'}</button>
+        <button type="button" className="btn cancel" onClick={onClose}>Cancel</button>
       </div>
     </Modal>
   );

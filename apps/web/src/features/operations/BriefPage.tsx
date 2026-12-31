@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { severityLabel, platinumText, type SchemeKey } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
+import { InfoTip } from '@/components/InfoTip';
 import { Icon } from '@/components/Icon';
 import { PageHead } from '@/components/PageHead';
 import { can, canFill, seesAudit } from '@/lib/access';
@@ -29,7 +30,7 @@ export function BriefPage({ scheme }: { scheme: SchemeKey }) {
 }
 
 function Brief({ scheme, id }: { scheme: SchemeKey; id: string }) {
-  const { S, sd, ix, user, toast, remote } = useWorkspace(scheme);
+  const { S, sd, ix, user, toast } = useWorkspace(scheme);
   const { ops } = useOps();
   const { stateOf, change } = useAuditDocuments(scheme);
   const audit = sd.audits.find((a) => a.id === id);
@@ -125,8 +126,7 @@ function Brief({ scheme, id }: { scheme: SchemeKey; id: string }) {
             <DocumentRows S={S} scheme={scheme} audit={audit} st={st} />
           </div>
           <div className="card pad" style={{ display: 'grid', gap: 8 }}>
-            <h2>Notes</h2>
-            <p className="small muted">Taken before, during or after the {S.audit.toLowerCase()}, as on the paper assignment. {remote ? 'Colleagues who can open it see them; the client does not.' : 'Preview: kept in this browser.'}</p>
+            <h2 className="ph-title">Notes <InfoTip label="About the notes">Taken before, during or after the {S.audit.toLowerCase()}, as on the paper assignment. Colleagues who can open it see them; the client does not.</InfoTip></h2>
             <textarea className="input" rows={9} aria-label="Notes" readOnly={!editable} value={notes} onChange={(e) => typeNotes(e.target.value)} onBlur={flushNotes} placeholder={editable ? 'Contacts on board, documents to ask for, things to check…' : 'No notes.'} />
             {editable ? (
               <span role="status" className={`notes-saved${saved.state === 'saving' || (draft !== null && saved.state === 'idle') ? ' busy' : saved.state === 'error' ? ' bad' : ''}`}>

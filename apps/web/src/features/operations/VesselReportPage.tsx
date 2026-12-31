@@ -5,6 +5,9 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { apiDownload } from '@gaf/auth';
 import { severityLabel, type SchemeKey } from '@gaf/checklist-schema';
+import { BenchmarkReport, exportBenchmark, useBenchmark } from './BenchmarkReport';
+import { NextStep } from './NextStep';
+import { useSort } from '@/components/useSort';
 import { PageHead } from '@/components/PageHead';
 import { ShareDialog } from '@/components/ShareDialog';
 import { can } from '@/lib/access';
@@ -14,8 +17,8 @@ import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import {
-  downloadCsv, fetchBenchmark, fetchHistory, fetchRecord, localBenchmark, localHistory, localRecord, REPORT_LABEL,
-  type Benchmark, type CertRecord, type History, type ReportKind,
+  downloadCsv, fetchHistory, fetchRecord, localHistory, localRecord, REPORT_LABEL,
+  type CertRecord, type History, type ReportKind,
 } from '@/lib/vessel-report';
 
 type Tab = ReportKind;
@@ -42,11 +45,14 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
   const [chosen, setTab] = useState<Tab>(TABS.find((t) => t === qs.get('tab')) ?? 'benchmark');
   const tab = tabs.includes(chosen) ? chosen : tabs[0]!;
   const { ops } = useOps();
-  const [server, setServer] = useState<{ id: string; b: Benchmark | null; h: History | null; r: CertRecord | null; error?: string } | null>(null);
+  const [server, setServer] = useState<{ id: string; h: History | null; r: CertRecord | null; error?: string } | null>(null);
   const [sharing, setSharing] = useState(false);
+  const certSort = useSort<CertRecord['certificates'][number]>();
+  const { bench, certs } = useBenchmark(scheme);
+  const auditSort = useSort<History['audits'][number]>();
+  const pastSort = useSort<History['certificates'][number]>();
 
   const local = useMemo(() => (remote ? null : {
-    b: localBenchmark({ scheme, S, sd, ix }, id),
     h: localHistory({ scheme, S, sd, ix }, certificates(S, ops, sd), id),
     r: localRecord({ scheme, S, sd, ix }, certificates(S, ops, sd), id),
   }), [remote, scheme, S, sd, ix, ops, id]);
@@ -54,34 +60,31 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
   useEffect(() => {
     if (!remote || !id) return;
     let live = true;
-    Promise.all([results ? fetchBenchmark(id) : null, results ? fetchHistory(id) : null, fetchRecord(id)])
-      .then(([b, h, r]) => { if (live) setServer({ id, b, h, r }); })
-      .catch((e: Error) => { if (live) setServer({ id, b: null, h: null, r: null, error: e.message }); });
+    Promise.all([results ? fetchHistory(id) : null, fetchRecord(id)])
+      .then(([h, r]) => { if (live) setServer({ id, h, r }); })
+      .catch((e: Error) => { if (live) setServer({ id, h: null, r: null, error: e.message }); });
     return () => { live = false; };
   }, [remote, id, results]);
 
-  const back = results ? { href: routes.statistics(scheme), label: 'reporting' } : { href: routes.certificates(scheme), label: 'certificates' };
+  /* Opened from Due and overdue: back to that list. */
+  const back = qs.get('from') === 'due' ? { href: routes.due(scheme), label: 'due and overdue' } : results ? { href: routes.statistics(scheme), label: 'reporting' } : { href: routes.certificates(scheme), label: 'certificates' };
   const data = remote ? (server?.id === id ? server : null) : local;
   if (!can(user, 'results.view') && !can(user, 'audits.viewAll') && !can(user, 'certificates.view')) return <div className="card empty">Your role does not include {S.unit.toLowerCase()} reports. <Link href={routes.dashboard(scheme)}>Go to the dashboard</Link></div>;
   if (remote && !data) return <div className="card empty" role="status">Loading the report…</div>;
   const failed = remote && server?.id === id ? server.error : undefined;
   if (failed) return <div className="card empty" role="alert">The report could not be loaded. Reload the page to try again. <Link href={back.href}>Back to {back.label}</Link><div className="small">{failed}</div></div>;
-  const b = data?.b ?? null;
   const h = data?.h ?? null;
   const r = data?.r ?? null;
-  if (!r || (results && (!b || !h))) return <div className="card empty">This {S.unit.toLowerCase()} does not exist. <Link href={back.href}>Back to {back.label}</Link></div>;
+  if (!r || (results && !h)) return <div className="card empty">This {S.unit.toLowerCase()} does not exist. <Link href={back.href}>Back to {back.label}</Link></div>;
+
+  /* The benchmark report is made here from the same numbers as the Reporting page. */
+  const subject = { company: r.vessel.company, shipId: id };
+  const benchmarked = bench.ships.some((x) => x.vessel.id === id);
 
   const exportCsv = () => {
+    if (tab === 'benchmark') { exportBenchmark({ scheme, S, ix, bench, subject }); return; }
     if (remote) { apiDownload(`/vessels/${id}/${tab}/export`, `${tab}-${r.vessel.ref}.csv`).catch((e: Error) => toast(e.message, 'error')); return; }
-    if (tab === 'benchmark' && b) {
-      downloadCsv(`benchmark-${b.vessel.ref}-${b.generated}.csv`, [
-        ['Green Award benchmark', b.vessel.name, b.vessel.ref, b.vessel.type, b.vessel.company], ['Generated', asOf(b.generated)],
-        ['Fleet average %', b.fleet.average, `${b.fleet.vessels} vessels`], [`${b.vessel.type} average %`, b.sameType.average, `${b.sameType.vessels} vessels`],
-        ['Rank in the fleet', b.rank ? `${b.rank} of ${b.fleet.vessels}` : ''], [],
-        ['Audit', 'Type', 'Date', 'Status', 'Result', 'Score %', 'Fleet average %', 'Difference'],
-        ...b.audits.map((a) => [a.ref, a.type, a.date, a.status, a.result, a.pct, b.fleet.average, b.fleet.average === null ? '' : a.pct - b.fleet.average]),
-      ]);
-    } else if (tab === 'certification') {
+    if (tab === 'certification') {
       downloadCsv(`certification-${r.vessel.ref}-${r.generated}.csv`, [
         ['Green Award certification record', r.vessel.name, r.vessel.ref, r.vessel.type, r.vessel.company], ['Generated', asOf(r.generated)], ['Status', r.status.label, r.status.detail], [],
         ['Certificate', 'Level', 'Issued', 'Expires', 'Extended to', 'Valid until', 'Status', 'Version', 'Withdrawn'],
@@ -98,14 +101,14 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
     }
   };
 
-  const diff = b?.latest && b.fleet.average !== null ? b.latest.pct - b.fleet.average : null;
   return (
     <>
       <PageHead back={back} icon="chart" title={r.vessel.name} sub={`${r.vessel.type} · ${S.idLabel} ${r.vessel.ref} · ${r.vessel.company}`}>
-        <button className="btn" onClick={exportCsv}>Export (CSV)</button>
+        <button className="btn" onClick={exportCsv} disabled={tab === 'benchmark' && !benchmarked}>Export (Excel)</button>
         <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>
         <button className="btn primary" onClick={() => (remote ? setSharing(true) : toast('The preview has no client contacts to email. Sharing works after you sign in.'))}>Share with client</button>
       </PageHead>
+      <div className="no-print"><NextStep scheme={scheme} vesselId={id} /></div>
       <div className="toolbar">
         <div className="seg" role="tablist" aria-label="Report">
           {tabs.map((t) => (
@@ -115,7 +118,7 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
         <span className="small muted">Generated {fmtDate(asOf(r.generated))}</span>
       </div>
 
-      {tab === 'certification' || !b || !h ? (
+      {tab === 'certification' || !h ? (
         <>
           <div className="card" style={{ padding: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             <span className={`pill ${TONE[r.status.tone]}`}>{r.status.label}</span>
@@ -125,9 +128,9 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
             <div className="card-h"><h2>Certificates</h2></div>
             <div className="tablewrap" style={{ border: 0 }}>
               <table>
-                <thead><tr><th>Certificate</th><th>Level</th><th>Issue date</th><th>Expiry date</th><th>Next survey</th><th>Status</th><th>Changes</th></tr></thead>
+                <thead><tr>{certSort.th('Certificate', (c) => c.number)}{certSort.th('Level', (c) => c.level)}{certSort.th('Issue date', (c) => c.issued)}{certSort.th('Expiry date', (c) => c.validUntil)}{certSort.th('Next survey', (c) => c.nextSurvey)}{certSort.th('Status', (c) => certStatusLabel(c.status))}<th>Changes</th></tr></thead>
                 <tbody>
-                  {r.certificates.map((c) => (
+                  {certSort.rows(r.certificates).map((c) => (
                     <tr key={c.id}>
                       <td>{c.number}<div className="small muted">Version {c.version}{c.audit ? ` · issued on ${c.audit}` : ''}</div></td>
                       <td>{c.level ?? '–'}{c.ghgLabel ? <div className="small muted">GHG label {c.ghgLabel}</div> : null}{c.intermediate ? <div className="small muted">Intermediate survey</div> : null}</td>
@@ -147,43 +150,17 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
           </div>
         </>
       ) : tab === 'benchmark' ? (
-        <>
-          <div className="kpis">
-            <div className="card kpi"><span className="small muted">Latest score</span><b style={{ fontSize: 26 }}>{pct(b.latest?.pct)}</b><span className="small muted">{b.latest ? `${b.latest.ref} · ${b.latest.result}` : `No scored ${S.audit.toLowerCase()} yet`}</span></div>
-            <div className="card kpi"><span className="small muted">{b.vessel.type} average</span><b style={{ fontSize: 26 }}>{pct(b.sameType.average)}</b><span className="small muted">{b.sameType.vessels} {S.units.toLowerCase()}</span></div>
-            <div className="card kpi"><span className="small muted">Fleet average</span><b style={{ fontSize: 26 }}>{pct(b.fleet.average)}</b><span className="small muted">{diff === null ? '–' : diff === 0 ? 'At the average' : `${Math.abs(diff)} points ${diff > 0 ? 'above' : 'below'}`}</span></div>
-            <div className="card kpi"><span className="small muted">Rank in the fleet</span><b style={{ fontSize: 26 }}>{b.rank ?? '–'}</b><span className="small muted">of {b.fleet.vessels}</span></div>
-          </div>
-          <div className="card" style={{ marginTop: 16 }}>
-            <div className="card-h"><h2>Scores over time</h2></div>
-            <div className="tablewrap" style={{ border: 0 }}>
-              <table>
-                <thead><tr><th>{S.audit}</th><th>Date</th><th>Result</th><th>Score</th><th style={{ width: '35%' }}>Against the fleet ({pct(b.fleet.average)})</th></tr></thead>
-                <tbody>
-                  {b.audits.map((a) => (
-                    <tr key={a.ref}>
-                      <td>{a.ref}<div className="small muted">{a.type}</div></td>
-                      <td>{fmtDate(a.date)}</td>
-                      <td>{a.result}</td>
-                      <td className="num">{a.pct}%</td>
-                      <td><div className="bench"><div className="bar"><i style={{ width: `${a.pct}%` }} /></div>{b.fleet.average !== null ? <span className="mark" style={{ left: `${b.fleet.average}%` }} /> : null}</div></td>
-                    </tr>
-                  ))}
-                  {!b.audits.length ? <tr><td colSpan={5} className="empty">No scored {S.audits.toLowerCase()} yet.</td></tr> : null}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
+        benchmarked ? <BenchmarkReport scheme={scheme} bench={bench} certs={certs} subject={subject} />
+          : <div className="card empty">No benchmark report yet. It is made once a {S.audit.toLowerCase()} is approved and the certificate is issued.</div>
       ) : (
         <>
           <div className="card">
             <div className="card-h"><h2>{S.audits}</h2></div>
             <div className="tablewrap" style={{ border: 0 }}>
               <table>
-                <thead><tr><th>{S.audit}</th><th>Date</th><th>Status</th><th>Result</th><th>Score</th><th>Findings</th></tr></thead>
+                <thead><tr>{auditSort.th(S.audit, (a) => a.ref)}{auditSort.th('Date', (a) => a.date)}{auditSort.th('Status', (a) => a.status)}{auditSort.th('Result', (a) => a.result)}{auditSort.th('Score', (a) => a.pct)}{auditSort.th('Findings', (a) => a.findings.length)}</tr></thead>
                 <tbody>
-                  {h.audits.map((a) => (
+                  {auditSort.rows(h.audits).map((a) => (
                     <tr key={a.ref}>
                       <td>{a.ref}<div className="small muted">{a.type}{a.place ? ` · ${a.place}` : ''}</div></td>
                       <td>{fmtDate(a.date)}</td>
@@ -204,9 +181,9 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
             <div className="card-h"><h2>Certificates</h2></div>
             <div className="tablewrap" style={{ border: 0 }}>
               <table>
-                <thead><tr><th>Certificate</th><th>Level</th><th>Issue date</th><th>Expiry date</th><th>Status</th></tr></thead>
+                <thead><tr>{pastSort.th('Certificate', (c) => c.number)}{pastSort.th('Level', (c) => c.level)}{pastSort.th('Issue date', (c) => c.issued)}{pastSort.th('Expiry date', (c) => (c.extendedTo && c.expires && c.extendedTo > c.expires ? c.extendedTo : c.expires))}{pastSort.th('Status', (c) => (c.revoked ? 'Withdrawn' : 'Issued'))}</tr></thead>
                 <tbody>
-                  {h.certificates.map((c) => (
+                  {pastSort.rows(h.certificates).map((c) => (
                     <tr key={`${c.number}-${c.version}`}>
                       <td>{c.number}<div className="small muted">Version {c.version}</div></td>
                       <td>{c.level ?? '–'}</td>

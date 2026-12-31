@@ -7,15 +7,15 @@ import type { SchemeConfig } from './schemes';
 import type { SchemeData } from './seed';
 
 /** Whether a ship or company holds a certificate today. Being on the register (Active) is something else: a ship is active from its application on. */
-export interface Certified { yes: boolean; label: string; tone: 'good' | 'warn' | 'neutral'; detail?: string; /** When the certificate it holds now was issued. */ issued?: string }
+export interface Certified { yes: boolean; label: string; tone: 'good' | 'warn' | 'neutral'; detail?: string; /** When the certificate it holds now was issued. */ issued?: string; /** When the certificate it holds now ends. */ until?: string }
 
 const end = (c: Certificate) => c.extendedTo ?? c.expires;
 const read = (list: Certificate[]): Certified | null => {
   const byDate = [...list].sort((a, b) => b.issued.localeCompare(a.issued));
   const valid = byDate.find((c) => !['Revoked', 'Expired'].includes(certStatus(c)) && c.issued <= TODAY);
   if (valid) return valid.interim
-    ? { yes: true, label: 'Interim certificate', tone: 'warn', detail: `until ${fmtDate(end(valid))}`, issued: valid.issued }
-    : { yes: true, label: 'Certified', tone: 'good', detail: `until ${fmtDate(end(valid))}`, issued: valid.issued };
+    ? { yes: true, label: 'Interim certificate', tone: 'warn', detail: `until ${fmtDate(end(valid))}`, issued: valid.issued, until: end(valid) }
+    : { yes: true, label: 'Certified', tone: 'good', detail: `until ${fmtDate(end(valid))}`, issued: valid.issued, until: end(valid) };
   const last = byDate[0];
   return last ? { yes: false, label: 'Not certified', tone: 'neutral', detail: last.revoked ? `withdrawn ${fmtDate(last.revoked)}` : `expired ${fmtDate(end(last))}` } : null;
 };
@@ -37,3 +37,6 @@ export function certification(S: SchemeConfig, sd: SchemeData, ops: OpsState) {
     office: (c: Pick<Company, 'id' | 'name' | 'aka'>): Certified => read(offices.filter((x) => (x.companyId ? x.companyId === c.id : x.company === (c.aka ?? c.name)))) ?? none,
   };
 }
+
+/** Order of a certificate column: certified by end date, then the ones without a certificate. */
+export const certRank = (c: Certified) => `${c.yes ? 0 : 1} ${c.until ?? ''}`;

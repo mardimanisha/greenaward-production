@@ -2,12 +2,13 @@
 /* eslint-disable @next/next/no-img-element -- small static flag images */
 
 import { Fragment, useState } from 'react';
+import { useSort } from '@/components/useSort';
 import { Drawer } from '@/components/Drawer';
 import { Icon } from '@/components/Icon';
 import { countryCode } from '@/lib/flags';
 import { MoreRows } from './Pager';
 import { companyState, type Company, type ContactInfo, type ContactInput } from '@/lib/api-data';
-import type { Certified } from '@/lib/certified';
+import { certRank, type Certified } from '@/lib/certified';
 import { VesselContacts } from './VesselContacts';
 
 /** Lets an administrator edit the contacts of each ship from the company panel. */
@@ -79,7 +80,7 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
   const linkedAt = openId && linked !== openId ? companies.findIndex((c) => c.id === openId) : -1;
   if (openId && linkedAt >= 0) { setLinked(openId); setCount((n) => Math.max(n, linkedAt + 1)); }
 
-  const rows = companies.slice(0, count);
+  const sort = useSort<Company>();
   const typesText = (c: Company) => typesOf(c).map(typeName).join(', ');
   const shownCompany = (lookup ?? companies).find((c) => c.id === open);
   const fleetOf = (c: Company) => vessels.filter((v) => (v.companyId ? v.companyId === c.id : v.company === c.name) && (showInactive || v.active !== false)).sort(byName);
@@ -92,14 +93,14 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
   return (
     <>
       <div className="tablewrap rl">
-        <table className="co-table">
+        <table className={`co-table co-list${certified ? '' : ' plain'}`}>
           <colgroup>
             <col style={{ width: '24%' }} /><col style={{ width: 112 }} />{certified ? <col style={{ width: 172 }} /> : null}
             <col style={{ width: '10%' }} /><col style={{ width: '18%' }} /><col style={{ width: '15%' }} /><col style={{ width: 84 }} /><col style={{ width: onEdit ? 112 : 56 }} />
           </colgroup>
-          <thead><tr><th>Company</th><th>Status</th>{certified ? <th>{certified.office ? 'Office certificate' : 'Certified'}</th> : null}<th>Country</th><th>Contact</th><th>Owner</th><th className="num">{unit}</th><th className="act pin"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr>{sort.th('Company', (c) => c.name)}{sort.th('Status', (c) => companyState(c))}{certified ? sort.th(certified.office ? 'Office certificate' : 'Certified', (c) => (certified.office ? certRank(certified.office(c)) : fleetOf(c).filter((v) => certified.ship(v).yes).length), certified.office ? { steps: ['Certified', 'Not certified'] } : {}) : null}{sort.th('Country', (c) => c.country)}{sort.th('Contact', (c) => (c.contacts?.find((x) => x.main) ?? c.contacts?.[0])?.name)}{sort.th('Owner', (c) => ownersOf(fleetOf(c))[0])}{sort.th(unit, (c) => fleetOf(c).length, { className: 'num' })}<th className="act pin"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
-            {rows.map((c) => {
+            {sort.rows(companies).slice(0, count).map((c) => {
               const main = c.contacts?.find((x) => x.main) ?? c.contacts?.[0];
               const fleet = fleetOf(c);
               const owners = ownersOf(fleet);
@@ -148,6 +149,7 @@ function CompanyDrawer({ company: c, types, typeName, certified, unit, fleet, on
   shipContacts?: ShipContactTools;
 }) {
   const [shipOpen, setShipOpen] = useState<string | null>(null);
+  const sort = useSort<FleetVessel>();
   const dash = (v: string | null | undefined) => v || '–';
   const overview: [string, string | null | undefined][] = [[`${unit.replace(/s$/, '')} types`, types.join(', ')], ['Country', c.country], ['Email', [c.email, ...(c.moreEmails ?? [])].filter(Boolean).join('\n')], ['Phone', c.phone], ['Website', c.website], ['VAT number', c.vat], ['Registration number', c.registration], ['IMO company number', c.imoNumber]];
   const addresses: [string, string | null | undefined][] = [['Address', c.address], ['Postal address', c.postalAddress || (c.address ? 'Same as the address' : null)], ['Invoice address', c.invoiceAddress || (c.address ? 'Same as the address' : null)], ['Invoice email', [c.invoiceEmail, ...(c.moreInvoiceEmails ?? [])].filter(Boolean).join('\n')]];
@@ -202,9 +204,9 @@ function CompanyDrawer({ company: c, types, typeName, certified, unit, fleet, on
           {fleet.length ? (
             <div className="tablewrap">
               <table>
-                <thead><tr><th>{unit.replace(/s$/, '')}</th>{certified ? <th>Certified</th> : null}<th>Owner</th><th>Contact</th>{shipContacts ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
+                <thead><tr>{sort.th(unit.replace(/s$/, ''), (v) => v.name)}{certified ? sort.th('Certified', (v) => certRank(certified.ship(v)), { steps: ['Certified', 'Not certified'] }) : null}{sort.th('Owner', (v) => v.owner)}{sort.th('Contact', (v) => (v.contacts?.find((x) => x.main) ?? v.contacts?.[0])?.name)}{shipContacts ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
                 <tbody>
-                  {fleet.map((v) => {
+                  {sort.rows(fleet).map((v) => {
                     const k = v.contacts?.find((x) => x.main) ?? v.contacts?.[0];
                     const mainContact = c.contacts?.find((x) => x.main) ?? c.contacts?.[0];
                     return (
@@ -264,8 +266,8 @@ function ContactVessels({ contact, unit, fleet, onSave }: { contact: ContactInfo
             {!fleet.length ? <span className="muted">This company has no {units} yet.</span> : null}
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-            <button className="btn sm" onClick={() => setEdit(null)}>Cancel</button>
             <button className="btn sm primary" disabled={busy || (!edit.all && !edit.ids.length)} onClick={save}>Save</button>
+            <button className="btn sm cancel" onClick={() => setEdit(null)}>Cancel</button>
           </div>
         </fieldset>
       ) : null}

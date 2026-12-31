@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import { mandatoryMet, WASTE_CRITERIA, wasteStep, type Audit, type Vessel, type WasteRecord } from '@gaf/checklist-schema';
+import { InfoTip } from '@/components/InfoTip';
 import { ResultForm } from '@/features/ship-waste/WasteDrawer';
 import { attends, can, canOpen } from '@/lib/access';
 import { loadShipWaste, sendWaste, startShipWaste } from '@/lib/api-data';
@@ -63,8 +64,7 @@ export function AuditWaste({ audit, vessel }: { audit: Audit; vessel: Vessel }) 
     <section className="card" id="ship-waste" aria-label="Ship waste module" style={{ padding: 14, margin: '16px 0' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'start' }}>
         <div>
-          <h3 style={{ margin: 0 }}>Ship waste module <span className="pill neutral">Not part of the checklist</span></h3>
-          <p className="small muted" style={{ margin: '4px 0 0' }}>The ten criteria of Regulation (EU) 2022/91, checked on the same visit. They do not count for this survey&apos;s score or result. After saving, certification follows the ship up on the Ship waste module page.</p>
+          <h3 style={{ margin: 0 }} className="ph-title">Ship waste module <span className="pill neutral">Not part of the checklist</span> <InfoTip label="About the ship waste module">The ten criteria of Regulation (EU) 2022/91, checked on the same visit. They do not count for this survey&apos;s score or result. After saving, certification follows the ship up on the Ship waste module page.</InfoTip></h3>
         </div>
         {!form && mayRecord ? <button type="button" className="btn" onClick={() => setForm(true)}>Record ship waste criteria</button> : null}
       </div>

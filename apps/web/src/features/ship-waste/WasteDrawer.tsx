@@ -1,13 +1,13 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import Link from 'next/link';
 import { useState } from 'react';
 import { apiDownload } from '@gaf/auth';
 import { mandatoryMet, wasteStep, type SchemeKey, type WasteCriterion, type WasteRecord, type WasteStep } from '@gaf/checklist-schema';
-import type { Vessel } from '@gaf/checklist-schema';
+import { InfoTip, FieldTip } from '@/components/InfoTip';
 import { Drawer } from '@/components/Drawer';
 import { Icon } from '@/components/Icon';
-import { Modal } from '@/components/Modal';
 import { can } from '@/lib/access';
 import { fmtDate, realToday, TODAY } from '@/lib/format';
 import { routes } from '@/lib/routes';
@@ -74,7 +74,7 @@ export function WasteDrawer({ ship, earlier, criteria, user, remote, surveyors, 
         <button className="co-x" onClick={onClose} aria-label="Close" title="Close"><Icon n="close" s={20} /></button>
       </div>
 
-      {step ? <NextStep ship={ship} step={step} criteria={criteria} user={user} remote={remote} surveyors={surveyors} onAct={onAct} /> : null}
+      {step ? <NextStep ship={ship} step={step} criteria={criteria} user={user} surveyors={surveyors} onAct={onAct} /> : null}
 
       <section className="co-sec"><h3>Ship</h3>
         <dl className="card co-dl">
@@ -135,8 +135,8 @@ export function WasteDrawer({ ship, earlier, criteria, user, remote, surveyors, 
 }
 
 /** The step the ship is waiting for, with the form or buttons for whoever may take it. */
-function NextStep({ ship, step, criteria, user, remote, surveyors, onAct }: {
-  ship: WasteRecord; step: WasteStep; criteria: WasteCriterion[]; user: User; remote: boolean; surveyors: { userId: string; name: string }[]; onAct: Act;
+function NextStep({ ship, step, criteria, user, surveyors, onAct }: {
+  ship: WasteRecord; step: WasteStep; criteria: WasteCriterion[]; user: User; surveyors: { userId: string; name: string }[]; onAct: Act;
 }) {
   const info = STEP_INFO[step];
   const decides = canDecideWaste(user);
@@ -169,9 +169,9 @@ function NextStep({ ship, step, criteria, user, remote, surveyors, onAct }: {
       {form === 'return' || form === 'close' ? (
         <form className="ww-form" onSubmit={(e) => { e.preventDefault(); if (!note.trim()) setError(form === 'return' ? 'Say what has to be corrected.' : 'Give the reason for closing.'); else void run({ kind: form, note: note.trim() }, form === 'return' ? 'sent back to the surveyor.' : 'closed without a report.'); }}>
           <div className="field">
-            <label htmlFor="ww-note">{form === 'return' ? 'What has to be corrected?' : 'Reason for closing'}</label>
-            <textarea className="input" id="ww-note" autoFocus maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-            {form === 'close' && ship.applicationRef ? <span className="hint">The application is declined and the client gets this reason by email.</span> : null}
+            <label htmlFor="ww-note">{form === 'return' ? 'What has to be corrected?' : 'Reason for closing'}<Req /></label>
+            <textarea className="input" id="ww-note" aria-required="true" autoFocus maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+            {form === 'close' && ship.applicationRef ? <FieldTip>The application is declined and the client gets this reason by email.</FieldTip> : null}
           </div>
           <div className="ww-actions">
             <button className="btn primary" disabled={busy}>{form === 'return' ? 'Send back to surveyor' : ship.applicationRef ? 'Close and email client' : 'Close verification'}</button>
@@ -209,7 +209,6 @@ function NextStep({ ship, step, criteria, user, remote, surveyors, onAct }: {
         </div>
       ) : null}
       {!allowed ? <p className="hint" style={{ margin: 0 }}>{step === 'verify' ? 'Only the surveyor of this ship or the certification team can record the result.' : can(user, 'applications.decide') || step !== 'approve' ? `This step is for the ${info.who.toLowerCase()}.` : 'This step is for the certification manager.'}</p> : null}
-      {!remote && allowed && form === null && step !== 'verify' ? <p className="hint" style={{ margin: 0 }}>Sample data: no emails are sent.</p> : null}
     </section>
   );
 }
@@ -221,7 +220,7 @@ function PlanForm({ ship, surveyors, busy, onSave, onBack }: { ship: WasteRecord
   return (
     <form className="ww-form" onSubmit={(e) => { e.preventDefault(); onSave({ kind: 'plan', visitOn, port: port.trim(), verifierId, verifier: surveyors.find((s) => s.userId === verifierId)?.name ?? '' }); }}>
       <div className="ww-fields">
-        <div className="field"><label htmlFor="ww-visit">Date of the visit</label><input className="input" type="date" id="ww-visit" required min={visitOn === ship.visitOn ? undefined : realToday()} value={visitOn} onChange={(e) => setVisitOn(e.target.value)} /></div>
+        <div className="field"><label htmlFor="ww-visit">Date of the visit<Req /></label><input className="input" type="date" id="ww-visit" aria-required="true" required min={visitOn === ship.visitOn ? undefined : realToday()} value={visitOn} onChange={(e) => setVisitOn(e.target.value)} /></div>
         <div className="field"><label htmlFor="ww-port">Port</label><input className="input" id="ww-port" maxLength={120} value={port} onChange={(e) => setPort(e.target.value)} /></div>
         <div className="field"><label htmlFor="ww-surveyor">Surveyor</label>
           <select className="input" id="ww-surveyor" value={verifierId} onChange={(e) => setVerifierId(e.target.value)}>
@@ -231,7 +230,7 @@ function PlanForm({ ship, surveyors, busy, onSave, onBack }: { ship: WasteRecord
           </select>
         </div>
       </div>
-      <span className="hint">The client and the surveyor get the date and port by email.</span>
+      <InfoTip label="About the visit email">The client and the surveyor get the date and port by email.</InfoTip>
       <div className="ww-actions">
         <button className="btn primary" disabled={busy}>Save and email</button>
         <button type="button" className="btn" disabled={busy} onClick={onBack}>Back</button>
@@ -258,7 +257,7 @@ export function ResultForm({ ship, criteria, busy, onSave, onBack }: { ship: Was
   };
   return (
     <form className="ww-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <div className="field"><label htmlFor="ww-done">Date of the verification</label><input className="input" type="date" id="ww-done" required max={TODAY} value={verifiedOn} onChange={(e) => setVerifiedOn(e.target.value)} /></div>
+      <div className="field"><label htmlFor="ww-done">Date of the verification<Req /></label><input className="input" type="date" id="ww-done" aria-required="true" required max={TODAY} value={verifiedOn} onChange={(e) => setVerifiedOn(e.target.value)} /></div>
       {criteria.map((c) => (
         <fieldset key={c.n} className="ww-q">
           <legend><b>{c.n}.</b> {c.text}{c.mandatory ? <span className="muted"> (mandatory)</span> : null}</legend>
@@ -276,35 +275,5 @@ export function ResultForm({ ship, criteria, busy, onSave, onBack }: { ship: Was
         <button type="button" className="btn" disabled={busy} onClick={onBack}>Back</button>
       </div>
     </form>
-  );
-}
-
-/** Starts a verification for a ship that has a Green Award certificate. Other ships apply first. */
-export function StartDialog({ ships, onStart, onClose }: { ships: Vessel[]; onStart: (vesselId: string) => Promise<string | null>; onClose: () => void }) {
-  const [id, setId] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const go = async () => {
-    setBusy(true);
-    const problem = await onStart(id);
-    if (problem) { setError(problem); setBusy(false); }
-  };
-  return (
-    <Modal title="Start verification" onClose={onClose}>
-      <form className="ww-form" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-        <p style={{ margin: 0 }}>For ships with a valid Green Award certificate. Other ships need a Ship Waste module application, which you accept on the Applications page.</p>
-        <div className="field"><label htmlFor="ww-ship">Ship</label>
-          <select className="input" id="ww-ship" required value={id} onChange={(e) => setId(e.target.value)}>
-            <option value="">Choose a ship</option>
-            {ships.map((v) => <option key={v.id} value={v.id}>{v.name} (IMO {v.ref}), {v.company}</option>)}
-          </select>
-        </div>
-        {error ? <div className="notice small" role="alert">{error}</div> : null}
-        <div className="ww-actions">
-          <button className="btn primary" disabled={busy || !id}>Start verification</button>
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        </div>
-      </form>
-    </Modal>
   );
 }

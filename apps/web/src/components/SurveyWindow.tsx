@@ -48,7 +48,7 @@ export function SurveyWindow({ from, to, due, on, compact, planned }: { from: st
 /** How the survey window works and how to read the bar, behind an (i) (UX spec S2). */
 export function WindowHelp({ scheme }: { scheme: SchemeKey }) {
   return (
-    <InfoTip label="About the survey window" align="end">
+    <InfoTip label={`About the ${scheme === 'sea' ? 'survey' : 'inspection'} window`} align="end">
       Window: {scheme === 'sea' ? 'annual and intermediate surveys from 3 months before to 3 months after the due date; initial and renewal surveys in the 3 months up to the due date' : 'the 3 months up to the due date'}.
       The coloured part is the window, the line is the due date and the marker is today (or the planned date).
     </InfoTip>

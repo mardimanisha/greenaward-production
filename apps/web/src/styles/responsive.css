@@ -56,7 +56,7 @@
   .kpis.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .kpi.kpi-c{padding:9px 10px 9px 12px}
   .kpi-c .v{font-size:24px}
-  .kpi-c .kpi-ctx,.kpi.kpi-c > .kpi-chev{display:none}
+  .kpi-c .kpi-ctx{display:none}
   .dash-kpis + .card{margin-top:12px}
   .mine-row{flex-wrap:wrap;gap:10px}
   .mine-row > .btn{width:100%;justify-content:center}

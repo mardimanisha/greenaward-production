@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { FieldTip } from './InfoTip';
 import { countriesWith, portsWith } from '@/lib/ports';
 import { useOps } from '@/lib/ops-store';
 import { usePlatform } from '@/lib/platform';
@@ -107,7 +108,7 @@ export function PlaceField({ id, value, onChange, hint, cells }: { id: string; v
           <button type="button" className="btn sm" onClick={addToList}>Add {value.port.trim()} to the list</button>
         </span>
       ) : null}
-      {hint ? <span className="hint">{hint}</span> : null}
+      {hint ? <FieldTip>{hint}</FieldTip> : null}
     </div>
   );
 

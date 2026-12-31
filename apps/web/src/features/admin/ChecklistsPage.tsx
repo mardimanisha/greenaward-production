@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Fragment, useState } from 'react';
 import type { Checklist, SchemeKey } from '@gaf/checklist-schema';
+import { useSort } from '@/components/useSort';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
@@ -54,7 +55,7 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
     toast(`${f.latest.name} is deleted. You find it with its history under Deleted.`);
   };
   const askRemove = (f: Family) => {
-    if (remote && !sd.checklistTools) return toast('A checklist cannot be deleted by signed-in staff yet: it needs the next update of the Green Award service.', 'error');
+    if (remote && !sd.checklistTools) return toast('A checklist cannot be deleted yet.', 'error');
     setRemoving(f);
   };
   const printBlank = (c: Checklist) => pdf.print({
@@ -62,6 +63,7 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
     questions: questionsOf(ix, c), engine: !sea && !!c.engine, blank: true,
   });
 
+  const sort = useSort<Family>();
   const shownHistory = all.find((f) => f.key === history);
   const live = all.length - gone.length;
 
@@ -79,9 +81,9 @@ export function ChecklistsPage({ scheme }: { scheme: SchemeKey }) {
       </ListToolbar>
       <div className="tablewrap">
         <table className="cl-table">
-          <thead><tr><th>Checklist</th><th>Version</th><th>{S.audit} types</th><th>{S.unit} types</th><th>Requirements</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr>{sort.th('Checklist', (f) => shown(f).name)}{sort.th('Version', (f) => shown(f).version)}{sort.th(`${S.audit} types`, (f) => shown(f).auditTypes.map((a) => atName(S, a)).join(', '))}{sort.th(`${S.unit} types`, (f) => shown(f).shipTypes.map((x) => typeName(S, x)).join(', '))}{sort.th('Requirements', (f) => questionsOf(ix, shown(f)).length)}<th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
-            {listed.map((f) => {
+            {sort.rows(listed).map((f) => {
               const c = shown(f);
               const byType: Record<string, number> = {};
               for (const x of questionsOf(ix, c)) byType[x.type] = (byType[x.type] ?? 0) + 1;

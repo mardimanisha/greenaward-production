@@ -51,6 +51,8 @@ const PAGE_RULES: Record<PageId, (u: Who) => boolean> = {
   co2: (u) => can(u, 'results.view') || can(u, 'certificates.view'),
   /** Set-up pages, and the scheme documents everyone who looks up Green Award's rules needs. */
   settings: (u) => can(u, 'checklists.manage') || can(u, 'users.manage') || can(u, 'tariffs.manage') || can(u, 'library.view'),
+  documents: (u) => PAGE_RULES.settings(u),
+  tariffs: (u) => can(u, 'invoices.view') || can(u, 'tariffs.manage'),
   shipwaste: (u) => can(u, 'register.view') || can(u, 'certificates.view') || can(u, 'results.view'),
 };
 /** Pages that exist in one workspace only. */

@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { payBy } from '../src/modules/invoices/invoices.service';
 import { createTestApp, newUserId, type TestApp } from './support/app';
 
 const BUSINESS = newUserId();
@@ -47,6 +48,12 @@ describe('invoices', { timeout: 90_000 }, () => {
     expect(res.body.invoices.length).toBeGreaterThan(0); // the seeded client invoices
   });
 
+  it('gives Seagoing invoices 30 days and Inland invoices 14 days to pay', () => {
+    const issued = new Date('2026-03-01T00:00:00Z');
+    expect(payBy('sea', issued).toISOString().slice(0, 10)).toBe('2026-03-31');
+    expect(payBy('inland', issued).toISOString().slice(0, 10)).toBe('2026-03-15');
+  });
+
   it('raises an invoice once, by someone who manages invoices', async () => {
     await http().post('/v1/sea/invoices').set('Authorization', await as(OFFICER)).send({ auditId }).expect(403);
     await http().post('/v1/sea/invoices').set('Authorization', await as(BUSINESS)).send({}).expect(400);
@@ -61,9 +68,8 @@ describe('invoices', { timeout: 90_000 }, () => {
     await http().post('/v1/sea/invoices').set('Authorization', await as(BUSINESS)).send({ applicationId }).expect(201);
   });
 
-  it('reminds, exports in a batch, and marks paid only after the export', async () => {
+  it('reminds and marks paid, whether or not the invoice was exported to finance', async () => {
     const post = async (path: string) => http().post(path).set('Authorization', await as(BUSINESS));
-    expect((await post(`/v1/invoices/${invoiceId}/pay`)).status).toBe(409); // not with finance yet
     const rem = await post(`/v1/invoices/${invoiceId}/remind`);
     expect(rem.status).toBe(201);
     expect(rem.body.remindedOn).toBeTruthy();
@@ -73,14 +79,14 @@ describe('invoices', { timeout: 90_000 }, () => {
     expect(batch.body.invoices.map((i: { id: string }) => i.id)).toContain(invoiceId);
     expect(batch.body.invoices.every((i: { status: string }) => i.status === 'Exported to finance')).toBe(true);
     expect((await post('/v1/sea/invoices/export')).status).toBe(409); // nothing left
-    expect((await post(`/v1/invoices/${invoiceId}/remind`)).status).toBe(409); // finance follows up now
+    expect((await post(`/v1/invoices/${invoiceId}/remind`)).status).toBe(201); // still a raised invoice
 
     const paid = await post(`/v1/invoices/${invoiceId}/pay`);
     expect(paid.body).toMatchObject({ status: 'Paid' });
     expect(paid.body.paidOn).toBeTruthy();
     expect((await post(`/v1/invoices/${invoiceId}/pay`)).status).toBe(409);
     await http().post(`/v1/invoices/${invoiceId}/pay`).set('Authorization', await as(INLAND_BUSINESS)).expect(404);
-    expect(await a.t.prisma.auditLog.count({ where: { entity: 'invoice', entityId: invoiceId } })).toBe(3); // raise, remind, pay
+    expect(await a.t.prisma.auditLog.count({ where: { entity: 'invoice', entityId: invoiceId } })).toBe(4); // raise, two reminders, pay
   });
 
   it('lets only finance and administrators change the tariffs, in their own workspace', async () => {

@@ -253,7 +253,7 @@ export function dueList(S: SchemeConfig, sd: SchemeData, ops?: OpsState, horizon
 /* ───────────── Invoices ───────────── */
 
 export interface Invoice {
-  id: string; no: string; company: string; companyId?: string; vesselId?: string; what: string; date: string; net: number; vat: number; status: 'To raise' | 'Raised' | 'Exported to finance' | 'Paid';
+  id: string; no: string; company: string; companyId?: string; vesselId?: string; what: string; date: string; net: number; vat: number; status: 'To raise' | 'Raised' | 'Paid';
   /** API mode: what a "To raise" row is the fee for, and when the last payment reminder went out. */
   raise?: { auditId?: string; applicationId?: string };
   remindedOn?: string;
@@ -321,13 +321,13 @@ export function invoiceTotals(i: Invoice, ops: OpsState) {
 }
 
 const inlandTariff = (type: string) => (type === 'cruise' || type === 'terminal' ? 'cruise' : type === 'push' ? 'push' : type === 'sand' || type === 'dry' ? 'below-2500' : 'below-1250');
-const vatFor = (flag: string, net: number) => (flag === 'NL' ? Math.round(net * 0.21) : 0);
+const vatFor = (flag: string, net: number) => (flag === 'NL' ? Math.round(net * 21) / 100 : 0);
 
 export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoice[] {
-  if (S.invs) return S.invs; // from the API: what is waiting, raised, with finance and paid
+  if (S.invs) return S.invs; // from the API: what is waiting, raised and paid
   const out: Invoice[] = [];
   let n = S.key === 'sea' ? 40 : 70;
-  const no = () => `${S.key === 'sea' ? 'SE' : 'IS'} 026.${String(++n).padStart(3, '0')}`;
+  const no = () => `${S.key === 'sea' ? '' : 'IS '}026.${String(++n).padStart(3, '0')}`;
   const vessel = (id?: string) => S.vessels.find((v) => v.id === id);
   /** The current tariff for what is still to be raised; a raised invoice keeps the amount it was raised for. */
   const fee = (key: string, id: string, status: Invoice['status'], applies?: TariffRule['applies'], v?: Vessel) => {
@@ -365,8 +365,9 @@ export function invoices(S: SchemeConfig, sd: SchemeData, ops?: OpsState): Invoi
     out.push({ id: `inv-${e.id}`, no: e.invoice ?? '–', company: e.cert.company, vesselId: e.cert.vesselId, what: extensionItem(e), date: e.billedOn ?? e.recordedOn, net, vat: vatFor(vessel(e.cert.vesselId)?.flag ?? '', net), status: 'Raised' });
   }
   return out.filter((i) => i.net > 0).map((i) => {
-    const status = ops?.invoices[i.id] ?? i.status;
-    return { ...i, status, rule: rules.get(i.id), no: i.no === '–' && status !== 'To raise' ? `${S.key === 'sea' ? 'SE' : 'IS'} 026.${String(100 + out.indexOf(i)).padStart(3, '0')}` : i.no };
+    const saved = ops?.invoices[i.id] ?? i.status;
+    const status = saved === 'Exported to finance' ? 'Raised' as const : saved;
+    return { ...i, status, rule: rules.get(i.id), no: i.no === '–' && status !== 'To raise' ? `${S.key === 'sea' ? '' : 'IS '}026.${String(100 + out.indexOf(i)).padStart(3, '0')}` : i.no };
   }).sort((a, b) => b.date.localeCompare(a.date));
 }
 /** The fee for handling an application (Seagoing only; Inland charges per inspection). */

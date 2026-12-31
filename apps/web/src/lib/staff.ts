@@ -39,7 +39,7 @@ export const ROLES: { id: RoleId; name: string; department: Department; descript
   { id: 'office-auditor', name: 'Surveys and Office Audits (Office Auditor)', department: 'Surveys and Office Audits', description: 'Office audits of the ship manager (inland: office review); plans and assigns own audits; same tools as surveyors' },
   { id: 'research', name: 'Research (Research Officer)', department: 'Research', description: 'Checklists and requirements; statistics, benchmarking, CO₂ data and GHG labels; reads certificates but cannot issue them' },
   { id: 'business', name: 'Business Support Unit', department: 'Business Support Unit', description: 'Certificate amendments to incentive providers; reads audits and invoices' },
-  { id: 'finance', name: 'Business Support Unit (Financial administrator)', department: 'Business Support Unit', description: 'All rights concerning invoices: raise, export to finance, mark paid, reminders and tariffs; reads ships and certificates' },
+  { id: 'finance', name: 'Business Support Unit (Financial administrator)', department: 'Business Support Unit', description: 'All rights concerning invoices: raise, mark paid, reminders and tariffs; reads ships and certificates' },
   { id: 'viewer', name: 'Management (Viewer)', department: 'Management', description: 'Read-only dashboards' },
 ];
 /** The role's name. Given one scheme, a surveyor gets the job title used there: Surveyor (Seagoing) or Inspector Inland Shipping (Inland). */

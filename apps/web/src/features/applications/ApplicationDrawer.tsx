@@ -1,8 +1,10 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import Link from 'next/link';
 import { useState } from 'react';
 import { apiDownload } from '@gaf/auth';
+import { InfoTip, FieldTip } from '@/components/InfoTip';
 import { useDialog } from '@/components/use-dialog';
 import { applicationStatusLabel, applicationTitle, applicationTone, isOpen, needsNote, sameShip, NEXT_STATUSES, REVIEW_STEPS, type Application, type ApplicationStatus } from '@/lib/applications';
 import { fmtDate, TODAY } from '@/lib/format';
@@ -121,7 +123,7 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
 
         {reviewing ? (
           <fieldset className="af-group">
-            <legend>Initial review</legend>
+            <legend>Initial review <InfoTip label="About the initial review">Certification ticks all {REVIEW_STEPS.length} before the application can be accepted.{app.shipWaste ? '' : ` Until then no first ${S.audit.toLowerCase()} can be planned.`}</InfoTip></legend>
             <div style={{ display: 'grid', gap: 8 }}>
               {REVIEW_STEPS.map(([id, label]) => (
                 <label key={id} className={`af-check${review?.done.includes(id) ? ' on' : ''}`}>
@@ -129,7 +131,7 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
                 </label>
               ))}
             </div>
-            <p className="small muted" style={{ marginTop: 8 }}>{reviewed ? `Review complete, ${review!.by}, ${fmtDate(review!.on)}. The application can be accepted.` : `Certification ticks all ${REVIEW_STEPS.length} before the application can be accepted.${app.shipWaste ? '' : ` Until then no first ${S.audit.toLowerCase()} can be planned.`}`}</p>
+            {reviewed ? <p className="small muted" style={{ marginTop: 8 }}>Review complete, {review!.by}, {fmtDate(review!.on)}.</p> : null}
           </fieldset>
         ) : app.kind === 'ship' && app.status === 'Accepted' && review ? <p className="small muted" style={{ margin: 0 }}>Initial review completed by {review.by}, {fmtDate(review.on)}.</p> : null}
 
@@ -145,7 +147,7 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
 
         {app.status === 'Accepted' && app.shipWaste && app.ship ? (
           <div style={{ display: 'grid', gap: 8, justifyItems: 'start' }}>
-            <p className="hint" style={{ margin: 0 }}>The next steps are on the Ship waste module page: the onboard verification, the assessment and the report. It is not planned as a certification {S.audit.toLowerCase()}.</p>
+            <InfoTip label="About the next steps">The next steps are on the Ship waste module page: the onboard verification, the assessment and the report. It is not planned as a certification {S.audit.toLowerCase()}.</InfoTip>
             <Link className="btn primary" href={routes.shipWaste(S.key, app.ship.number)}>Open in Ship waste module</Link>
           </div>
         ) : null}
@@ -158,9 +160,9 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
 
         {asking ? (
           <div className="field">
-            <label htmlFor="ap-note">{asking === 'Rejected' ? 'Reason for rejecting' : 'What is needed from the applicant?'}</label>
-            <textarea className="input" id="ap-note" autoFocus aria-describedby="ap-note-h" value={note} onChange={(e) => setNote(e.target.value)} />
-            <span className="hint" id="ap-note-h">{app.email ? `${app.contact || 'The client'} gets this text by email (${app.email}).` : 'The client gets this text by email.'}</span>
+            <label htmlFor="ap-note">{asking === 'Rejected' ? 'Reason for rejecting' : 'What is needed from the applicant?'}<Req /></label>
+            <textarea className="input" id="ap-note" aria-required="true" autoFocus aria-describedby="ap-note-h" value={note} onChange={(e) => setNote(e.target.value)} />
+            <FieldTip id="ap-note-h">{app.email ? `${app.contact || 'The client'} gets this text by email (${app.email}).` : 'The client gets this text by email.'}</FieldTip>
           </div>
         ) : null}
         {error ? <div className="notice small" role="alert">{error}</div> : null}
@@ -183,7 +185,7 @@ export function ApplicationDrawer({ S, app, check, fee, invoice, canDecide, canP
         {canDecide && next.includes('Accepted') && !asking && (check.otherCompany || (reviewing && !reviewed)) ? (
           <p className="small ux-reason">{check.otherCompany ? 'Accept is locked: the ship is on the register under another company.' : `Accept is locked until all ${REVIEW_STEPS.length} initial review steps are ticked.`}</p>
         ) : null}
-        {canDecide && next.includes('Accepted') && !asking ? <p className="hint">The client is emailed as soon as you accept, ask for information or reject.{fee ? ` Accepting also creates the application fee invoice (${money(fee)}) and puts it on Finance’s to-do list.` : ''}</p> : null}
+        {canDecide && next.includes('Accepted') && !asking ? <InfoTip label="About deciding">The client is emailed as soon as you accept, ask for information or reject.{fee ? ` Accepting also creates the application fee invoice (${money(fee)}) and puts it on Finance’s to-do list.` : ''}</InfoTip> : null}
       </div>
     </div>
   );

@@ -62,3 +62,39 @@ tr.click:hover td.ux-chev{color:var(--brand-ink)}
 .ux-due td:first-child{min-width:170px}
 .ux-due th,.ux-due td{padding-left:10px;padding-right:10px}
 .ux-due th{white-space:normal}
+
+/* ---------- Sorting (components/useSort) ---------- */
+.th-in{display:inline-flex;align-items:center;gap:4px;max-width:100%}
+.th-sort{display:inline-flex;align-items:center;gap:5px;padding:4px 0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:inherit;cursor:pointer}
+.th-sort:hover,.th-sort.asc,.th-sort.desc{color:var(--brand-ink)}
+.th-sort:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:4px}
+.th-sort svg{flex:none;fill:currentColor}
+.th-sort path{opacity:.35}
+.th-sort.asc .up,.th-sort.desc .dn{opacity:1}
+.th-sort.asc .dn,.th-sort.desc .up{opacity:.12}
+/* Phones show a list as cards: the headings that sort stay above it as one row of buttons. */
+@media (max-width:640px){
+  .tablewrap.rl thead:has(.th-sort){display:block;margin-bottom:10px;overflow-x:auto;scrollbar-width:none}
+  .tablewrap.rl thead:has(.th-sort) tr{display:flex;align-items:center;gap:8px}
+  .tablewrap.rl thead:has(.th-sort) tr::before{content:"Sort by";flex:none;font-size:12.5px;color:var(--muted)}
+  .tablewrap.rl thead th{width:auto!important;padding:0;border:0;background:none;flex:none}
+  .tablewrap.rl thead th:not(:has(.th-sort)){display:none}
+  .tablewrap.rl .th-sort{min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);white-space:nowrap}
+  .tablewrap.rl :is(.th-sort.asc,.th-sort.desc){border-color:var(--brand)}
+}
+.th-name{display:grid;justify-items:start}
+.th-name small{font-size:11px;font-weight:500;white-space:nowrap;text-transform:none}
+.sort-item{display:flex;align-items:center;gap:8px;width:100%;cursor:pointer}
+.sort-item.on{color:var(--brand-ink);font-weight:600}
+.sort-tick{width:14px;height:14px;flex:none;display:inline-grid;place-items:center}
+
+/* ---------- Next step on a ship that is due (NextStep) ---------- */
+.next-step{display:flex;flex-wrap:wrap;align-items:center;gap:14px 28px;padding:16px 18px;margin-bottom:16px;border-left:4px solid var(--brand)}
+.next-step h2{margin:0 0 4px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.next-step p{margin:0;font-size:14px}
+.next-step p+p{margin-top:4px}
+.ns-main{flex:1 1 300px;min-width:0}
+.ns-window{flex:0 1 220px}
+.ns-act{display:flex;flex-wrap:wrap;gap:8px}
+/* Due and overdue: a long status takes two lines, so the column is not cut off on a small laptop. */
+@media (min-width:641px) and (max-width:1500px){.ux-due td .pill.status{white-space:normal;max-width:120px;text-align:left}}

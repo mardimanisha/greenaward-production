@@ -26,6 +26,9 @@ const num = (d: Prisma.Decimal | number) => Number(d);
 /** 21 % Dutch VAT for Dutch-flagged ships only ("Buiten NL" invoices carry none). */
 export const vatFor = (flag: string | null, net: number) => (flag === 'NL' || flag === 'Netherlands' ? Math.round(net * 21) / 100 : 0);
 
+/** The payment term printed on the invoices: 30 days for Seagoing, 14 days for Inland. */
+export const payBy = (scheme: SchemeKey, issued: Date) => new Date(issued.getTime() + (scheme === 'inland' ? 14 : 30) * 864e5);
+
 interface Waiting { key: string; auditId: string | null; applicationId: string | null; company: { id: string; name: string }; vessel: { id: string; name: string } | null; what: string; date: string; net: number; vat: number }
 
 /** Invoices: what is waiting to be raised, raised, sent to finance in a batch, and paid. */
@@ -109,7 +112,7 @@ export class InvoicesService {
       const i = await tx.invoice.create({
         data: {
           scheme, number, companyId: item.company.id, vesselId: item.vessel?.id ?? null, applicationId: item.applicationId, auditId: item.auditId,
-          issuedOn: issued, dueOn: new Date(issued.getTime() + 30 * 864e5), description: item.what, net: item.net, vat: item.vat, amount: item.net + item.vat,
+          issuedOn: issued, dueOn: payBy(scheme, issued), description: item.what, net: item.net, vat: item.vat, amount: item.net + item.vat,
         },
         include: INVOICE_INCLUDE,
       });
@@ -144,7 +147,6 @@ export class InvoicesService {
     return this.mutate(actor, id, 'invoice.pay', (i) => {
       if (i.status === 'Paid') throw new ConflictException(`${i.number} is paid already.`);
       if (i.status === 'Cancelled') throw new ConflictException(`${i.number} is cancelled.`);
-      if (!i.exportedOn) throw new ConflictException('Export the invoice to finance before marking it paid.');
     }, { status: 'Paid', paidOn: todayUtc() }).then(async (v) => {
       // Once the invoice is paid and the information is complete, the certificate is generated automatically.
       const certificate = v.vessel ? await this.certificates.autoIssue(actor, v.vessel.id) : null;
@@ -156,7 +158,6 @@ export class InvoicesService {
   remind(actor: Actor, id: string) {
     return this.mutate(actor, id, 'invoice.remind', (i) => {
       if (i.status !== 'Open') throw new ConflictException(`${i.number} is not open.`);
-      if (i.exportedOn) throw new ConflictException('This invoice is with finance; they follow up on payment.');
     }, { remindedAt: new Date() }).then(async (v) => {
       const overdue = Math.floor((Date.now() - Date.parse(`${v.due}T00:00:00Z`)) / 86_400_000);
       const emailedTo = await this.mail.send(invoiceReminder({

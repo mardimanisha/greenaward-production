@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSort } from '@/components/useSort';
 import { InfoTip } from '@/components/InfoTip';
 import { ListToolbar, Segments } from '@/components/ListToolbar';
 import { GHG_LABELS, type SchemeKey } from '@gaf/checklist-schema';
@@ -59,6 +60,7 @@ export function GhgFollowUp({ scheme, certs, edit, busy, vesselName, onLabel }: 
   const ships = certs.filter((c) => c.kind === 'Ship' && !c.revoked).sort((a, b) => b.issued.localeCompare(a.issued));
   const open = (c: Certificate) => ['To assess', 'Eligible, in progress'].includes(ghgStepOf(c, ops));
   const shown = ships.filter((c) => show === 'all' || (show === 'open' ? open(c) : ghgStepOf(c, ops) === show));
+  const sort = useSort<Certificate>();
   const record = (c: Certificate, patch: { step?: GhgStep; note?: string }) => {
     save((o) => ({ ...o, ghgFollow: { ...o.ghgFollow, [c.id]: { step: patch.step ?? ghgStepOf(c, o), note: patch.note ?? o.ghgFollow[c.id]?.note, on: TODAY, by: user.name } } }));
     toast(patch.step ? `${vesselName(c)}: GHG follow-up set to “${patch.step}”.` : `Note saved for ${vesselName(c)}.`);
@@ -81,14 +83,14 @@ export function GhgFollowUp({ scheme, certs, edit, busy, vesselName, onLabel }: 
           { id: 'all', label: 'All', count: ships.length }, { id: 'open', label: 'To follow up', count: ships.filter(open).length },
           ...GHG_STEPS.map((s) => ({ id: s, label: s, count: count(s) })),
         ]} />
-        <InfoTip label="About the GHG follow-up">Every certified ship appears here as “To assess”. Research checks whether it is eligible, gives the GHG label and keeps a note. The label is saved with the certificate; the follow-up step and note are kept in this browser for now.</InfoTip>
+        <InfoTip label="About the GHG follow-up">Every certified ship appears here as “To assess”. Research checks whether it is eligible, gives the GHG label and keeps a note. The label is saved with the certificate.</InfoTip>
         <button className="btn sm" onClick={exportCsv} disabled={!shown.length}>Export to Excel (CSV)</button>
       </ListToolbar>
       <div className="tablewrap">
         <table>
-          <thead><tr><th>{S.unit}</th><th>Certificate</th><th>Certified on</th><th>GHG label</th><th>Follow-up</th><th>Note</th></tr></thead>
+          <thead><tr>{sort.th(S.unit, vesselName)}{sort.th('Certificate', (c) => c.no)}{sort.th('Certified on', (c) => c.issued)}{sort.th('GHG label', (c) => c.ghg)}{sort.th('Follow-up', (c) => GHG_STEPS.indexOf(ghgStepOf(c, ops)), { steps: GHG_STEPS })}{sort.th('Note', (c) => ops.ghgFollow[c.id]?.note)}</tr></thead>
           <tbody>
-            {shown.map((c) => {
+            {sort.rows(shown).map((c) => {
               const f = ops.ghgFollow[c.id];
               const step = ghgStepOf(c, ops);
               const draft = notes[c.id] ?? f?.note ?? '';

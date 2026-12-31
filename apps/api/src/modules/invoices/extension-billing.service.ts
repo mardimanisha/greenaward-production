@@ -4,7 +4,7 @@ import type { Actor } from '../../auth/actor';
 import { assertInScheme } from '../../auth/scheme-access';
 import { DatabaseService } from '../../database/database.service';
 import type { Prisma } from '../../generated/prisma/client';
-import { INVOICE_INCLUDE, InvoicesService, vatFor } from './invoices.service';
+import { INVOICE_INCLUDE, InvoicesService, payBy, vatFor } from './invoices.service';
 
 const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : '');
 const todayUtc = () => new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
@@ -40,7 +40,7 @@ export class ExtensionBillingService {
       const number = await this.invoices.nextNumber(tx, issued.getUTCFullYear());
       const i = await tx.invoice.create({
         data: {
-          scheme: c.scheme, number, companyId: c.companyId, vesselId: c.vesselId, certificateEventId: id, issuedOn: issued, dueOn: new Date(issued.getTime() + 30 * 864e5),
+          scheme: c.scheme, number, companyId: c.companyId, vesselId: c.vesselId, certificateEventId: id, issuedOn: issued, dueOn: payBy(c.scheme, issued),
           description: `${c.number} · certificate extension from ${ymd(e.fromOn)} to ${ymd(e.toOn)}`, net, vat, amount: net + vat,
         },
         include: INVOICE_INCLUDE,

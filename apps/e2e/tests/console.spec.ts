@@ -65,7 +65,7 @@ test('simulating no connection keeps answers on the device', async ({ page }) =>
   await preview(page, 'surveyor', 'inland');
   await inlandSheet(page);
   await page.getByRole('button', { name: /simulate going offline/i }).click();
-  await expect(page.getByRole('status').filter({ hasText: /offline/i }).first()).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: /you are offline/i })).toBeVisible();
   await page.getByRole('button', { name: /reconnect|go online|back online/i }).first().click();
   await expect(page.getByRole('status').filter({ hasText: /online/i }).first()).toBeVisible();
 });
@@ -77,10 +77,10 @@ test('a certification manager opens a vessel benchmark and its history', async (
   await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: 'Certificates' })).toBeVisible();
   await page.getByRole('tab', { name: 'Benchmark' }).click();
-  await expect(page.getByText('Fleet average').first()).toBeVisible();
+  await expect(page.getByRole('article', { name: /^Benchmark report of/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Share with client' })).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export (CSV)' }).click();
+  await page.getByRole('button', { name: 'Export (Excel)' }).click();
   expect((await download).suggestedFilename()).toMatch(/^benchmark-\d+-\d{4}-\d{2}-\d{2}\.csv$/);
 });
 
@@ -91,7 +91,7 @@ test('a certification officer opens a ship\'s certification record from the cert
   await expect(page.getByRole('tab', { name: 'Certification' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText(/valid until/).first()).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export (CSV)' }).click();
+  await page.getByRole('button', { name: 'Export (Excel)' }).click();
   expect((await download).suggestedFilename()).toMatch(/^certification-\d+-\d{4}-\d{2}-\d{2}\.csv$/);
 });
 
@@ -145,7 +145,7 @@ test('inland applications have no programme filter', async ({ page }) => {
 test('the Ship waste module page shows sample ships without signing in', async ({ page }) => {
   await preview(page, 'cert-manager');
   await page.goto('/sea/ship-waste/');
-  await expect(page.getByText(/Sample records/)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /Ship waste module/i })).toBeVisible();
   await page.getByRole('button', { name: /^Register/ }).click();
   await expect(page.getByText('Showing 8 of 8 ships')).toBeVisible();
   await page.getByLabel('Validity').selectOption('expired');
@@ -196,41 +196,16 @@ test('a ship waste verification goes from the surveyor to the published list', a
   expect(csv).not.toContain('Fjord Carrier'); // expired
 });
 
-test('a certified ship can start a ship waste verification, and it can be closed', async ({ page }) => {
+test('a ship waste verification can be closed without a report', async ({ page }) => {
   await preview(page, 'cert-officer');
   await page.goto('/sea/ship-waste/');
-  await page.getByRole('button', { name: 'Start verification' }).click();
-  await page.getByLabel('Ship', { exact: true }).selectOption({ index: 1 });
-  await page.getByRole('dialog').getByRole('button', { name: 'Start verification' }).click();
+  await expect(page.getByRole('button', { name: 'Start verification' })).toHaveCount(0);
+  await page.getByRole('row').filter({ hasText: 'Nordic Tern' }).getByText('Step 1 of 6').click();
   const drawer = page.getByRole('dialog');
-  await drawer.getByRole('button', { name: 'Plan visit' }).click();
-  await drawer.getByLabel('Date of the visit').fill('2026-12-10');
-  await drawer.getByLabel('Surveyor').selectOption('Rahul Menon');
-  await drawer.getByRole('button', { name: 'Save and email' }).click();
-  await expect(drawer.getByRole('button', { name: 'Change visit' })).toBeVisible();
   await drawer.getByRole('button', { name: 'Close without report' }).click();
   await drawer.getByLabel('Reason for closing').fill('Ship sold.');
   await drawer.getByRole('button', { name: 'Close verification' }).click();
   await expect(drawer.getByText('Closed without report')).toBeVisible();
-});
-
-test('Finance changes a tariff and the invoices to raise follow; a certification manager can only read them', async ({ page }) => {
-  await preview(page, 'finance');
-  await page.goto('/sea/invoices/');
-  await page.getByRole('button', { name: 'Edit tariffs' }).click();
-  const form = page.getByRole('dialog', { name: 'Edit tariffs' });
-  const annual = form.getByRole('group', { name: 'Annual fee' }).getByLabel('Amount (€)');
-  await annual.fill('');
-  await form.getByRole('button', { name: 'Save tariffs' }).click();
-  await expect(form.getByRole('alert')).toContainText('Annual fee needs an amount');
-  await annual.fill('1999,50');
-  await form.getByRole('button', { name: 'Save tariffs' }).click();
-  await expect(form).toHaveCount(0);
-  await expect(page.getByRole('cell', { name: /€ 1,999\.50/ }).first()).toBeVisible();
-  await preview(page, 'cert-manager');
-  await page.goto('/sea/invoices/');
-  await expect(page.getByRole('heading', { name: 'Tariffs' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Edit tariffs' })).toHaveCount(0);
 });
 
 test('Finance changes a tariff and the invoices to raise follow; a certification manager can only read them', async ({ page }) => {

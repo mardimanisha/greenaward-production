@@ -1,17 +1,21 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import { useEffect, useState } from 'react';
 import { ApiError } from '@gaf/auth';
 import type { SchemeKey } from '@gaf/checklist-schema';
+import { Icon } from '@/components/Icon';
+import { FieldTip, InfoTip } from '@/components/InfoTip';
 import { Modal } from '@/components/Modal';
+import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
 import { loadInvoices, loadTariffs, saveTariffs } from '@/lib/api-data';
 import { money, tariffsOf, type Tariff } from '@/lib/operations';
 import { useOps, type TariffRule } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 
-/** The workspace's fee schedule. Finance and administrators can change it; a new invoice takes its amount from here. */
-export function TariffsCard({ scheme }: { scheme: SchemeKey }) {
+/** Settings, Tariffs: the workspace's fee schedule. Finance and administrators can change it; a new invoice takes its amount from here. */
+export function TariffsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, user, toast, remote, setInvoices } = useWorkspace(scheme);
   const [rule, setRule] = useState<TariffRule | null>(null);
   const { ops, save } = useOps();
@@ -34,7 +38,7 @@ export function TariffsCard({ scheme }: { scheme: SchemeKey }) {
   };
   const removeRule = (key: string) => save((o) => ({ ...o, tariffRules: { ...o.tariffRules, [scheme]: (o.tariffRules[scheme] ?? []).filter((x) => x.key !== key) } }));
   const typeName = (id: string) => S.shipTypes.find((t) => t.id === id)?.name ?? id;
-  const ruleText = (r: TariffRule) => [APPLIES[r.applies], r.shipTypes?.length ? r.shipTypes.map(typeName).join(', ') : '', r.gtFrom !== undefined || r.gtTo !== undefined ? `GT ${r.gtFrom ?? 0}${r.gtTo !== undefined ? `–${r.gtTo}` : '+'}` : ''].filter(Boolean).join(' · ');
+  const ruleText = (r: TariffRule) => [appliesText(scheme, r.applies), r.shipTypes?.length ? r.shipTypes.map(typeName).join(', ') : '', r.gtFrom !== undefined || r.gtTo !== undefined ? `GT ${r.gtFrom ?? 0}${r.gtTo !== undefined ? `–${r.gtTo}` : '+'}` : ''].filter(Boolean).join(' · ');
 
   /** Saves the changed lines; resolves with a message when it did not work. */
   const apply = async (changed: Tariff[]): Promise<string | null> => {
@@ -53,21 +57,19 @@ export function TariffsCard({ scheme }: { scheme: SchemeKey }) {
   };
 
   return (
-    <div className="card" style={{ alignSelf: 'start' }}>
-      <div className="card-h">
-        <div><h2>Tariffs</h2><p className="small muted">{scheme === 'sea' ? 'Seagoing fee schedule, without VAT' : 'Inland fee schedule, without VAT. Dutch clients pay 21 % VAT'}</p></div>
-        <div className="chips">
-          {manageT && tariffs ? <button className="btn sm" onClick={() => setEditing(true)}>Edit tariffs</button> : null}
-          {manageT ? <button className="btn sm" onClick={() => setRule({ key: '', name: '', amount: 0, applies: 'survey' })}>Add tariff</button> : null}
-        </div>
-      </div>
+    <>
+    <PageHead icon="coin" title="Tariffs" sub={scheme === 'sea' ? 'Seagoing fee schedule, without VAT. Invoices take their amounts from here.' : 'Inland fee schedule, without VAT. Dutch clients pay 21 % VAT. Invoices take their amounts from here.'}
+      admin={manageT ? <>
+        {tariffs ? <button className="btn" onClick={() => setEditing(true)}>Edit tariffs</button> : null}
+        <button className="btn primary" onClick={() => setRule({ key: '', name: '', amount: 0, applies: 'survey' })}><Icon n="plus" s={16} />Add tariff</button>
+      </> : undefined} />
+    <div className="card tariffs-card">
       {tariffs
-        ? <div className="list">{tariffs.map((t) => <div key={t.key} className="sched" style={{ cursor: 'default' }}><div><b>{t.name}</b>{t.note ? <div className="small muted">{t.note}</div> : null}</div><span className="num nowrap">{t.amount ? money(t.amount) : '–'}</span></div>)}</div>
+        ? <div className="list">{tariffs.map((t) => <div key={t.key} className="sched" style={{ cursor: 'default' }}><div><b>{t.name}</b>{t.note ? <div className="small muted">{t.note}</div> : null}</div><span className="num nowrap amount">{t.amount ? money(t.amount) : '–'}</span></div>)}</div>
         : <p className="empty" role="status">{failed ? 'The tariffs could not be loaded. Reload the page to try again.' : 'Loading tariffs…'}</p>}
       {rules.length ? (
         <>
-          <h3 style={{ margin: '14px 0 4px' }}>Added tariffs and rules</h3>
-          <p className="small muted" style={{ marginTop: 0 }}>An invoice uses the rule that fits it best (fee type, ship type, gross tonnage). {remote ? 'Kept in this browser; invoices from the database use the fixed lines above until the API has these rules.' : 'Kept in this browser for now.'}</p>
+          <h3 style={{ margin: '14px 0 4px' }} className="ph-title">Added tariffs and rules <InfoTip label="About added tariffs and rules">An invoice uses the rule that fits it best (fee type, ship type, gross tonnage).{remote ? ' Saved on this computer only: other invoices use the fixed tariffs above.' : ''}</InfoTip></h3>
           <div className="list">{rules.map((r) => (
             <div key={r.key} className="sched" style={{ cursor: 'default' }}>
               <div><b>{r.name}</b><div className="small muted">{ruleText(r)}{r.note ? ` · ${r.note}` : ''}</div></div>
@@ -79,12 +81,15 @@ export function TariffsCard({ scheme }: { scheme: SchemeKey }) {
       {rule ? <RuleForm scheme={scheme} rule={rule} types={S.shipTypes.map((t) => ({ id: t.id, name: t.name }))} onSave={saveRule} onClose={() => setRule(null)} /> : null}
       {editing && tariffs ? <TariffsForm tariffs={tariffs} onSave={apply} onClose={() => setEditing(false)} /> : null}
     </div>
+    </>
   );
 }
 
 const APPLIES: Record<TariffRule['applies'], string> = {
-  survey: 'Survey or inspection fee', office: 'Office audit fee', application: 'Application fee', shipwaste: 'Ship Waste module fee', extra: 'Extra line, added to an invoice by hand',
+  survey: 'Survey fee', office: 'Office audit fee', application: 'Application fee', shipwaste: 'Ship Waste module fee', extra: 'Extra line, added to an invoice by hand',
 };
+
+const appliesText = (scheme: SchemeKey, k: TariffRule['applies']) => (k === 'survey' && scheme === 'inland' ? 'Inspection fee' : APPLIES[k]);
 
 /** A tariff Finance adds, and when it applies: the kind of fee, ship types and gross tonnage. */
 function RuleForm({ scheme, rule, types, onSave, onClose }: { scheme: SchemeKey; rule: TariffRule; types: { id: string; name: string }[]; onSave: (r: TariffRule) => void; onClose: () => void }) {
@@ -95,7 +100,7 @@ function RuleForm({ scheme, rule, types, onSave, onClose }: { scheme: SchemeKey;
   const [error, setError] = useState<string | null>(null);
   const kinds = (Object.keys(APPLIES) as TariffRule['applies'][]).filter((k) => scheme === 'sea' || (k !== 'office' && k !== 'shipwaste' && k !== 'application'));
   /** "Office audit · LNG carrier": offered as the name until another one is typed. */
-  const suggested = r.applies !== 'extra' && r.shipTypes?.length ? `${r.applies === 'office' ? 'Office audit' : APPLIES[r.applies].replace(/ fee$/, '')} · ${r.shipTypes.map((id) => types.find((t) => t.id === id)?.name ?? id).join(', ')}` : '';
+  const suggested = r.applies !== 'extra' && r.shipTypes?.length ? `${r.applies === 'office' ? 'Office audit' : appliesText(scheme, r.applies).replace(/ fee$/, '')} · ${r.shipTypes.map((id) => types.find((t) => t.id === id)?.name ?? id).join(', ')}` : '';
   const submit = () => {
     const name = r.name.trim() || suggested;
     const amount = parseAmount(raw.trim().replace(',', '.'));
@@ -108,15 +113,14 @@ function RuleForm({ scheme, rule, types, onSave, onClose }: { scheme: SchemeKey;
   return (
     <Modal title={rule.key ? `Edit ${rule.name}` : 'Add tariff'} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'grid', gap: 12 }}>
-        <div className="field"><label htmlFor="tr-name">Name</label><input className="input" id="tr-name" value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} placeholder={suggested || (scheme === 'sea' ? 'e.g. Office audit · LNG carrier' : 'e.g. Tanker vessel')} />{!r.name.trim() && suggested ? <span className="hint">Left empty, it is called “{suggested}”.</span> : null}</div>
+        <div className="field"><label htmlFor="tr-name">Name{suggested ? null : <Req />}</label><input className="input" id="tr-name" aria-required={!suggested} value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} placeholder={suggested || (scheme === 'sea' ? 'e.g. Office audit · LNG carrier' : 'e.g. Tanker vessel')} />{!r.name.trim() && suggested ? <FieldTip>Left empty, it is called “{suggested}”.</FieldTip> : null}</div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: 12 }}>
-          <div className="field"><label htmlFor="tr-kind">Fee for</label><select className="input" id="tr-kind" value={r.applies} onChange={(e) => setR({ ...r, applies: e.target.value as TariffRule['applies'] })}>{kinds.map((k) => <option key={k} value={k}>{APPLIES[k]}</option>)}</select></div>
-          <div className="field"><label htmlFor="tr-amt">Amount (€)</label><input className="input num" id="tr-amt" inputMode="decimal" value={raw} onChange={(e) => setRaw(e.target.value)} /></div>
+          <div className="field"><label htmlFor="tr-kind">Fee for</label><select className="input" id="tr-kind" value={r.applies} onChange={(e) => setR({ ...r, applies: e.target.value as TariffRule['applies'] })}>{kinds.map((k) => <option key={k} value={k}>{appliesText(scheme, k)}</option>)}</select></div>
+          <div className="field"><label htmlFor="tr-amt">Amount (€)<Req /></label><input className="input num" id="tr-amt" aria-required="true" inputMode="decimal" value={raw} onChange={(e) => setRaw(e.target.value)} /></div>
         </div>
         {r.applies !== 'extra' ? <>
           <fieldset className="field" style={{ border: 0, padding: 0 }}>
-            {r.applies === 'office' ? <p className="hint" style={{ marginTop: 0 }}>An office audit is planned for one ship type of the company. Its invoice takes the tariff of that ship type, for example “Office audit · LNG carrier”.</p> : null}
-            <legend className="small">Only for these {scheme === 'sea' ? 'ship' : 'vessel'} types (none ticked: all)</legend>
+            <legend className="small">Only for these {scheme === 'sea' ? 'ship' : 'vessel'} types (none ticked: all){r.applies === 'office' ? <InfoTip label="About office audit tariffs">An office audit is planned for one ship type of the company. Its invoice takes the tariff of that ship type, for example “Office audit · LNG carrier”.</InfoTip> : null}</legend>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 4, maxHeight: 160, overflow: 'auto' }}>
               {types.map((t) => <label key={t.id} className="small"><input type="checkbox" checked={!!r.shipTypes?.includes(t.id)} onChange={(e) => setR({ ...r, shipTypes: e.target.checked ? [...(r.shipTypes ?? []), t.id] : (r.shipTypes ?? []).filter((x) => x !== t.id) })} /> {t.name}</label>)}
             </div>
@@ -128,7 +132,7 @@ function RuleForm({ scheme, rule, types, onSave, onClose }: { scheme: SchemeKey;
         </> : null}
         <div className="field"><label htmlFor="tr-note">Note (optional)</label><input className="input" id="tr-note" value={r.note ?? ''} onChange={(e) => setR({ ...r, note: e.target.value })} /></div>
         {error ? <div className="notice" role="alert">{error}</div> : null}
-        <div className="chips"><button type="submit" className="btn primary">Save tariff</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
+        <div className="chips"><button type="submit" className="btn primary">Save tariff</button><button type="button" className="btn cancel" onClick={onClose}>Cancel</button></div>
       </form>
     </Modal>
   );
@@ -163,9 +167,8 @@ function TariffsForm({ tariffs, onSave, onClose }: { tariffs: Tariff[]; onSave: 
   };
 
   return (
-    <Modal title="Edit tariffs" onClose={onClose}>
+    <Modal title="Edit tariffs" tip={<>Amounts in euros, without VAT. Invoices that are still to be raised use the new amounts; invoices already raised do not change.</>} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }} style={{ display: 'grid', gap: 14 }}>
-        <p className="small muted">Amounts in euros, without VAT. Invoices that are still to be raised use the new amounts; invoices already raised do not change.</p>
         {rows.map((r) => (
           <div key={r.key} role="group" aria-label={r.name} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 130px', gap: '6px 12px', alignItems: 'end' }}>
             <div style={{ gridColumn: '1 / -1' }}><b>{r.name}</b>{r.invoiced ? null : <span className="small muted"> · for reference, not used to calculate invoices</span>}</div>
@@ -174,7 +177,7 @@ function TariffsForm({ tariffs, onSave, onClose }: { tariffs: Tariff[]; onSave: 
           </div>
         ))}
         {error ? <div className="notice" role="alert">{error}</div> : null}
-        <div className="chips"><button type="submit" className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save tariffs'}</button><button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button></div>
+        <div className="chips"><button type="submit" className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save tariffs'}</button><button type="button" className="btn cancel" disabled={busy} onClick={onClose}>Cancel</button></div>
       </form>
     </Modal>
   );

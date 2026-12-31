@@ -50,6 +50,9 @@
 
 @media print{
   .side,.top,.topbar,.skip,.back-link,.page-head .ph-actions,.status-banner,.toolbar,.no-print{display:none!important}
+  .preview-bar,.page-head .infotip{display:none!important}
+  html,body{background:#fff}
+  .shell,.main,.page{display:block;padding:0;min-height:0}
   .doc{border:0;box-shadow:none;margin:0;padding:0;max-width:none}
 }
 @media (max-width:640px){
@@ -58,15 +61,40 @@
 }
 
 /* Invoice preview and PDF */
-.inv-doc{background:#fff;color:#111;border:1px solid var(--line);border-radius:8px;padding:28px 32px;display:grid;gap:18px;max-width:720px}
-.inv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:2px solid #111;padding-bottom:12px}
-.inv-brand{font-family:var(--f-display);font-weight:700;font-size:18px}
-.inv-title{font-family:var(--f-display);font-weight:700;font-size:22px;letter-spacing:.08em;text-align:right}
-.inv-to{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
-.inv-dl{margin:0;display:grid;gap:4px}.inv-dl div{display:flex;gap:12px;justify-content:space-between}.inv-dl dt{color:#555}.inv-dl dd{margin:0;font-weight:600}
-.inv-tbl{width:100%;border-collapse:collapse}.inv-tbl th,.inv-tbl td{border-bottom:1px solid #ccc;padding:8px 6px;text-align:left;background:#fff;color:#111}
-.inv-tbl tfoot th{border-top:2px solid #111;border-bottom:0;font-size:15px}
-@media print{.inv-doc{border:0;padding:0;max-width:none}}
+.modal-body:has(>.inv-doc){container-type:inline-size}
+.inv-doc{position:relative;background:#fff;color:#111;border:1px solid var(--line);border-radius:8px;padding:34px 24px 28px 44px;font:13px/1.45 Arial,Helvetica,sans-serif;display:grid;grid-auto-rows:max-content;overflow:hidden}
+.inv-letter{font:9.5px/1.75 Verdana,Geneva,sans-serif}
+.inv-doc .inv-title{font:700 20px/1.2 Arial,Helvetica,sans-serif;margin:28px 0 24px;letter-spacing:0;border:0;padding:0}
+.inv-to{font-style:normal;min-height:92px;margin-bottom:30px;overflow-wrap:anywhere}
+.inv-cols{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:22px}
+.inv-dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px}
+.inv-dl dt{font-weight:700}.inv-dl dd{margin:0;overflow-wrap:anywhere}.inv-dl dd::before{content:': '}.inv-dl dd>b+div{padding-left:7px;margin-top:4px}
+.inv-doc .inv-tbl{width:100%;border-collapse:collapse;margin-top:26px;font-size:13px}
+.inv-doc .inv-tbl :is(th,td){font-family:inherit;border:0;background:none;color:#111;padding:6px 0;text-align:left;vertical-align:top;font-size:13px;letter-spacing:0;text-transform:none}
+.inv-doc .inv-tbl :is(th,td):last-child{text-align:right;white-space:nowrap;padding-left:12px;width:100px}
+.inv-doc .inv-tbl thead th{border-top:1px solid #111;border-bottom:1px solid #111;font-weight:700}
+.inv-doc .inv-tbl tbody tr:first-child td{padding-top:20px}
+.inv-doc .inv-tbl tbody tr:last-child td{padding-bottom:20px}
+.inv-doc .inv-tbl tfoot th{text-align:right;font-weight:700;white-space:nowrap}
+.inv-doc .inv-tbl tfoot tr.sum td:last-child{border-top:1px solid #111}
+.inv-doc .inv-tbl tfoot tr.total td:last-child{border-top:1px dashed #111;border-bottom:3px double #111}
+.inv-note{font-style:italic;color:#777;font-size:11px;margin-top:2px}
+.inv-side{display:grid;align-content:start;gap:12px}
+.inv-side img{width:100%;height:auto}
+.inv-slogan{display:grid;font:700 7.5px/1.9 Verdana,Geneva,sans-serif;white-space:nowrap}
+.inv-terms{margin-top:36px;overflow-wrap:anywhere}.inv-terms p{margin:0 0 10px}.inv-terms .inv-dl dt{font-weight:400}
+.inv-thor{width:210px;height:auto;margin-top:44px}
+.inv-draft{position:absolute;inset:42% 0 auto;text-align:center;font-size:72px;font-weight:800;color:rgba(200,0,0,.12);transform:rotate(-18deg);pointer-events:none}
+@container (max-width:560px){
+  .inv-doc{padding:22px 16px}
+  .inv-cols{grid-template-columns:minmax(0,1fr)}
+  .inv-side{order:-1;width:110px}.inv-slogan{display:none}
+}
+@page invoice{size:A4;margin:14mm 12mm 14mm 20mm}
+@media print{
+  .inv-doc{page:invoice;border:0;border-radius:0;padding:0;min-height:266mm;grid-auto-rows:auto;align-content:start;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .inv-thor{position:absolute;bottom:0;left:0}
+}
 
 /* Certificate: A4 portrait, to the measures of Green Award's "Certificate specifications" (mm for places, pt for type).
    A line of 9 pt on 14 pt starts 1.3 mm above its capitals, so each top below is the specified capital height less that. */

@@ -22,6 +22,8 @@ export const routes = {
   users: (s: SchemeKey) => `/${s}/admin/users/`,
   /** Settings: the admin pages (checklists, question bank, matrix, types, users) and tariffs in one place. */
   settings: (s: SchemeKey) => `/${s}/settings/`,
+  documents: (s: SchemeKey) => `/${s}/settings/documents/`,
+  tariffs: (s: SchemeKey) => `/${s}/settings/tariffs/`,
   /** Survey / inspection assignment sheet (SSA, OAA): the briefing for one audit. */
   brief: (s: SchemeKey, id: string) => `/${s}/audits/brief/?id=${id}`,
   planning: (s: SchemeKey) => `/${s}/planning/`,
@@ -36,9 +38,11 @@ export const routes = {
   /** `open`: a certificate to show straight away (from a ship's documents). */
   certificates: (s: SchemeKey, open?: string) => `/${s}/certificates/${open ? `?open=${encodeURIComponent(open)}` : ''}`,
   /** `open`: an invoice whose details open straight away (from a ship's documents). */
-  invoices: (s: SchemeKey, tab?: 'Raised' | 'Draft', open?: string) => `/${s}/invoices/${tab ? `?tab=${tab}` : open ? `?open=${encodeURIComponent(open)}` : ''}`,
+  invoices: (s: SchemeKey, tab?: 'To raise' | 'Draft' | 'Raised' | 'Paid', open?: string) => `/${s}/invoices/${tab ? `?tab=${encodeURIComponent(tab)}` : open ? `?open=${encodeURIComponent(open)}` : ''}`,
   statistics: (s: SchemeKey) => `/${s}/statistics/`,
   vesselReport: (s: SchemeKey, vesselId: string, tab: 'benchmark' | 'history' | 'certification' = 'benchmark') => `/${s}/statistics/vessel/?id=${encodeURIComponent(vesselId)}${tab === 'benchmark' ? '' : `&tab=${tab}`}`,
+  /** The benchmark report of one company. */
+  companyReport: (s: SchemeKey, company: string) => `/${s}/statistics/company/?name=${encodeURIComponent(company)}`,
   co2: (s: SchemeKey) => `/${s}/co2/`,
   /** Ship waste verification (seagoing only). `imo` opens that ship's criteria. */
   /** With an IMO number: that ship's verification under way, or its newest report. */
@@ -49,7 +53,7 @@ export const routes = {
 };
 
 export type PageId = 'dashboard' | 'audits' | 'new' | 'findings' | 'applications' | 'companies' | 'ships' | 'types' | 'questions' | 'builder' | 'checklists' | 'matrix' | 'users'
-  | 'planning' | 'due' | 'reports' | 'sync' | 'certificates' | 'invoices' | 'statistics' | 'vessel' | 'co2' | 'shipwaste' | 'incentives' | 'reminders' | 'settings';
+  | 'planning' | 'due' | 'reports' | 'sync' | 'certificates' | 'invoices' | 'statistics' | 'vessel' | 'co2' | 'shipwaste' | 'incentives' | 'reminders' | 'settings' | 'documents' | 'tariffs';
 
 /** Which sidebar item a path belongs to. */
 export function pageFromPath(path: string): PageId {
@@ -68,7 +72,17 @@ export function pageFromPath(path: string): PageId {
   if (p.startsWith('/admin/users')) return 'users';
   if (p.startsWith('/statistics/vessel')) return 'vessel';
   if (p.startsWith('/ship-waste')) return 'shipwaste';
+  if (p.startsWith('/settings/documents')) return 'documents';
+  if (p.startsWith('/settings/tariffs')) return 'tariffs';
   if (p.startsWith('/settings')) return 'settings';
   for (const id of ['incentives', 'reminders', 'planning', 'due', 'reports', 'sync', 'certificates', 'invoices', 'statistics', 'co2'] as const) if (p.startsWith(`/${id}`)) return id;
   return 'dashboard';
+}
+
+/** The address of a page that needs no record id. */
+export function pageHref(s: SchemeKey, page: PageId): string {
+  if (page === 'new') return routes.newAudit(s);
+  if (page === 'shipwaste') return routes.shipWaste(s);
+  if (page === 'vessel') return routes.statistics(s);
+  return routes[page](s);
 }

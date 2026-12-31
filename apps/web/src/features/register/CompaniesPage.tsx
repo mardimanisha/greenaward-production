@@ -170,7 +170,7 @@ export function CompaniesPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="building" title="Companies" sub={`The companies whose ${S.units.toLowerCase()} Green Award certifies in the ${S.name.toLowerCase()} scheme: addresses, invoicing details and contacts. Click a row to see the company.${remote ? '' : ' Preview: company changes are kept in this browser.'}`}
+      <PageHead icon="building" title="Companies" sub={`The companies whose ${S.units.toLowerCase()} Green Award certifies in the ${S.name.toLowerCase()} scheme: addresses, invoicing details and contacts. Click a row to see the company.`}
         admin={manage ? <button className="btn primary" onClick={() => openForm('new')}>Add company</button> : null} />
 
       {company ? (

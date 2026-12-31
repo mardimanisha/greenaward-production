@@ -1,5 +1,6 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/lib/nav-progress';
 import { useMemo, useState } from 'react';
@@ -9,7 +10,7 @@ import { getEngineConfig, limitsFor } from '@gaf/scoring-engine';
 import { familyOf, fullOrder, nextId, nextVersion as versionAfter, putBefore } from '@/lib/checklists';
 import Link from 'next/link';
 import { Icon } from '@/components/Icon';
-import { InfoTip } from '@/components/InfoTip';
+import { InfoTip, FieldTip } from '@/components/InfoTip';
 import { Stepper } from '@/components/Stepper';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PageHead } from '@/components/PageHead';
@@ -111,7 +112,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
     if (!items.length) return setError('Select at least one requirement.');
     if (!from) return setError('Choose the date this version starts.');
     if (from < TODAY) return setError('The start date cannot be in the past. Choose today or a later date.');
-    if (later && !canSchedule) return setError('A later start date is not available for signed-in staff yet: it needs the next update of the Green Award service. Until then a version can only start today.');
+    if (later && !canSchedule) return setError('A later start date is not available yet. Until then a version can only start today.');
     setError('');
     setConfirming(true);
   };
@@ -172,7 +173,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
 
       {step === 0 ? (
         <div className="card bd-step">
-          <div className="field" style={{ maxWidth: 460 }}><label htmlFor="bn">Name</label><input className="input" id="bn" placeholder={sea ? 'e.g. Chemical tanker · Ship survey' : 'e.g. Inland navigation · Push boats'} value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div className="field" style={{ maxWidth: 460 }}><label htmlFor="bn">Name<Req /></label><input className="input" id="bn" aria-required="true" placeholder={sea ? 'e.g. Chemical tanker · Ship survey' : 'e.g. Inland navigation · Push boats'} value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div className="field">
             <span className="flabel bd-label" id="b-ats">{S.audit} type
               <InfoTip label={`About the ${S.audit.toLowerCase()} type`}>
@@ -315,7 +316,7 @@ export function BuilderPage({ scheme }: { scheme: SchemeKey }) {
           <div className="card" style={{ padding: '14px 20px', display: 'grid', gap: 10, alignContent: 'start' }}>
             <div className="field"><label htmlFor="b-from" className="bd-label">New version starts on<InfoTip label="About the start date">The old version stays in use until this date. Once published, this version cannot be edited: changes go into the next version.</InfoTip></label>
               <input className="input" type="date" id="b-from" min={TODAY} value={from} onChange={(e) => setFrom(e.target.value)} style={{ maxWidth: 220 }} />
-              {from ? <span className="hint">{later ? `The old version is used for ${S.audits.toLowerCase()} up to and including the day before.` : 'Today: the old version is replaced as soon as you publish.'}</span> : null}
+              {from ? <FieldTip>{later ? `The old version is used for ${S.audits.toLowerCase()} up to and including the day before.` : 'Today: the old version is replaced as soon as you publish.'}</FieldTip> : null}
             </div>
             <h3>Will be assigned to</h3>
             {cells.map((c) => (

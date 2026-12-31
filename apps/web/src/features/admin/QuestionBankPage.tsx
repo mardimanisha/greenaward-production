@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Fragment, useMemo, useState } from 'react';
 import { applies, elKey, secKey, type Element, type Question, type SchemeKey, type Section } from '@gaf/checklist-schema';
+import { useSort } from '@/components/useSort';
 import { Icon } from '@/components/Icon';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { InfoTip } from '@/components/InfoTip';
@@ -24,7 +25,11 @@ import { EngineConfigCard } from './EngineConfigCard';
 import { ENGINE_DEFAULT } from '@gaf/scoring-engine';
 
 const PAGE = 60;
+/** Part A of Inland, the engine table: opens and closes with the sections of part B. */
+const ENGINE = 'engine';
 const num = (n: number) => n.toLocaleString('en');
+/** Codes by number: 100, 101, 1000; 1200.2 before 1200.10. */
+const byCode = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 
 /** The first two names and "+6"; the full list shows on hover and keyboard focus. */
 function ShortList({ items, label, note }: { items: string[]; label: string; note?: string }) {
@@ -62,6 +67,8 @@ export function QuestionBankPage({ scheme }: { scheme: SchemeKey }) {
   const [state, setState] = useState<'all' | 'active' | 'inactive'>('all');
   const [history, setHistory] = useState<Question | null>(null);
   const [lists, setLists] = useState(false);
+  /** The sections and elements that are closed. */
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set([ENGINE]));
 
   const usedIn = useMemo(() => {
     /* Checklists, not versions: one checklist with three versions counts once. */
@@ -69,19 +76,44 @@ export function QuestionBankPage({ scheme }: { scheme: SchemeKey }) {
     for (const c of sd.checklists) if (!c.removed) for (const id of c.items) m.set(id, (m.get(id) ?? new Set()).add(familyOf(c)));
     return new Map([...m].map(([id, s]) => [id, s.size]));
   }, [sd.checklists]);
+  /* Elements 8101 to 8105 have no section of their own on GAF's list: they belong to 8100, like 8106 and up. */
+  const secOf = (x: Question) => {
+    if (x.section) return secKey(x);
+    const base = `${x.scope}|${x.type}|${Math.floor(Number(x.element) / 100) * 100}`;
+    return ix.sec.has(base) ? base : secKey(x);
+  };
+  /* A few inspection points stand under another element than their number says (8114.3 under 8113): here they follow their number. */
+  const elOf = (x: Question) => {
+    const own = `${x.scope}|${x.type}|${x.code.split('.')[0]}`;
+    return x.type === 'visual' && ix.el.has(own) ? own : elKey(x);
+  };
   const sectionOptions = sea ? sd.sections.filter((s) => s.scope === scope && (part === 'all' || s.type === part)) : sd.elements;
   const rows = sd.questions.filter((x) =>
     (!sea || x.scope === scope) && (part === 'all' || x.type === part) &&
-    (sec === 'all' || (sea ? secKey(x) : elKey(x)) === sec) &&
+    (sec === 'all' || (sea ? secOf(x) : elKey(x)) === sec) &&
     (tag === 'all' || (x.tags ?? []).includes(tag)) &&
     (shipType === 'all' || applies(x, [shipType])) &&
     (state === 'all' || !!x.inactive === (state === 'inactive')) &&
-    (!q || `${x.code} ${x.text} ${x.interpretation ?? ''} ${(x.tags ?? []).join(' ')}`.toLowerCase().includes(q.toLowerCase())));
+    (!q || `${x.code} ${x.text} ${x.interpretation ?? ''} ${(x.tags ?? []).join(' ')}`.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => byCode(a.code, b.code));
+  const sort = useSort<Question>();
   const secCount = new Map<string, number>(), elCount = new Map<string, number>();
-  for (const x of rows) { if (sea) secCount.set(secKey(x), (secCount.get(secKey(x)) ?? 0) + 1); elCount.set(elKey(x), (elCount.get(elKey(x)) ?? 0) + 1); }
+  for (const x of rows) { if (sea) secCount.set(secOf(x), (secCount.get(secOf(x)) ?? 0) + 1); elCount.set(elOf(x), (elCount.get(elOf(x)) ?? 0) + 1); }
   const allTags = [...new Set(sd.questions.flatMap((x) => x.tags ?? []))].sort();
   const inactiveCount = sd.questions.filter((x) => x.inactive).length;
-  const filter = (fn: () => void) => { fn(); setLimit(PAGE); };
+  /* A new search or filter opens every group again, so nothing found stays hidden. */
+  const filter = (fn: () => void) => { fn(); setLimit(PAGE); setClosed((c) => new Set(c.has(ENGINE) ? [ENGINE] : [])); };
+  /* Sections and elements stay together in code order; any other column gives one list without headings. */
+  const grouped = !sort.on || sort.col === 'Code' || sort.col === 'Part';
+  const groupKeys = [...(sea ? secCount.keys() : elCount.keys())];
+  const allClosed = groupKeys.length > 0 && groupKeys.every((k) => closed.has(k));
+  const toggleGroup = (key: string) => setClosed((c) => { const n = new Set(c); if (!n.delete(key)) n.add(key); return n; });
+  const groupHead = (key: string, code: string | null | undefined, name: string, count: number | undefined, cls: string, cols: number) => (
+    <tr className={cls}><th colSpan={cols} scope="colgroup">
+      <button type="button" className="sec-toggle" aria-expanded={!closed.has(key)} onClick={() => toggleGroup(key)}>
+        <Icon n="caretR" s={16} /><span><span className="mono">{code}</span> {name}<span className="muted"> · {num(count ?? 0)} requirement{count === 1 ? '' : 's'}</span></span>
+      </button>
+    </th></tr>
+  );
 
   const save = (nq: Question, extra: { element?: Element | null; section?: Section | null; checklists?: QuestionUpdate | null }) => {
     if (editing) {
@@ -107,15 +139,25 @@ export function QuestionBankPage({ scheme }: { scheme: SchemeKey }) {
     toast(off ? `${x.code} is inactive now. New checklists cannot use it; published checklists stay as they are.${until}` : `${x.code} is active again.${until}`);
   };
 
+  /* The headings first: the rows are ordered by the chosen one. */
+  const head = <tr>{sort.th('Code', (x) => x.code, { steps: ['Lowest', 'Highest'] })}{sort.th('Requirement', (x) => x.text.replace(/^[^\p{L}\p{N}]+/u, ''))}{sort.th('Part', (x) => (sea ? S.parts.findIndex((p) => p.id === x.type) : 0), { steps: sea ? S.parts.map((p) => p.name) : ['Additional'] })}{sort.th(`${S.unit} types`, (x) => (x.ship === 'all' ? 'All types' : x.ship.map((t) => typeName(S, t)).join(', ')))}{sort.th('Points', (x) => (x.type === 'ranking' ? x.points : null))}{sea ? sort.th('Interview', (x) => (x.interview?.length ? x.interview : ix.el.get(elKey(x))?.roles ?? []).join(', ')) : null}{sort.th('Used in', (x) => usedIn.get(x.id) ?? 0)}<th><span className="sr-only">Actions</span></th></tr>;
+  const ordered = sort.rows(rows);
+  const isShut = (x: Question) => grouped && ((sea && closed.has(secOf(x))) || closed.has(elOf(x)));
+  /* Closed groups keep their heading and do not count towards the rows shown. */
+  const openCount = ordered.reduce((n, x) => n + (isShut(x) ? 0 : 1), 0);
+  const left = Math.max(0, openCount - limit);
+  const shown: Question[] = [];
+  for (let i = 0, n = 0; i < ordered.length && (n < limit || isShut(ordered[i])); i++) { shown.push(ordered[i]); if (!isShut(ordered[i])) n++; }
+
   return (
     <>
       <PageHead icon="book" title="Question bank"
         sub={sea ? 'Every requirement from GAF’s office and ship checklists, grouped by section and element. Checklists are built by picking from here.'
           : 'Every requirement of part B (additional requirements) from GAF’s Inland navigation Programme of Requirements. Part A is the engine table, which every checklist includes.'}
-        admin={<><button className="btn" onClick={() => setLists(true)}>Edit lists</button><button className="btn primary" onClick={() => setOpen(true)}><Icon n="plus" s={16} />Add requirement</button></>} />
+        admin={<>{grouped && groupKeys.length ? <button className="btn" onClick={() => setClosed(allClosed ? new Set() : new Set([...groupKeys, ENGINE]))}>{allClosed ? 'Expand all' : 'Collapse all'}</button> : null}<button className="btn" onClick={() => setLists(true)}>Edit lists</button><button className="btn primary" onClick={() => setOpen(true)}><Icon n="plus" s={16} />Add requirement</button></>} />
       {remote ? <UnsavedNotice title="Changes on this page are not saved yet.">Requirements{sea ? '' : ' and engine values'} you add, change or deactivate here are gone after you reload the page, and colleagues do not see them.</UnsavedNotice> : null}
       {!sea ? (
-        <EngineConfigCard cfg={sd.engineCfg ?? ENGINE_DEFAULT}
+        <EngineConfigCard open={!closed.has(ENGINE)} onToggle={() => toggleGroup(ENGINE)} cfg={sd.engineCfg ?? ENGINE_DEFAULT}
           onChange={(patch) => update((d) => ({ ...d, engineCfg: { ...(d.engineCfg ?? ENGINE_DEFAULT), ...patch } }))}
           onReset={() => setResetting(true)} />
       ) : null}
@@ -136,23 +178,24 @@ export function QuestionBankPage({ scheme }: { scheme: SchemeKey }) {
       </ListToolbar>
       <div className="tablewrap">
         <table className="qb-table">
-          <thead><tr><th>Code</th><th>Requirement</th><th>Part</th><th>{S.unit} types</th><th>Points</th>{sea ? <th>Interview</th> : null}<th>Used in</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead>{head}</thead>
           <tbody>
-            {rows.slice(0, limit).map((x, i, shownRows) => {
+            {shown.map((x, i, shownRows) => {
               const el = ix.el.get(elKey(x));
               const used = usedIn.get(x.id) ?? 0;
-              const section = sea ? ix.sec.get(secKey(x)) : null;
+              const section = sea ? ix.sec.get(secOf(x)) : null;
               const prev = shownRows[i - 1];
               /* Group headings: a section (seagoing) when it changes, then the element. */
-              const newSec = sea && (!prev || secKey(prev) !== secKey(x));
-              const newEl = newSec || !prev || elKey(prev) !== elKey(x);
+              const newSec = grouped && sea && (!prev || secOf(prev) !== secOf(x));
+              const secShut = grouped && sea && closed.has(secOf(x));
+              const newEl = grouped && !secShut && (newSec || !prev || elOf(prev) !== elOf(x));
               const roles = x.interview?.length ? x.interview : el?.roles ?? [];
               const cols = sea ? 8 : 7;
               return (
                 <Fragment key={x.id}>
-                  {newSec ? <tr className="qb-sec"><th colSpan={cols} scope="colgroup"><span className="mono">{section?.code ?? x.section}</span> {section?.name ?? ''}<span className="muted"> · {num(secCount.get(secKey(x)) ?? 0)} requirements</span></th></tr> : null}
-                  {newEl ? <tr className="qb-el"><th colSpan={cols} scope="colgroup"><span className="mono">{x.element}</span> {el?.name ?? ''}{!sea ? <span className="muted"> · {num(elCount.get(elKey(x)) ?? 0)} requirements</span> : null}</th></tr> : null}
-                  <tr className={x.inactive ? 'inactive' : undefined}>
+                  {newSec ? groupHead(secOf(x), section?.code ?? x.section, section?.name ?? '', secCount.get(secOf(x)), 'qb-sec', cols) : null}
+                  {newEl ? groupHead(elOf(x), ix.el.get(elOf(x))?.code ?? x.element, ix.el.get(elOf(x))?.name ?? '', elCount.get(elOf(x)), 'qb-el', cols) : null}
+                  {isShut(x) ? null : <tr className={x.inactive ? 'inactive' : undefined}>
                     <td className="small"><span className="mono nowrap">{x.code}</span>{x.inactive ? <div><span className="pill neutral">Inactive</span></div> : null}</td>
                     <td className="qb-req">
                       <div className="qtext">{x.text}{x.guidance || x.interpretation ? (
@@ -185,7 +228,7 @@ export function QuestionBankPage({ scheme }: { scheme: SchemeKey }) {
                         x.inactive ? { label: 'Activate', onSelect: () => toggleActive(x) } : { label: 'Deactivate…', danger: true, onSelect: () => setRemoving(x) },
                       ]} />
                     </td>
-                  </tr>
+                  </tr>}
                 </Fragment>
               );
             })}
@@ -193,7 +236,7 @@ export function QuestionBankPage({ scheme }: { scheme: SchemeKey }) {
           </tbody>
         </table>
       </div>
-      {rows.length > limit ? <button className="btn" style={{ justifySelf: 'center' }} onClick={() => setLimit((l) => l + 100)}>Show 100 more ({rows.length - limit} left)</button> : null}
+      {left ? <button className="btn" style={{ justifySelf: 'center' }} onClick={() => setLimit((l) => l + 100)}>Show {Math.min(100, left)} more ({num(left)} left)</button> : null}
       {removing ? (
         <ConfirmDialog title={`Set ${removing.code} to inactive?`} confirm="Set to inactive" danger onClose={() => setRemoving(null)} onConfirm={() => toggleActive(removing)}>
           “{removing.text}” stays in the question bank, marked Inactive, and new checklists cannot use it. {usedIn.get(removing.id) ? 'Published checklists that use it stay as they are; publish a new version to leave it out.' : 'No checklist uses it.'} You can activate it again.

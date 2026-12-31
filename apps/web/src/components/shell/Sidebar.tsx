@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- static export, small SVG logo */
 
 import Link from 'next/link';
-import { useContext, useMemo } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { Icon, type IconName } from '../Icon';
 import { PeekContext } from './peek';
@@ -78,7 +78,7 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
     ] },
     // The admin pages (question bank, builder, checklists, matrix, types, users) and tariffs sit behind one entry.
     { label: '', items: [
-      { id: 'settings', label: t('nav.settings'), icon: 'gear', href: routes.settings(scheme), badge: (canOpen(user, 'matrix') ? gaps : 0) + (canOpen(user, 'users') ? requests : 0) || '', counts: 'checklist gaps and access requests', tone: 'warn' },
+      { id: 'settings', label: t('nav.settings'), icon: 'gear', href: routes.settings(scheme), badge: (canOpen(user, 'matrix') ? gaps : 0) + (canOpen(user, 'users') ? requests : 0) || '', counts: 'checklists not assigned and access requests', tone: 'warn' },
     ] },
   ];
   if (scheme === 'inland') {
@@ -99,10 +99,21 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
   // Each person only sees the pages their roles include; empty groups disappear.
   const groups = allGroups.map((g) => ({ ...g, items: g.items.filter((it) => canOpen(user, it.id) && (!PAGE_SCHEME[it.id] || PAGE_SCHEME[it.id] === scheme)) })).filter((g) => g.items.length);
 
+  /* On a low screen the menu scrolls: the open page, and the item of the card under the mouse, are always in view. */
+  const side = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const box = side.current, item = box?.querySelector<HTMLElement>(peek ? 'a.nav.peek' : 'a.nav.on');
+    if (!box || !item || item.closest('.nav-foot')) return;
+    const b = box.getBoundingClientRect(), r = item.getBoundingClientRect();
+    const foot = box.querySelector('.nav-foot')?.getBoundingClientRect().height ?? 0;
+    const below = r.bottom + 8 - (b.bottom - foot), above = b.top + 8 - r.top;
+    if (below > 0) box.scrollTop += below; else if (above > 0) box.scrollTop -= above;
+  }, [peek, active, open]);
+
   return (
-    <aside className={`side${open ? ' open' : ''}`} id="side-nav" aria-label={`${S.name} navigation`}>
+    <aside ref={side} className={`side${open ? ' open' : ''}`} id="side-nav" aria-label={`${S.name} navigation`}>
       <div className="logo-row" title="Green Award">
-        <img src="/brand/green-award-logo.svg" alt="Green Award logo" className="logo-mark" />
+        <img src="/brand/green-award-symbol-white.svg" alt="Green Award logo" className="logo-mark" />
         <span className="t">Green Award</span>
         <button className="collapse-btn" onClick={onToggleCollapse} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><Icon n={collapsed ? 'chevR' : 'chevL'} s={16} /></button>
         <button className="drawer-close" aria-label="Close menu" onClick={onClose}><Icon n="close" s={20} /></button>
@@ -116,8 +127,8 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       )}
       <nav>
         {groups.map((g) => (
-          <div key={g.label || g.items[0].id} style={{ display: 'contents' }}>
-            {g.label ? <div className="grp">{g.label}</div> : <div className="grp-gap" />}
+          <div key={g.label || g.items[0].id} className={g.label ? undefined : 'nav-foot'} style={g.label ? { display: 'contents' } : undefined}>
+            {g.label ? <div className="grp">{g.label}</div> : null}
             {g.items.map((it) => (
               <Link key={it.id} href={it.href} title={it.label} aria-current={active === it.id ? 'page' : undefined} className={`nav${active === it.id ? ' on' : ''}${peek === it.id ? ' peek' : ''}`} onClick={onNavigate}>
                 <span className={`ico ${it.ico ?? ''}`}><Icon n={it.icon} s={16} /></span>
@@ -128,9 +139,6 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
           </div>
         ))}
       </nav>
-      <div className="side-foot">
-        <a className="pub" href={S.site} target="_blank" rel="noopener noreferrer" title="Public site"><span>Public site</span><Icon n="external" s={15} /></a>
-      </div>
     </aside>
   );
 }

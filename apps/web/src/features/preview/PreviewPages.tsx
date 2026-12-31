@@ -32,13 +32,13 @@ export function PreviewPicker() {
   return (
     <>
       <AuthHeading title="Preview a role" sub="See the menu, dashboard and pages each role gets, without signing in. Uses the sample data; real data is not shown or changed." />
-      <div style={{ display: 'grid', gap: 10 }}>
+      <div className="role-list">
         {VISIBLE_ROLES.map((r) => (
-          <div key={r.id} className="af-check" style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between', padding: '10px 14px' }}>
+          <div key={r.id} className="af-check role-card">
             <span style={{ minWidth: 0 }}><b>{r.name}</b><br /><span className="small muted">{r.description}</span></span>
-            <span style={{ display: 'flex', gap: 6, flex: 'none' }}>
-              <Link className="btn sm" href={`/preview/${r.id}/`} onNavigate={open(r.id, 'sea')}>Seagoing</Link>
-              <Link className="btn sm" href={`/preview/${r.id}/?scheme=inland`} onNavigate={open(r.id, 'inland')}>Inland</Link>
+            <span className="role-go">
+              <Link className="btn sm go-sea" href={`/preview/${r.id}/`} onNavigate={open(r.id, 'sea')}>Seagoing</Link>
+              <Link className="btn sm go-inland" href={`/preview/${r.id}/?scheme=inland`} onNavigate={open(r.id, 'inland')}>Inland</Link>
             </span>
           </div>
         ))}

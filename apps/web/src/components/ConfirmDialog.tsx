@@ -19,8 +19,8 @@ export function ConfirmDialog({ title, children, confirm, danger, onConfirm, onC
     <Modal title={title} onClose={onClose}>
       <div style={{ display: 'grid', gap: 8 }}>{children}</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-        <button className={danger ? 'btn' : 'btn primary'} style={danger ? { color: 'var(--bad)', borderColor: 'var(--bad)' } : undefined} onClick={() => void run()} disabled={busy}>{confirm}</button>
+        <button className={danger ? 'btn danger' : 'btn primary'} onClick={() => void run()} disabled={busy}>{confirm}</button>
+        <button className="btn cancel" onClick={onClose} disabled={busy}>Cancel</button>
       </div>
     </Modal>
   );

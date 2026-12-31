@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { Audit, SchemeKey, Vessel } from '@gaf/checklist-schema';
+import { FieldTip, InfoTip } from '@/components/InfoTip';
 import type { RegisterVessel } from '@/lib/api-data';
 import { can } from '@/lib/access';
 import { fmtDate, realToday } from '@/lib/format';
@@ -19,6 +20,9 @@ export const SENDER: Record<DocKind, string> = {
   report: 'The certification team, after they approved the audit',
   letter: 'The certification team (whoever issues certificates)',
 };
+
+/** The same in the words of the scheme. */
+const senderOf = (kind: DocKind, scheme: string) => (scheme === 'sea' ? SENDER[kind] : SENDER[kind].replace('surveyor, inspector or auditor', 'inspector').replace('approved the audit', 'approved the inspection'));
 
 /**
  * Who a document goes to. Usually the main contacts of the ship and its company; for some ships (for example the
@@ -67,24 +71,23 @@ export function ReportMail({ scheme, audit, vessel, kind, title }: { scheme: Sch
     <section className="card no-print" style={{ padding: '12px 16px', display: 'grid', gap: 8, marginBottom: 12 }} aria-label="Who gets this document">
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <div>
-          <b>Send to</b> {own ? <span className="pill brand">Own addresses for this {S.unit.toLowerCase()}</span> : null}
-          <div className="small">{to.length ? to.join(', ') : <span style={{ color: 'var(--warn)' }}>No email address on record. Add a main contact in the register, or own addresses here.</span>}</div>
-          <div className="small muted">{own ? `Instead of the usual main contacts. ${own.note ? `${own.note} · ` : ''}Set by ${own.by}, ${fmtDate(own.on)}.` : `The main contacts of ${office ? 'the company' : `the ${S.unit.toLowerCase()} and its company`}.`}</div>
-          <div className="small muted">Sent by: {SENDER[kind]}.</div>
+          <b>Send to</b> <InfoTip label="About these addresses">
+            {own ? `Used for this ${S.unit.toLowerCase()} instead of the usual main contacts. ${own.note ? `${own.note} · ` : ''}Set by ${own.by}, ${fmtDate(own.on)}.` : `The main contacts of ${office ? 'the company' : `the ${S.unit.toLowerCase()} and its company`}.`} Sent by: {senderOf(kind, S.key)}.
+          </InfoTip> {own ? <span className="pill brand">Changed for this {S.unit.toLowerCase()}</span> : null}
+          <div className="small">{to.length ? to.join(', ') : <span style={{ color: 'var(--warn)' }}>No email address on record. Add a main contact in the register, or add addresses here.</span>}</div>
         </div>
         <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {mayEdit && !editing ? <button className="btn sm" onClick={open}>{own ? 'Change addresses' : `Own addresses for this ${S.unit.toLowerCase()}`}</button> : null}
-          {to.length ? <a className="btn sm" href={mailto}>Email it</a> : null}
+          {mayEdit && !editing ? <button className="btn sm" onClick={open}>Change addresses</button> : null}
+          {to.length ? <a className="btn sm" href={mailto}>Email</a> : null}
         </span>
       </div>
       {editing ? (
         <div style={{ display: 'grid', gap: 8 }}>
           <div className="field"><label htmlFor="rm-emails">Report addresses for {vessel.name}</label>
             <textarea id="rm-emails" className="input" rows={2} placeholder="e.g. fleet.reports@example.qa, master.ship@example.qa" value={text} onChange={(e) => setText(e.target.value)} />
-            <span className="hint">Separate with commas. All reports and documents for this {S.unit.toLowerCase()} then go to these addresses instead of the main contacts. Leave empty to go back to the main contacts.</span></div>
+            <FieldTip>Separate with commas. All reports and documents for this {S.unit.toLowerCase()} then go to these addresses instead of the main contacts. Leave empty to go back to the main contacts.{remote ? ' Saved on this computer only: the approval email still goes to the main contacts.' : ''}</FieldTip></div>
           <div className="field"><label htmlFor="rm-note">Why (optional)</label><input id="rm-note" className="input" placeholder="e.g. Qatar ships: reports to the charterer's office" value={note} onChange={(e) => setNote(e.target.value)} /></div>
           <span style={{ display: 'flex', gap: 8 }}><button className="btn sm" onClick={() => setEditing(false)}>Cancel</button><button className="btn sm primary" onClick={store}>Save addresses</button></span>
-          {remote ? <span className="hint">Kept in this browser for now. The approval email sent by the Green Award service still goes to the main contacts until the service stores these addresses.</span> : null}
         </div>
       ) : null}
     </section>

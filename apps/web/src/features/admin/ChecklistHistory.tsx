@@ -24,7 +24,7 @@ function Codes({ title, qs }: { title: string; qs: Question[] }) {
 export function ChecklistHistory({ S, ix, family, state, onClose }: { S: SchemeConfig; ix: BankIndex; family: Family; /** "In use", "Starts on …" and so on. */ state: (id: string) => string; onClose: () => void }) {
   const gone = family.removed ? family.versions.find((c) => c.removed)?.removed : null;
   return (
-    <Modal title={`History of ${family.latest.name}`} onClose={onClose}>
+    <Modal title={`History of ${family.latest.name}`} onClose={onClose} actions={null}>
       <ol className="qh">
         {gone ? <li><div><b>Deleted</b> <span className="small muted">{fmtDate(gone.on)}{gone.by ? ` · ${gone.by}` : ''}</span></div><div className="small muted">It can no longer be used for new {S.audits.toLowerCase()}. {S.audits} that already use it keep it.</div></li> : null}
         {family.versions.map((c, i) => {

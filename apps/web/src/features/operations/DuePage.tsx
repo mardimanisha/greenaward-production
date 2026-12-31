@@ -1,19 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { Audit, SchemeKey } from '@gaf/checklist-schema';
+import { useSort } from '@/components/useSort';
 import { Icon } from '@/components/Icon';
 import { MultiSelect } from '@/components/MultiSelect';
 import { PageHead } from '@/components/PageHead';
 import { RescheduleDialog } from '@/features/audits/RescheduleDialog';
 import { MoreRows, useMoreRows } from '@/features/register/Pager';
-import { attends, can } from '@/lib/access';
+import { attends, can, seesAudit } from '@/lib/access';
 import type { ApiAudit } from '@/lib/api-data';
 import { availabilityOn } from '@/lib/availability';
 import { CONFIRM_STATES, confirmOf, type ConfirmState } from '@/lib/client-confirm';
-import { DUE_STATES, DUE_TYPES, DUE_WHEN, dueState, dueStatus, filterDue, horizonFor, kindOf, VESSEL_KINDS, type DueFilter, type DueState, type DueWhen, type VesselKind } from '@/lib/due';
+import { DUE_STATES, DUE_TYPES, DUE_WHEN, dueState, dueStatus, dueTarget, filterDue, horizonFor, kindOf, VESSEL_KINDS, type DueFilter, type DueState, type DueWhen, type VesselKind } from '@/lib/due';
 import { fmtDate, relDays, TODAY } from '@/lib/format';
 import { dueList, type DueRow } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
@@ -39,18 +40,19 @@ export function DuePage({ scheme }: { scheme: SchemeKey }) {
   const pick = <T extends string>(v: string | null, ok: readonly T[], d: T) => (v && (ok as readonly string[]).includes(v) ? v as T : d);
   const inland = scheme === 'inland';
   const states = DUE_STATES[scheme];
-  /* Opened from the menu the page starts with what is due; a link from the dashboard brings its own filters. */
-  const linked = ['when', 'type', 'state'].some((k) => params.get(k));
+  /* The page starts with every status; a link from the dashboard brings its own filters. */
   const [f, setF] = useState<DueFilter>(() => ({
-    when: (params.get('when') ?? '').split(',').filter((w): w is DueWhen => w !== 'all' && DUE_WHEN.some((x) => x.id === w)),
+    when: (params.get('when') ?? '').split(',').filter((w): w is DueWhen => DUE_WHEN.some((x) => x.id === w)),
     type: pick(params.get('type'), ['all', ...types.map((t) => t.code)], 'all'),
-    state: pick(params.get('state'), ['all', ...states], (linked ? 'all' : 'Due') as 'all' | DueState),
+    state: pick(params.get('state'), ['all', ...states], 'all' as 'all' | DueState),
   }));
   const [q, setQ] = useState('');
   /* Inland: the kind of vessel, and whether the client confirmed the next inspection. */
   const [kind, setKind] = useState<'all' | VesselKind>('all');
   const [confirm, setConfirm] = useState<'all' | ConfirmState>('all');
   const rows = useMoreRows();
+  const router = useRouter();
+  const sort = useSort<DueRow>();
   const [notes, setNotes] = useState<string | null>(null);
   const [moving, setMoving] = useState<Audit | null>(null);
   const set = (patch: Partial<DueFilter>) => { setF((x) => ({ ...x, ...patch })); rows.reset(); };
@@ -70,6 +72,7 @@ export function DuePage({ scheme }: { scheme: SchemeKey }) {
   const kindCount = (k: VesselKind) => filterDue(due, f).filter((r) => kindOf(r.vessel.type) === k).length;
   const filtered = !!f.when.length || f.type !== 'all' || f.state !== 'all' || !!needle || kind !== 'all' || confirm !== 'all';
   const units = S.units.toLowerCase();
+  const what = scheme === 'sea' ? 'Survey' : 'Inspection';
 
   const mayNote = planner || can(user, 'audits.fillOwn') || can(user, 'certificates.issue');
   const comments = (r: DueRow) => ops.dueComments?.[r.vessel.id] ?? [];
@@ -107,7 +110,7 @@ export function DuePage({ scheme }: { scheme: SchemeKey }) {
         <SearchField value={q} onChange={(v) => { setQ(v); rows.reset(); }} label={`Search ${units}`} placeholder={`Search ${S.unit.toLowerCase()}, ${S.idLabel}, company or port`} />
         <Segments label="Status" value={f.state} onChange={setState}
           options={[{ id: 'all', label: 'All', count: base.length }, ...states.map((s) => ({ id: s, label: s, count: base.filter((r) => dueState(r) === s).length }))]} />
-        <MultiSelect label="When it is due" short="Due" all="Overdue and next 12 months" options={DUE_WHEN.filter((w) => w.id !== 'all')} value={f.when} onChange={setWhen} />
+        <MultiSelect label="When it is due" short="Due" options={DUE_WHEN} value={f.when} onChange={setWhen} />
         <FilterChip label={`${scheme === 'sea' ? 'Survey' : 'Inspection'} type`} value={f.type === 'all' ? '' : f.type} onChange={(v) => set({ type: v || 'all' })} options={types.map((t) => ({ value: t.code, label: `${t.label} (${t.code})` }))} />
         {inland ? <>
           <FilterChip label="Kind" allLabel="All vessels and terminals" value={kind === 'all' ? '' : kind} onChange={(v) => { setKind((v || 'all') as 'all' | VesselKind); rows.reset(); }} options={VESSEL_KINDS.map((x) => ({ value: x.id, label: x.label, count: kindCount(x.id) }))} />
@@ -117,17 +120,28 @@ export function DuePage({ scheme }: { scheme: SchemeKey }) {
 
       <div className="tablewrap">
         <table className="ux-due">
-          <thead><tr><th>{S.unit}</th><th><span className="sr-only">Actions</span></th><th>Port</th><th>{scheme === 'sea' ? 'Survey' : 'Inspection'} type</th><th>Due</th><th><span className="nowrap">{scheme === 'sea' ? 'Survey' : 'Inspection'} window <WindowHelp scheme={scheme} /></span></th><th>Certificate issued</th><th>Status</th>{inland ? <><th title="The client applies again or confirms before the inspection is planned">Client confirmation</th><th>Internal comments</th></> : null}</tr></thead>
+          <thead><tr>
+            {sort.th(S.unit, (r) => r.vessel.ref, { steps: [`Lowest ${S.idLabel} number`, `Highest ${S.idLabel} number`] })}
+            {sort.th('Planning', (r) => r.planned?.date)}
+            {sort.th('Port', (r) => r.port)}
+            {sort.th(`${what} type`, (r) => r.kind)}
+            {sort.th('Due', (r) => r.due)}
+            {sort.th(`${what} window`, (r) => r.windowTo, { extra: <WindowHelp scheme={scheme} /> })}
+            {sort.th('Certificate issued', (r) => r.last)}
+            {sort.th('Status', (r) => `${states.indexOf(dueState(r))} ${dueStatus(r).label}`, { steps: states })}
+            {inland ? <>{sort.th('Client confirmation', (r) => CONFIRM_STATES.indexOf(client(r).state), { steps: CONFIRM_STATES, title: 'The client applies again or confirms before the inspection is planned' })}{sort.th('Internal comments', (r) => comments(r).length)}</> : null}
+          </tr></thead>
           <tbody>
-            {shown.slice(0, rows.shown).map((r) => {
+            {sort.rows(shown).slice(0, rows.shown).map((r) => {
               const status = dueStatus(r);
+              const href = dueTarget(scheme, user, r);
               return (
-                <tr key={r.vessel.id}>
-                  <td><div style={{ fontWeight: 600 }}>{r.vessel.name}</div><div className="small muted">{r.vessel.company}{r.vessel.ref ? ` · ${r.vessel.ref}` : ''}</div>
+                <tr key={r.vessel.id} className={href ? 'click' : undefined} onClick={(e) => { if (href && !(e.target as HTMLElement).closest('a, button, input, select, label')) router.push(href); }}>
+                  <td><div style={{ fontWeight: 600 }}>{href ? <Link className="ux-rowlink" href={href}>{r.vessel.name}</Link> : r.vessel.name}</div><div className="small muted">{r.vessel.company}{r.vessel.ref ? ` · ${r.vessel.ref}` : ''}</div>
                     {r.vessel.ref ? <a className="small" href={positionUrl(r.vessel.ref, r.vessel.name)} target="_blank" rel="noopener noreferrer" title="Where it is now, on the public MarineTraffic map (opens in a new tab)" aria-label={`Where ${r.vessel.name} is now, on a map (opens in a new tab)`}>Map</a> : null}</td>
                   {/* Right after the name: the table is wide, and planning is what people come here for. */}
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {r.planned ? <><Link className="btn sm ghost" href={routes.brief(scheme, r.planned.id)}>{briefName(S, r.planned)}</Link>{inland && mayMove(r.planned) ? <> <button className="btn sm" onClick={() => setMoving(r.planned!)}>Replan</button></> : null}</>
+                    {r.planned && !seesAudit(user, r.planned) ? <span className="small muted">Planned</span> : r.planned ? <><Link className="btn sm ghost" href={routes.brief(scheme, r.planned.id)}>{briefName(S, r.planned)}</Link>{inland && mayMove(r.planned) ? <> <button className="btn sm" onClick={() => setMoving(r.planned!)}>Replan</button></> : null}</>
                       : planner ? <Link className="btn sm" href={routes.newAudit(scheme, r.vessel.id)}>Plan</Link>
                       : <span className="small muted">Not planned yet</span>}
                   </td>

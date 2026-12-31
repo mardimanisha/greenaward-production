@@ -1,8 +1,11 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import { useMemo, useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
+import { useSort } from '@/components/useSort';
 import { Drawer } from '@/components/Drawer';
+import { EmptyState } from '@/components/EmptyState';
 import { Icon } from '@/components/Icon';
 import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { PageHead } from '@/components/PageHead';
@@ -20,7 +23,7 @@ const blank = (scheme: SchemeKey, by: string): IncentiveProvider => ({
 });
 
 /**
- * The ports, charterers and others that give Green Award ships an incentive, with the text of each incentive. The list
+ * The ports, charterers and others that give Green Award ships and vessels an incentive, with the text of each incentive. The list
  * is kept here, in the system; the "On the website" ones can be exported for the website. Those marked "Gets the
  * amendment list" are the ones Business Support sends the monthly certificate changes to (Certificates > Monthly amendments).
  */
@@ -55,11 +58,12 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
     ...rows.map((p) => [p.name, p.kind, p.address ?? '', p.country ?? '', p.incentive, p.levels ?? '', p.website ?? '', p.contact ?? '', p.email ?? '', p.onWebsite ? 'yes' : 'no', p.amendments ? 'yes' : 'no', p.active ? 'yes' : 'no', p.validUntil ?? '', p.note ?? '', p.updatedOn, p.updatedBy]),
   ]);
 
+  const sort = useSort<IncentiveProvider>();
   const shows: [Show, string][] = [['all', 'All'], ['active', 'Active'], ['website', 'On the website'], ['amendments', 'Get the amendment list'], ['inactive', 'No longer active']];
 
   return (
     <>
-      <PageHead icon="award" title="Incentive providers" sub="Ports, charterers and others that give Green Award ships an incentive, and the text of each incentive. Kept here in the system (in this browser for now); export the ones marked for the website. Providers marked “Gets the amendment list” are the ones the monthly certificate changes go to (Certificates, Monthly amendments).">
+      <PageHead icon="award" title="Incentive providers" sub="Ports, charterers and others that give Green Award ships and vessels an incentive, and the text of each incentive. Export the ones marked for the website. Providers marked “Gets the amendment list” are the ones the monthly certificate changes go to (Certificates, Monthly amendments).">
         <button className="btn" onClick={exportCsv} disabled={!rows.length}><Icon n="download" s={16} />Export to Excel (CSV)</button>
         {edit ? <button className="btn primary" onClick={() => setForm(blank(scheme, user.name))}><Icon n="plus" s={16} />Add provider</button> : null}
       </PageHead>
@@ -67,11 +71,15 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
         <SearchField value={q} onChange={setQ} placeholder="Search name, country or incentive" label="Search incentive providers" />
         <Segments label="Show" value={show} onChange={setShow} options={shows.map(([k, l]) => ({ id: k, label: l, count: count(k) }))} />
       </ListToolbar>
-      <div className="tablewrap rl">
+      {!mine.length ? (
+        <EmptyState brand title="No incentive providers yet" text={edit ? 'Add the first one.' : undefined}>
+          {edit ? <button className="btn primary" onClick={() => setForm(blank(scheme, user.name))}>Add provider</button> : null}
+        </EmptyState>
+      ) : <div className="tablewrap rl">
         <table>
-          <thead><tr><th>Provider</th><th>Incentive</th><th>Website and amendments</th><th>Updated</th>{edit ? <th><span className="sr-only">Edit</span></th> : null}</tr></thead>
+          <thead><tr>{sort.th('Provider', (p) => p.name)}{sort.th('Incentive', (p) => p.incentive)}{sort.th('Website and amendments', (p) => Number(p.onWebsite) + Number(p.amendments))}{sort.th('Updated', (p) => p.updatedOn)}{edit ? <th><span className="sr-only">Edit</span></th> : null}</tr></thead>
           <tbody>
-            {rows.map((p) => (
+            {sort.rows(rows).map((p) => (
               <tr key={p.id}>
                 <td data-label="Provider"><b>{p.name}</b><div className="small muted">{p.kind}{p.country ? ` · ${p.country}` : ''}{p.schemes.length > 1 ? ' · Seagoing and Inland' : ''}</div>{p.address ? <div className="small muted" style={{ whiteSpace: 'pre-line' }}>{p.address}</div> : null}{!p.active ? <span className="pill status neutral">No longer active</span> : null}</td>
                 <td data-label="Incentive" className="small" style={{ maxWidth: 420, whiteSpace: 'pre-wrap' }}>{p.incentive}{p.levels ? <div className="muted">For: {p.levels}</div> : null}{p.validUntil ? <div className="muted">Valid until {fmtDate(p.validUntil)}</div> : null}</td>
@@ -84,23 +92,23 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
                 {edit ? <td data-label="" className="actions"><button className="btn sm" aria-label={`Edit ${p.name}`} onClick={() => setForm(p)}>Edit</button></td> : null}
               </tr>
             ))}
-            {!rows.length ? <tr><td data-label="" colSpan={edit ? 5 : 4} className="empty">{mine.length ? 'No providers match.' : edit ? 'No incentive providers yet. Add the first one.' : 'No incentive providers yet.'}</td></tr> : null}
+            {!rows.length ? <tr><td data-label="" colSpan={edit ? 5 : 4} className="empty">No providers match.</td></tr> : null}
           </tbody>
         </table>
-      </div>
+      </div>}
 
       {form ? (
         <Drawer label={form.id ? `Edit ${form.name}` : 'Add incentive provider'} style={{ width: 'min(620px, 100vw)' }} onClose={() => setForm(null)}>
-          <h2>{form.id ? form.name : 'Add incentive provider'}</h2>
-          <div className="field"><label htmlFor="ip-name">Name</label><input className="input" id="ip-name" value={form.name} onChange={(e) => f('name', e.target.value)} /></div>
+          <div className="drawer-head stay"><h2>{form.id ? form.name : 'Add incentive provider'}</h2><button type="button" className="btn sm" aria-label="Close panel" onClick={() => setForm(null)}>Close</button></div>
+          <div className="field"><label htmlFor="ip-name">Name<Req /></label><input className="input" id="ip-name" aria-required="true" value={form.name} onChange={(e) => f('name', e.target.value)} /></div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div className="field"><label htmlFor="ip-kind">Kind</label><select className="input" id="ip-kind" value={form.kind} onChange={(e) => f('kind', e.target.value as IncentiveProvider['kind'])}>{KINDS.map((k) => <option key={k}>{k}</option>)}</select></div>
             <div className="field"><label htmlFor="ip-country">Country</label><input className="input" id="ip-country" value={form.country ?? ''} onChange={(e) => f('country', e.target.value)} /></div>
           </div>
           <div className="field"><label htmlFor="ip-address">Address</label><textarea className="input" id="ip-address" rows={3} value={form.address ?? ''} onChange={(e) => f('address', e.target.value)} placeholder={'Street and number\nPostal code and city'} /></div>
-          <div className="field"><label htmlFor="ip-text">Incentive (text for the website)</label><textarea className="input" id="ip-text" rows={4} value={form.incentive} onChange={(e) => f('incentive', e.target.value)} placeholder="e.g. 6% reduction on port dues for Green Award certified ships" /></div>
+          <div className="field"><label htmlFor="ip-text">Incentive (text for the website)<Req /></label><textarea className="input" id="ip-text" aria-required="true" rows={4} value={form.incentive} onChange={(e) => f('incentive', e.target.value)} placeholder="e.g. 6% reduction on port dues for Green Award certified ships and vessels" /></div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div className="field"><label htmlFor="ip-levels">Applies to</label><input className="input" id="ip-levels" value={form.levels ?? ''} onChange={(e) => f('levels', e.target.value)} placeholder="All certified ships" /></div>
+            <div className="field"><label htmlFor="ip-levels">Applies to</label><input className="input" id="ip-levels" value={form.levels ?? ''} onChange={(e) => f('levels', e.target.value)} placeholder="e.g. All certified, or Gold only" /></div>
             <div className="field"><label htmlFor="ip-until">Valid until (optional)</label><input className="input" type="date" id="ip-until" value={form.validUntil ?? ''} onChange={(e) => f('validUntil', e.target.value || undefined)} /></div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -109,7 +117,7 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
           </div>
           <div className="field"><label htmlFor="ip-email">Email for the amendment list</label><input className="input" type="email" id="ip-email" value={form.email ?? ''} onChange={(e) => f('email', e.target.value)} /></div>
           <fieldset className="field" style={{ border: 0, padding: 0 }}>
-            <legend className="small">Workspaces</legend>
+            <legend className="small">Workspaces<Req /></legend>
             {(['sea', 'inland'] as const).map((s) => (
               <label key={s} style={{ marginRight: 16 }}><input type="checkbox" checked={form.schemes.includes(s)} onChange={(e) => f('schemes', e.target.checked ? [...form.schemes, s] : form.schemes.filter((x) => x !== s))} /> {s === 'sea' ? 'Seagoing' : 'Inland'}</label>
             ))}
@@ -120,7 +128,7 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
             <label><input type="checkbox" checked={form.active} onChange={(e) => f('active', e.target.checked)} /> Active (still gives the incentive)</label>
           </div>
           <div className="field"><label htmlFor="ip-note">Internal note</label><textarea className="input" id="ip-note" rows={2} value={form.note ?? ''} onChange={(e) => f('note', e.target.value)} /></div>
-          <div className="chips"><button className="btn primary" onClick={submit}>{form.id ? 'Save' : 'Add provider'}</button><button className="btn ghost" onClick={() => setForm(null)}>Cancel</button></div>
+          <div className="chips"><button className="btn primary" onClick={submit}>{form.id ? 'Save' : 'Add provider'}</button><button className="btn cancel" onClick={() => setForm(null)}>Cancel</button></div>
         </Drawer>
       ) : null}
     </>

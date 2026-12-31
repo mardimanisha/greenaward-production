@@ -1,8 +1,10 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import Link from 'next/link';
 import { useState } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
+import { LocalOnly } from '@/components/LocalOnly';
 import { Modal } from '@/components/Modal';
 import { canOpen } from '@/lib/access';
 import { CONFIRM_TONE, confirmKey, confirmOf } from '@/lib/client-confirm';
@@ -13,7 +15,7 @@ import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 
 /** Inland: whether the client was reminded and applied again or confirmed, which is needed before the inspection is planned. */
-export function ClientCell({ r, scheme, edit }: { r: DueRow; scheme: SchemeKey; edit: boolean }) {
+export function ClientState({ r, scheme, edit }: { r: DueRow; scheme: SchemeKey; edit: boolean }) {
   const { sd, user, toast } = useWorkspace(scheme);
   const { ops, save } = useOps();
   const c = confirmOf(r, sd.applications, ops);
@@ -22,7 +24,7 @@ export function ClientCell({ r, scheme, edit }: { r: DueRow; scheme: SchemeKey; 
   const put = (patch: ClientConfirm, text: string) => { save((o) => ({ ...o, clientConfirm: { ...o.clientConfirm, [key]: { ...o.clientConfirm?.[key], ...patch } } })); toast(text); };
   const undo = () => save((o) => { const all = { ...o.clientConfirm }; if (own?.confirmedOn) all[key] = { askedOn: own.askedOn, askedBy: own.askedBy }; else delete all[key]; return { ...o, clientConfirm: all }; });
   return (
-    <td>
+    <div>
       <span className={`pill status ${CONFIRM_TONE[c.state]}`}>{c.state}</span>
       {c.state !== 'Not asked yet' ? (
         <div className="small muted">
@@ -36,9 +38,11 @@ export function ClientCell({ r, scheme, edit }: { r: DueRow; scheme: SchemeKey; 
           {own?.askedOn || own?.confirmedOn ? <button className="btn sm ghost" aria-label={`Undo for ${r.vessel.name}`} onClick={undo}>Undo</button> : null}
         </div>
       ) : null}
-    </td>
+    </div>
   );
 }
+
+export const ClientCell = (p: Parameters<typeof ClientState>[0]) => <td><ClientState {...p} /></td>;
 
 /** Internal comments of inspectors and certification about the next inspection of one ship. */
 export function CommentsDialog({ scheme, vesselId, edit, onClose }: { scheme: SchemeKey; vesselId: string; edit: boolean; onClose: () => void }) {
@@ -53,8 +57,7 @@ export function CommentsDialog({ scheme, vesselId, edit, onClose }: { scheme: Sc
   };
   const remove = (id: string) => save((o) => ({ ...o, dueComments: { ...o.dueComments, [vesselId]: (o.dueComments?.[vesselId] ?? []).filter((c) => c.id !== id) } }));
   return (
-    <Modal title={`Internal comments · ${S.vessels.find((v) => v.id === vesselId)?.name ?? ''}`} onClose={onClose}>
-      <p className="small muted" style={{ margin: 0 }}>For inspectors and the certification team. Clients never see this. For now comments are kept in this browser only, so a colleague on another computer does not see them yet.</p>
+    <Modal title={`Internal comments · ${S.vessels.find((v) => v.id === vesselId)?.name ?? ''}`} tip={<>For inspectors and the certification team. Clients never see this.<LocalOnly /></>} onClose={onClose} actions={edit ? <button className="btn primary" disabled={!text.trim()} onClick={add}>Add comment</button> : null}>
       {list.map((c) => (
         <div key={c.id} className="card" style={{ padding: 12 }}>
           <div style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{c.text}</div>
@@ -63,8 +66,7 @@ export function CommentsDialog({ scheme, vesselId, edit, onClose }: { scheme: Sc
       ))}
       {!list.length ? <p className="muted" style={{ margin: 0 }}>No comments yet.</p> : null}
       {edit ? <>
-        <div className="field"><label htmlFor="due-note">New comment</label><textarea className="input" id="due-note" rows={3} placeholder="e.g. Skipper prefers a morning; vessel is in the yard until 10 January" value={text} onChange={(e) => setText(e.target.value)} /></div>
-        <div className="chips"><button className="btn primary" disabled={!text.trim()} onClick={add}>Add comment</button></div>
+        <div className="field"><label htmlFor="due-note">New comment<Req /></label><textarea className="input" id="due-note" aria-required="true" rows={3} placeholder="e.g. Skipper prefers a morning; vessel is in the yard until 10 January" value={text} onChange={(e) => setText(e.target.value)} /></div>
       </> : null}
     </Modal>
   );

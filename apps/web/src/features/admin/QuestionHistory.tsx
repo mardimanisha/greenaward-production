@@ -10,7 +10,7 @@ const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'nume
 export function QuestionHistory({ q, onClose }: { q: Question; onClose: () => void }) {
   const list = [...(q.history ?? [])].reverse();
   return (
-    <Modal title={`History of ${q.code}`} onClose={onClose}>
+    <Modal title={`History of ${q.code}`} onClose={onClose} actions={null}>
       <p className="small muted">{q.text}</p>
       {list.length ? (
         <ol className="qh">

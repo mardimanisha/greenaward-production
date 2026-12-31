@@ -1,6 +1,8 @@
 'use client';
 
+import { Req } from '@/components/Req';
 import { useState } from 'react';
+import { InfoTip } from '@/components/InfoTip';
 import { Modal } from '@/components/Modal';
 import { realToday } from '@/lib/format';
 import { rescheduleAudit, type ApiAudit } from '@/lib/api-data';
@@ -52,14 +54,13 @@ export function RescheduleDialog({ S, audit, onClose, onSaved, remote = true, pe
   };
 
   return (
-    <Modal title="Change date, place or length" onClose={onClose}>
+    <Modal title="Change date, place or length" tip={onTheDay ? <>This {S.audit.toLowerCase()} is planned for today. It can still be moved to another day, place or {personFor(S, audit.auditType).toLowerCase()}.</> : undefined} onClose={onClose}>
       <div style={{ display: 'grid', gap: 12 }}>
-        {onTheDay ? <p className="small muted" style={{ margin: 0 }}>This {S.audit.toLowerCase()} is planned for today. It can still be moved to another day, place or {personFor(S, audit.auditType).toLowerCase()}.</p> : null}
-        <div className="field"><label htmlFor="rs-date">Date</label><input id="rs-date" type="date" min={realToday()} value={date} onChange={(e) => setDate(e.target.value)} />
+        <div className="field"><label htmlFor="rs-date">Date<Req /></label><input id="rs-date" aria-required="true" type="date" min={realToday()} value={date} onChange={(e) => setDate(e.target.value)} />
           {date && past ? <span className="hint" role="alert" style={{ color: 'var(--warn)' }}>This date is in the past. Choose today or a later date.</span> : null}</div>
         {people ? (
-          <div className="field"><label htmlFor="rs-person">{personFor(S, audit.auditType)}</label>
-            <select id="rs-person" className="input" value={person} onChange={(e) => setPerson(e.target.value)}>
+          <div className="field"><label htmlFor="rs-person">{personFor(S, audit.auditType)}<Req /></label>
+            <select id="rs-person" aria-required="true" className="input" value={person} onChange={(e) => setPerson(e.target.value)}>
               {[{ name: audit.person, available: true, reason: undefined as string | undefined }, ...options.filter((o) => o.name !== audit.person)].map((o) => (
                 <option key={o.name} value={o.name} disabled={!o.available && o.name !== audit.person}>{o.name}{o.name === audit.person ? ' (now)' : o.available ? '' : ` (${o.reason})`}</option>
               ))}
@@ -70,12 +71,12 @@ export function RescheduleDialog({ S, audit, onClose, onSaved, remote = true, pe
         <div className="field"><label htmlFor="rs-days">Length in days</label><input id="rs-days" type="number" min={1} max={30} value={days} onChange={(e) => setDays(Math.max(1, Math.min(30, Number(e.target.value) || 1)))} /></div>
         {remote ? <label className={`af-check${notify ? ' on' : ''}`}>
           <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
-          <span><b>Email the change to the client</b><br /><span className="small muted">To the main contacts of the {S.unit.toLowerCase()} and its company. The {personFor(S, audit.auditType).toLowerCase()} is told either way.</span></span>
-        </label> : <p className="small muted" style={{ margin: 0 }}>In the role preview the change is saved in this browser and nobody is emailed.</p>}
+          <span><b>Email the change to the client</b> <InfoTip label="About the email">To the main contacts of the {S.unit.toLowerCase()} and its company. The {personFor(S, audit.auditType).toLowerCase()} is told either way.</InfoTip></span>
+        </label> : null}
         {error ? <p className="status-banner warn" role="alert">{error}</p> : null}
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={busy || !date || past || !changed || !placeOk} onClick={() => void save()}>{remote && notify ? 'Save and email client' : 'Save change'}</button>
+          <button className="btn cancel" onClick={onClose}>Cancel</button>
         </div>
       </div>
     </Modal>

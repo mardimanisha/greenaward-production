@@ -1,6 +1,9 @@
 'use client';
 
+import { useSort } from '@/components/useSort';
+import { InfoTip } from '@/components/InfoTip';
 import { useRouter } from '@/lib/nav-progress';
+import { useSearchParams } from 'next/navigation';
 import { Fragment, useMemo, useState, type MouseEvent } from 'react';
 import { SEVERITIES, severityLabel, type SchemeKey, type Severity } from '@gaf/checklist-schema';
 import { Icon } from '@/components/Icon';
@@ -30,11 +33,16 @@ function shortTitle(text: string) {
   return first.length > 90 ? `${first.slice(0, 88).trimEnd()}…` : first;
 }
 
+/** The year and number of an audit reference before its kind, so SUR-2026-0103 comes before OFF-2026-0104. */
+const numberOf = (ref: string) => ref.replace(/^([A-Za-z]+)-(.+)$/, '$2 $1');
+
 export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, ix, user, update, toast, remote } = useWorkspace(scheme);
   const router = useRouter();
   const { ops } = useOps();
-  const [sev, setSev] = useState<'all' | Severity>('all');
+  /* Opened from Reporting with one severity chosen. */
+  const asked = useSearchParams().get('severity');
+  const [sev, setSev] = useState<'all' | Severity>(SEVERITIES.find((s) => s === asked) ?? 'all');
   const [state, setState] = useState<'all' | FStatus>('all');
   const [shipId, setShipId] = useState('');
   const [auditId, setAuditId] = useState('');
@@ -59,10 +67,14 @@ export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
   const sevPool = base.filter((r) => state === 'all' || statusOf(r) === state);
   const statePool = base.filter((r) => sev === 'all' || r.severity === sev);
   const shown = sevPool.filter((r) => sev === 'all' || r.severity === sev).sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
-  /* Grouped by audit, newest audit first. */
-  const groups = [...new Map(shown.map((r) => [r.audit.id, r.audit])).values()]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .map((a) => ({ audit: a, items: shown.filter((r) => r.audit.id === a.id) }));
+  const sort = useSort<FindingRow>();
+  /* Grouped by audit: newest audit first, or by audit number when sorted by Finding. Any other column gives one list. */
+  const listOf = (items: FindingRow[]): { audit: FindingRow['audit'] | null; items: FindingRow[] }[] => {
+    if (sort.on && sort.col !== 'Finding') return [{ audit: null, items }];
+    const audits = [...new Map(items.map((r) => [r.audit.id, r.audit])).values()];
+    if (!sort.on) audits.sort((a, b) => b.date.localeCompare(a.date));
+    return audits.map((a) => ({ audit: a, items: items.filter((r) => r.audit.id === a.id) }));
+  };
   const filtered = !!(shipId || auditId || needle || sev !== 'all' || state !== 'all');
   const clear = () => { setShipId(''); setAuditId(''); setQ(''); setSev('all'); setState('all'); };
   const canClose = remote && can(user, 'audits.review');
@@ -92,7 +104,7 @@ export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="alert" title="Findings" sub={`${can(user, 'audits.viewAll') ? '' : `Findings on ${S.audits.toLowerCase()} assigned to you. `}Raised by hand from a requirement, or automatically when a ranking element ends below its minimum score. Corrective actions are due 3 months after the ${S.audit.toLowerCase()}, unless the surveyor set another deadline.`} />
+      <PageHead icon="alert" title="Findings" sub={`${can(user, 'audits.viewAll') ? '' : `Findings on ${S.audits.toLowerCase()} assigned to you. `}Raised by hand from a requirement, or automatically when a ranking element ends below its minimum score. Corrective actions are due 3 months after the ${S.audit.toLowerCase()}, unless the ${S.person.toLowerCase()} set another deadline.`} />
       <ListToolbar count={`${shown.length} finding${shown.length === 1 ? '' : 's'}`} onClear={filtered ? clear : undefined}>
         <SearchField value={q} onChange={setQ} label="Search these findings" placeholder={`Search finding, code, ${S.unit.toLowerCase()} or ${S.audit.toLowerCase()}`} />
         <Segments label="Severity" value={sev} onChange={setSev}
@@ -104,37 +116,37 @@ export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
       </ListToolbar>
       <div className="tablewrap rl">
         <table className="ux-findings">
-          <thead><tr><th>Finding</th><th>Severity</th><th>Status</th><th>Action due</th><th>Owner</th>{canClose ? <th><span className="sr-only">Actions</span></th> : null}<th aria-label="Open" /></tr></thead>
+          <thead><tr>{sort.th('Finding', (r) => numberOf(r.audit.ref), { steps: [`Lowest ${S.audit.toLowerCase()} number`, `Highest ${S.audit.toLowerCase()} number`] })}{sort.th('Severity', (r) => ORDER[r.severity], { steps: ['Critical', 'Improvement note'] })}{sort.th('Status', (r) => STATUSES.indexOf(statusOf(r)), { steps: STATUSES })}{sort.th('Action due', (r) => (statusOf(r) === 'Closed' ? null : dueOf(r)))}{sort.th('Owner', (r) => r.vessel.company)}{canClose ? <th><span className="sr-only">Actions</span></th> : null}<th aria-label="Open" /></tr></thead>
           <tbody>
-            {groups.map(({ audit, items }) => {
-              const v = items[0].vessel;
-              const shut = folded.has(audit.id);
+            {/* Sorted by a column other than Finding: one list over all audits, each finding naming its own. */}
+            {listOf(sort.rows(shown)).map(({ audit, items }) => {
+              const shut = !!audit && folded.has(audit.id);
               return (
-                <Fragment key={audit.id}>
-                  <tr className="ux-group">
+                <Fragment key={audit?.id ?? 'sorted'}>
+                  {audit ? <tr className="ux-group">
                     <td data-label="" colSpan={cols}>
                       <button type="button" aria-expanded={!shut} onClick={() => fold(audit.id)}>
                         <span className={`ux-caret${shut ? ' shut' : ''}`}><Icon n="caretD" s={14} /></span>
-                        <b>{audit.ref} · {v.name} · {atName(S, audit.auditType)} · {fmtDate(audit.date)}</b>
+                        <b>{audit.ref} · {items[0].vessel.name} · {atName(S, audit.auditType)} · {fmtDate(audit.date)}</b>
                         <span className="muted"> · {items.length} finding{items.length === 1 ? '' : 's'}</span>
                       </button>
                     </td>
-                  </tr>
+                  </tr> : null}
                   {shut ? null : items.map((r, i) => {
                     const n = notes(r);
                     const st = statusOf(r);
                     return (
-                      <tr key={r.stored?.id ?? `${r.qid ?? r.elKey}-${i}`} className="click" tabIndex={0} title={`Open this requirement on the ${S.audit.toLowerCase()} sheet`}
+                      <tr key={r.stored?.id ?? `${r.audit.id}-${r.qid ?? r.elKey}-${i}`} className="click" tabIndex={0} title={`Open this requirement on the ${S.audit.toLowerCase()} sheet`}
                         onClick={() => open(r)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(r); }}>
                         <td data-label="Finding" className="ux-ftitle">
                           <div style={{ fontWeight: 600 }} title={r.title}>{shortTitle(r.title)}</div>
-                          <div className="small muted"><span className="mono">{r.code}</span>{r.code ? ' · ' : ''}{r.kind}</div>
+                          <div className="small muted"><span className="mono">{r.code}</span>{r.code ? ' · ' : ''}{r.kind}{audit ? '' : ` · ${r.vessel.name} · ${r.audit.ref}`}</div>
                           {n ? (
                             <div className="small" style={{ marginTop: 6 }}>
                               {n.acceptedOn ? <span className="pill status good">Accepted {fmtDate(n.acceptedOn)} · {n.acceptedBy}</span> : <span className="pill status warn">Notes saved, not accepted</span>}
                               {n.observation ? <div><b>Found:</b> {n.observation}</div> : null}
                               {n.action ? <div><b>Corrective action:</b> {n.action}</div> : null}
-                              {n.comment ? <div className="muted"><b>Surveyor:</b> {n.comment}</div> : null}
+                              {n.comment ? <div className="muted"><b>{S.person}:</b> {n.comment}</div> : null}
                             </div>
                           ) : null}
                           {r.stored?.response ? <div className="small" style={{ marginTop: 6 }}><b>Client response{r.stored.respondedAt ? ` · ${fmtDate(r.stored.respondedAt.slice(0, 10))}` : ''}:</b> {r.stored.response}</div> : null}
@@ -145,7 +157,7 @@ export function FindingsPage({ scheme }: { scheme: SchemeKey }) {
                                 onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') void close(r); }} />
                               <button className="btn sm primary" disabled={busy || note.trim().length < 3} onClick={() => void close(r)}>{r.audit.status === 'Approved' ? 'Close and email client' : 'Close finding'}</button>
                               <button className="btn sm" onClick={() => { setClosing(null); setNote(''); }}>Cancel</button>
-                              <span className="hint" id="close-help" style={{ flexBasis: '100%' }}>{r.audit.status === 'Approved' ? 'The client gets this reason by email.' : 'The client can read this reason later.'} Write at least a few words.</span>
+                              <InfoTip label="About the closing note">{r.audit.status === 'Approved' ? 'The client gets this reason by email.' : 'The client can read this reason later.'} Write at least a few words.</InfoTip><span className="sr-only" id="close-help">{r.audit.status === 'Approved' ? 'The client gets this reason by email.' : 'The client can read this reason later.'} Write at least a few words.</span>
                             </div>
                           ) : null}
                         </td>
