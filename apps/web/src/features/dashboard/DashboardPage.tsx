@@ -224,7 +224,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   const left: ReactNode[] = [];
   const right: ReactNode[] = [];
 
-  if (remote && scheme === 'inland' && (p.results || p.certs) && !p.own) {
+  if (remote && canOpen(user, 'co2') && scheme === 'inland' && !p.own) {
     left.push(<div key="co2-api" className="card"><EmptyState icon="leaf" title="CO₂ registrations are not available here yet" /></div>);
   }
 
@@ -273,7 +273,7 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
     );
   }
 
-  if (scheme === 'inland' && (p.results || p.certs) && !p.own && !remote) {
+  if (scheme === 'inland' && canOpen(user, 'co2') && !p.own && !remote) {
     left.push(
       <div key="co2" {...card('co2', routes.co2(scheme))}>
         <CardHead title="CO₂ registrations" tip="Estimated from the engine data recorded at inspections.">{open_('co2', routes.co2(scheme), 'CO₂ registrations')}</CardHead>

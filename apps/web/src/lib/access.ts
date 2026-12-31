@@ -48,7 +48,8 @@ const PAGE_RULES: Record<PageId, (u: Who) => boolean> = {
   statistics: (u) => can(u, 'results.view'),
   /** A vessel's benchmark and history (results or all audits), and its certification record (certificates). */
   vessel: (u) => can(u, 'results.view') || can(u, 'audits.viewAll') || can(u, 'certificates.view'),
-  co2: (u) => can(u, 'results.view') || can(u, 'certificates.view'),
+  /** CO₂ registrations (Inland) are hidden for everyone. To show them: results.view or certificates.view. */
+  co2: () => false,
   /** Set-up pages, and the scheme documents everyone who looks up Green Award's rules needs. */
   settings: (u) => can(u, 'checklists.manage') || can(u, 'users.manage') || can(u, 'tariffs.manage') || can(u, 'library.view'),
   documents: (u) => PAGE_RULES.settings(u),
