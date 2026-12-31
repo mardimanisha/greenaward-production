@@ -8,7 +8,6 @@ import type { SchemeKey } from '@gaf/checklist-schema';
 import { Icon, type IconName } from '../Icon';
 import Link from 'next/link';
 import { usePlatform, useWorkspace } from '@/lib/platform';
-import { SCHEMES } from '@/lib/schemes';
 import { clearOfflineAccount } from '@/lib/staff';
 import { clearSnapshots } from '@/lib/snapshots';
 import { authService } from '@gaf/auth';
@@ -158,7 +157,7 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
             </div>
           ) : null}
         </div>
-        {/* Account menu (UX spec A3): language, theme, scheme switch and sign out, out of the top bar's main space. */}
+        {/* Account menu (UX spec A3): language, theme and sign out, out of the top bar's main space. */}
         <div style={{ position: 'relative' }}>
           <button className="tb-avatar" aria-label="Account menu" title={user.name} aria-expanded={acct} onClick={() => { setAcct(!acct); setBell(false); }}>
             <span className="avatar">{initials(user.name)}</span>
@@ -178,7 +177,6 @@ export function Topbar({ scheme, drawer, onOpenDrawer }: { scheme: SchemeKey; dr
                   ))}
                 </div>
               </div>
-              {(() => { const other = user.schemes.find((k) => k !== scheme); return other ? <Link role="menuitem" className="menu-link" href={routes.dashboard(other)} onClick={() => setAcct(false)}><Icon n="swap" s={16} />Switch to {SCHEMES[other].name}</Link> : null; })()}
               {/* Only where the screens show sample data: in live use this would put sample audits on the screen. */}
               {!remote ? <button role="menuitem" className="mi" onClick={() => { setAcct(false); reset(); }}><Icon n="reset" s={16} />Reset sample data</button> : null}
               {user.id.startsWith('preview-')

@@ -99,6 +99,12 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
   // Each person only sees the pages their roles include; empty groups disappear.
   const groups = allGroups.map((g) => ({ ...g, items: g.items.filter((it) => canOpen(user, it.id) && (!PAGE_SCHEME[it.id] || PAGE_SCHEME[it.id] === scheme)) })).filter((g) => g.items.length);
 
+  /* The switch stays on the same page of the other scheme where that page exists, and otherwise opens its dashboard. */
+  const schemeHref = (to: SchemeKey) => {
+    const here = groups.flatMap((g) => g.items).find((it) => it.id === active);
+    return here && !PAGE_SCHEME[here.id] ? here.href.replace(`/${scheme}/`, `/${to}/`) : routes.dashboard(to);
+  };
+
   /* On a low screen the menu scrolls: the open page, and the item of the card under the mouse, are always in view. */
   const side = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -120,6 +126,13 @@ export function Sidebar({ scheme, active, open, collapsed, onClose, onToggleColl
       </div>
       {collapsed ? (
         <button className="ws-badge" title={`${label}: expand sidebar`} aria-label="Expand sidebar" onClick={onExpand}><span className="dot" /><div><b>{label}</b></div></button>
+      ) : user.schemes.length > 1 ? (
+        <div className="ws-seg" role="group" aria-label="Scheme">
+          {(['sea', 'inland'] as const).map((k) => (
+            <Link key={k} href={schemeHref(k)} aria-current={k === scheme ? 'true' : undefined} className={k === scheme ? 'on' : undefined}
+              onClick={(e) => { if (k === scheme) e.preventDefault(); else onNavigate(); }}>{k === 'sea' ? 'Seagoing' : 'Inland'}</Link>
+          ))}
+        </div>
       ) : (
         <div className="ws-badge" title={label}>
           <span className="dot" /><div><b>{label}</b></div>
