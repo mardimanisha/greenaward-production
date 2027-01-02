@@ -4,7 +4,7 @@
  */
 import { api, ApiError } from '@gaf/auth';
 import { createOutbox, localStorageStore, type Outbox, type OutboxOp, type SendResult } from '@gaf/offline-sync';
-import { splitLevel, type Answer, type Audit, type Checklist, type Element, type Engine, type PlatinumLabel, type Question, type SchemeKey, type Section, type Severity, type Vessel, type WasteCriterion, type WasteRecord } from '@gaf/checklist-schema';
+import { splitLevel, type Answer, type Audit, type Checklist, type Element, type Engine, type GhgAction, type GhgRecord, type PlatinumLabel, type Question, type SchemeKey, type Section, type Severity, type Vessel, type WasteCriterion, type WasteRecord } from '@gaf/checklist-schema';
 import type { Application, ApplicationStatus, FormSection } from './applications';
 import type { Certificate, Invoice, Tariff } from './operations';
 import type { ShipType } from './schemes';
@@ -43,7 +43,8 @@ export type CompanyInput = Partial<Omit<Company, 'id' | 'vessels' | 'contacts' |
 export const companyState = (c: Pick<Company, 'state'>): 'active' | 'inactive' => ((c.state ?? 'active') === 'active' ? 'active' : 'inactive');
 /** An API from before the company details came sends no `moreEmails`; the fields that came with them are then left out. */
 export const registerTools = (companies: Company[]) => !companies.length || companies.some((c) => Array.isArray(c.moreEmails));
-export interface ApiScheme { patch: Partial<SchemeData>; vessels: RegisterVessel[]; auditors: Auditor[]; companies: Company[]; shipTypes?: ShipType[]; certs: Certificate[]; amendmentsSent: Record<string, string>; invs: Invoice[] }
+export interface ApiScheme { patch: Partial<SchemeData>; vessels: RegisterVessel[]; auditors: Auditor[]; companies: Company[]; shipTypes?: ShipType[]; certs: Certificate[]; amendmentsSent: Record<string, string>; invs: Invoice[]; /** Only for the staff who follow up the GHG label. */ ghg?: GhgList }
+export interface GhgList { level2From: number; records: GhgRecord[] }
 
 /** An audit as the API sends it: the console's shape plus the sign-in user id and answer versions. */
 /** A finding as the API keeps it: its status, the client's response and why staff closed it. */
@@ -154,7 +155,7 @@ const remember = (a: ApiAudit) => { versions.set(a.id, Object.fromEntries(Object
 
 /** Loads one workspace. A part the person has no permission for (for example the matrix, for a surveyor) is left empty. */
 export async function loadApiScheme(scheme: SchemeKey): Promise<ApiScheme> {
-  const [bank, checklists, matrix, audits, vessels, auditors, companies, applications, certificates, invoices, shipTypes] = await Promise.allSettled([
+  const [bank, checklists, matrix, audits, vessels, auditors, companies, applications, certificates, invoices, shipTypes, ghg] = await Promise.allSettled([
     api<{ questions: Question[]; elements: Element[]; sections: Section[] }>(`/${scheme}/bank`),
     api<Checklist[]>(`/${scheme}/checklists`),
     api<ApiMatrix>(`/${scheme}/matrix`),
@@ -166,6 +167,7 @@ export async function loadApiScheme(scheme: SchemeKey): Promise<ApiScheme> {
     api<{ certificates: ApiCertificate[]; amendmentsSent: Record<string, string> }>(`/${scheme}/certificates`),
     api<ApiInvoices>(`/${scheme}/invoices`),
     api<{ code: string; name: string; note: string | null }[]>(`/${scheme}/ship-types`),
+    scheme === 'sea' ? loadGhg() : Promise.resolve(undefined),
   ]);
   // The API itself is down: say so, rather than showing an empty console.
   for (const r of [bank, checklists, audits, vessels]) if (r.status === 'rejected' && r.reason instanceof ApiError && r.reason.status === 0) throw r.reason;
@@ -189,7 +191,7 @@ export async function loadApiScheme(scheme: SchemeKey): Promise<ApiScheme> {
   // meets an audit whose ship it cannot find.
   const register = (ok(vessels) ?? []).map(toVessel);
   for (const a of (auditList ?? []) as (ApiAudit & { vessel?: Vessel })[]) if (a.vessel && !register.some((v) => v.id === a.vessel!.id)) register.push({ ...a.vessel, flag: a.vessel.flag ?? '' });
-  return { patch, vessels: register, auditors: ok(auditors) ?? [], companies: ok(companies) ?? [], shipTypes: ok(shipTypes)?.map((t) => ({ id: t.code, name: t.name, note: t.note ?? undefined })), certs: (ok(certificates)?.certificates ?? []).map(toCertificate), amendmentsSent: ok(certificates)?.amendmentsSent ?? {}, invs: toInvoices(ok(invoices)) };
+  return { patch, vessels: register, auditors: ok(auditors) ?? [], companies: ok(companies) ?? [], shipTypes: ok(shipTypes)?.map((t) => ({ id: t.code, name: t.name, note: t.note ?? undefined })), certs: (ok(certificates)?.certificates ?? []).map(toCertificate), amendmentsSent: ok(certificates)?.amendmentsSent ?? {}, ghg: ok(ghg), invs: toInvoices(ok(invoices)) };
 }
 
 /*
@@ -384,6 +386,11 @@ export const extendCertificate = (id: string, body: { until: string; decidedOn: 
   api<ApiCertificate>(`/certificates/${id}/extend`, { method: 'POST', body }).then(noteEmailed).then(toCertificate);
 export const reviewCertificate = (id: string) => cert(id, 'review');
 export const sendCertificate = (id: string) => api<ApiCertificate>(`/certificates/${id}/send`, { method: 'POST', body: {} }).then(noteEmailed).then(toCertificate);
+/** The yearly GHG labels (Seagoing). `version` is the one the change was made on, so nobody overwrites a colleague. */
+export const loadGhg = () => api<GhgList>('/sea/ghg');
+export const ghgAct = (vesselId: string, year: number, version: number, action: GhgAction) =>
+  api<{ record: GhgRecord; certificate: { id: string; ghgLabel: string | null } | null }>(`/vessels/${vesselId}/ghg/${year}`, { method: 'POST', body: { ...action, version } });
+export const ghgLevel2 = (level2From: number) => api<{ level2From: number }>('/sea/ghg/settings', { method: 'PUT', body: { level2From } });
 /** Inland: another level or Platinum label (a new version). Seagoing: the GHG label, null for none. */
 export const labelCertificate = (id: string, body: { level?: string; platinum?: PlatinumLabel[]; ghgLabel?: string | null }) => cert(id, 'labels', body);
 export interface IssueInput { scope: 'ship' | 'office'; vesselId?: string; auditId?: string; companyId?: string; level?: string; platinum?: PlatinumLabel[]; ghgLabel?: string; intermediate?: boolean; issuedOn?: string }

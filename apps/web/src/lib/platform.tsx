@@ -15,7 +15,7 @@ import { readJson, writeStorage } from './storage';
 import { SCHEMES, type SchemeConfig, type User } from './schemes';
 import { findStaff, loadStaff, toUser, type RoleId } from './staff';
 import { previewUser, readPreview, REVIEW_SITE, startPreview } from './preview';
-import { loadApiScheme, takeEmailedNote, type ApiScheme, type Company } from './api-data';
+import { loadApiScheme, takeEmailedNote, type ApiScheme, type Company, type GhgList } from './api-data';
 import { realToday, setLiveToday } from './format';
 import { useOps } from './ops-store';
 import { loadSnapshot, saveSnapshot } from './snapshots';
@@ -35,13 +35,15 @@ export const useApiData = () => supabaseConfigured && !readPreview();
 interface PlatformContextValue {
   data: PlatformData;
   /** Per workspace: ships and the people who can take audits, from the API. Null while the console uses sample data. */
-  remote: Partial<Record<SchemeKey, Pick<ApiScheme, 'vessels' | 'auditors' | 'companies' | 'shipTypes' | 'certs' | 'amendmentsSent' | 'invs'>>> | null;
+  remote: Partial<Record<SchemeKey, Pick<ApiScheme, 'vessels' | 'auditors' | 'companies' | 'shipTypes' | 'certs' | 'amendmentsSent' | 'invs' | 'ghg'>>> | null;
   /** Changes the register lists after the API saved something (a new ship, an edited company). */
   setRegister: (scheme: SchemeKey, fn: (r: Pick<ApiScheme, 'vessels' | 'companies'>) => Pick<ApiScheme, 'vessels' | 'companies'>) => void;
   /** Replaces the workspace's certificates (and the sent months) after the API changed one. */
   setCertificates: (scheme: SchemeKey, fn: (c: { certs: ApiScheme['certs']; amendmentsSent: ApiScheme['amendmentsSent'] }) => { certs: ApiScheme['certs']; amendmentsSent: ApiScheme['amendmentsSent'] }) => void;
   /** Replaces the workspace's invoices after the API changed one. */
   setInvoices: (scheme: SchemeKey, invs: ApiScheme['invs']) => void;
+  /** Changes the yearly GHG records (Seagoing) after the API changed one. */
+  setGhg: (fn: (g: GhgList) => GhgList) => void;
   indexes: Record<SchemeKey, BankIndex>;
   user: User;
   update: (scheme: SchemeKey, fn: (sd: SchemeData) => SchemeData) => void;
@@ -141,7 +143,7 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
         else saveForOffline();
         setLiveToday(); // real dates (due in 14 days, trailing 12 months) once the data is real
         setData((d) => (d ? { ...d, ...Object.fromEntries(loaded.map(([k, r]) => [k, { ...d[k], ...r.patch }])) } : d));
-        setRemote(Object.fromEntries(loaded.map(([k, r]) => [k, { vessels: r.vessels, auditors: r.auditors, companies: r.companies, shipTypes: r.shipTypes, certs: r.certs, amendmentsSent: r.amendmentsSent, invs: r.invs }])));
+        setRemote(Object.fromEntries(loaded.map(([k, r]) => [k, { vessels: r.vessels, auditors: r.auditors, companies: r.companies, shipTypes: r.shipTypes, certs: r.certs, amendmentsSent: r.amendmentsSent, invs: r.invs, ghg: r.ghg }])));
       } catch (e) {
         if (live) setRemoteError(e instanceof ApiError ? e.message : 'The audits could not be loaded.');
       }
@@ -178,6 +180,9 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
   const setInvoices = useCallback<PlatformContextValue['setInvoices']>((scheme, invs) => {
     setRemote((r) => (r?.[scheme] ? { ...r, [scheme]: { ...r[scheme]!, invs } } : r));
   }, []);
+  const setGhg = useCallback<PlatformContextValue['setGhg']>((fn) => {
+    setRemote((r) => (r?.sea?.ghg ? { ...r, sea: { ...r.sea, ghg: fn(r.sea.ghg) } } : r));
+  }, []);
   const switchRole = useCallback((role: RoleId) => { startPreview(role); setPreview(role); }, []);
   const reset = useCallback(() => {
     if (raw) { setData(seed(raw)); setToastMsg('Sample data reset. Checklist content reloaded from the GAF files.'); }
@@ -192,7 +197,7 @@ export function PlatformProvider({ children, loading }: { children: ReactNode; l
   if (!data || !indexes || !user || (apiOn && !preview && !remote) || (preview && !real)) return <>{loading}</>;
 
   return (
-    <PlatformContext.Provider value={{ data, remote, setRegister, setCertificates, setInvoices, indexes, user, update, reset, switchRole, toast: (m, kind) => setToastMsg(m + takeEmailedNote(), kind === 'error') }}>
+    <PlatformContext.Provider value={{ data, remote, setRegister, setCertificates, setInvoices, setGhg, indexes, user, update, reset, switchRole, toast: (m, kind) => setToastMsg(m + takeEmailedNote(), kind === 'error') }}>
       <RealRegisterContext.Provider value={preview ? real ?? {} : {}}>{children}</RealRegisterContext.Provider>
       {toastMsg ? (
         <div className={`toast${toastMsg.error ? ' err' : ''}`} role={toastMsg.error ? 'alert' : 'status'}>
@@ -227,6 +232,7 @@ export interface WorkspaceProps {
   setRegister: (fn: Parameters<PlatformContextValue['setRegister']>[1]) => void;
   setCertificates: (fn: Parameters<PlatformContextValue['setCertificates']>[1]) => void;
   setInvoices: (invs: ApiScheme['invs']) => void;
+  setGhg: PlatformContextValue['setGhg'];
 }
 
 /** The vessel and inspection types an admin edited, or the built-in list. */
@@ -236,7 +242,7 @@ const withTypes = (scheme: SchemeKey, e: { shipTypes?: SchemeConfig['shipTypes']
 });
 
 export function useWorkspace(scheme: SchemeKey): WorkspaceProps {
-  const { data, remote, setRegister, setCertificates, setInvoices, indexes, user, update, toast } = usePlatform();
+  const { data, remote, setRegister, setCertificates, setInvoices, setGhg, indexes, user, update, toast } = usePlatform();
   const registered = data[scheme].registered;
   const shipEdits = data[scheme].shipEdits;
   const typeEdits = { shipTypes: data[scheme].shipTypes, auditTypes: data[scheme].auditTypes };
@@ -245,7 +251,7 @@ export function useWorkspace(scheme: SchemeKey): WorkspaceProps {
   // The register is the starting list plus ships accepted from applications; with the API on, the API's register.
   const S = useMemo(
     () => (api
-      ? { ...SCHEMES[scheme], ...withTypes(scheme, { ...typeEdits, shipTypes: typeEdits.shipTypes ?? api.shipTypes }), vessels: api.vessels, people: api.auditors.map((a) => a.name), certs: api.certs, amendmentsSent: api.amendmentsSent, invs: api.invs }
+      ? { ...SCHEMES[scheme], ...withTypes(scheme, { ...typeEdits, shipTypes: typeEdits.shipTypes ?? api.shipTypes }), vessels: api.vessels, people: api.auditors.map((a) => a.name), certs: api.certs, amendmentsSent: api.amendmentsSent, invs: api.invs, ghg: api.ghg }
       : realReg
         // Role preview with the real register: the database's ships and certificates. The sample ships stay, as former
         // ships, only so the sample audits and applications still open; lists and counts leave them out.
@@ -277,5 +283,6 @@ export function useWorkspace(scheme: SchemeKey): WorkspaceProps {
     setRegister: (fn) => setRegister(scheme, fn),
     setCertificates: (fn) => setCertificates(scheme, fn),
     setInvoices: (invs) => setInvoices(scheme, invs),
+    setGhg,
   };
 }

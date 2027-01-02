@@ -5,7 +5,7 @@
  * audits kept offline and invoice progress. Kept in this browser until the API exists.
  */
 import { useCallback, useEffect, useState } from 'react';
-import type { PlatinumLabel, SchemeKey } from '@gaf/checklist-schema';
+import type { GhgRecord, PlatinumLabel, SchemeKey } from '@gaf/checklist-schema';
 import type { Tariff } from './operations';
 import { readJson, writeStorage } from './storage';
 import type { Signatory } from './signatory';
@@ -14,9 +14,8 @@ export interface Leave { id: string; person: string; from: string; to: string; r
 export interface Proposal { id: string; vesselId: string; date: string; by: string; note?: string; planned?: boolean }
 /** Dates each document was done: agenda sent, survey note handed over, report sent to client, letter sent. */
 export interface ReportState { agenda?: string; note?: string; report?: string; letter?: string; notes?: string }
-export const GHG_STEPS = ['To assess', 'Eligible, in progress', 'Label given', 'Not eligible'] as const;
-export type GhgStep = (typeof GHG_STEPS)[number];
-export interface GhgFollow { step: GhgStep; note?: string; on: string; by: string }
+/** The GHG follow-up from before the yearly records. Only read, so that an earlier note can be kept with the ship. */
+export interface GhgFollow { step: string; note?: string; on: string; by: string }
 /** A port, charterer or other party that gives Green Award ships an incentive, and the text of that incentive. */
 export interface IncentiveProvider {
   id: string; name: string; kind: 'Port' | 'Charterer' | 'Terminal' | 'Bank or insurer' | 'Other'; country?: string;
@@ -111,8 +110,10 @@ export interface OpsState {
   platinum: Record<string, PlatinumLabel[]>;
   /** Seagoing: certificate id → its GHG label, empty for none. */
   ghg: Record<string, string>;
-  /** Seagoing: certificate id → the GHG label follow-up after certification (Research). */
   ghgFollow: Record<string, GhgFollow>;
+  /** Sample data: the yearly GHG records that were changed, by `vessel id|year`, and the share from which Level 2 is given. */
+  ghgRecords?: Record<string, GhgRecord>;
+  ghgLevel2From?: number;
   /** Finding key (audit id | question or element) → the surveyor's notes on the finding, as in the findings database. */
   findingNotes: Record<string, FindingNote>;
   incentiveProviders: IncentiveProvider[];

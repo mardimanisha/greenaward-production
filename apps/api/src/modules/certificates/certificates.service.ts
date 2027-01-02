@@ -93,6 +93,8 @@ export class CertificatesService {
     const level = office ? 'Office certificate' : scheme === 'sea' ? 'Green Award' : dto.level;
     if (!office && scheme === 'inland' && !(INLAND_LEVELS as readonly string[]).includes(level ?? '')) throw new BadRequestException(`level must be one of: ${INLAND_LEVELS.join(', ')}`);
 
+    // A renewed ship keeps the GHG label it was last given (the yearly GHG record).
+    const ghg = scheme === 'sea' && vesselId && dto.ghgLabel === undefined ? await this.db.ghgRecord.findFirst({ where: { vesselId, assessedOn: { not: null } }, orderBy: { year: 'desc' }, select: { label: true } }) : null;
     const existing = await this.db.certificate.findMany({ where: { scheme, ...(office ? { companyId, scope: 'office' as const } : { vesselId }) } });
     const live = existing.find(isLive);
     if (live) throw new ConflictException(`${live.number} is still valid. Withdraw it before issuing another.`);
@@ -104,7 +106,7 @@ export class CertificatesService {
           scheme, number, scope: office ? 'office' : 'ship', companyId, vesselId, auditId, applicationId, level,
           issuedOn, expiresOn: validUntil(scheme, issuedOn), nextSurveyOn: !office && scheme === 'sea' ? addYears(issuedOn, 1) : null,
           platinum: scheme === 'inland' && !office ? PLATINUM_LABELS.filter((p) => dto.platinum?.includes(p)) : [],
-          ghgLabel: scheme === 'sea' && !office ? dto.ghgLabel : undefined, intermediate: scheme === 'sea' && !office ? !!dto.intermediate : false,
+          ghgLabel: scheme === 'sea' && !office ? dto.ghgLabel ?? ghg?.label : undefined, intermediate: scheme === 'sea' && !office ? !!dto.intermediate : false,
           events: { create: { kind: 'Issued', happenedOn: issuedOn, userId: actor.userId } },
         },
         include: INCLUDE,

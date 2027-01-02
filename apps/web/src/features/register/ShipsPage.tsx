@@ -16,6 +16,9 @@ import { can } from '@/lib/access';
 import { typeName } from '@/lib/schemes';
 import { certification, certRank } from '@/lib/certified';
 import { useOps } from '@/lib/ops-store';
+import { ghgLabels } from '@/lib/ghg';
+import { certificates } from '@/lib/operations';
+import { GhgChip } from '@/features/operations/GhgChip';
 import { isActive, addVesselContact, createCompany, createVessel, getVessel, registerTools, removeVesselContact, updateVessel, updateVesselContact, type CompanyInput, type ContactInfo, type ContactInput, type RegisterVessel, type VesselInput } from '@/lib/api-data';
 import { useLocalRegister } from '@/lib/register-local';
 import { fromCompany, INVOICE_TO } from '@/lib/ship-form';
@@ -97,6 +100,9 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
   /** Flags are kept the way the register has them: as country codes, or as names. */
   const codes = !S.vessels.some((v) => (v as RegisterVessel).flag?.length > 3);
   const seesCerts = can(user, 'certificates.view');
+  /** Seagoing: the GHG label is not printed on the certificate, so it is shown here. */
+  const seesGhgLabel = seesCerts && scheme === 'sea';
+  const ghg = useMemo(() => (seesGhgLabel ? ghgLabels(certificates(S, ops, sd)) : new Map<string, string>()), [seesGhgLabel, S, ops, sd]);
   /* Ships only in the Ship Waste module (not Green Award certification) are tagged. */
   const wasteOnly = useMemo(() => wasteOnlyShips(S.vessels, { ...sd, waste: sd.waste ?? (remote ? [] : SAMPLE_WASTE) }, (v) => cert.ship(v).yes), [S.vessels, sd, remote, cert]);
   /* With the API on, ships are saved there; in the preview, changes are kept in this browser. Companies have their own page. */
@@ -265,8 +271,8 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
         {seesCerts ? <FilterChip label="Certificate" value={held === 'all' ? '' : held} onChange={(v) => { setHeld((v || 'all') as typeof held); reset(); }} options={[{ value: 'yes', label: 'Certified' }, { value: 'no', label: 'Not certified' }]} /> : null}
       </ListToolbar>
       <div className="tablewrap rl">
-        <table className="ux-ships">
-          <thead><tr>{sort.th(S.unit, (v) => v.ref, { steps: [`Lowest ${S.idLabel} number`, `Highest ${S.idLabel} number`] })}{sort.th('Company', (v) => companyOf(v)?.name ?? v.company)}{seesCerts ? sort.th('Certificate', (v) => certRank(cert.ship(v)), { steps: ['Certified', 'Not certified'] }) : null}{sort.th('Contacts', (v) => contactsOf(v).length)}<th className="pin"><span className="sr-only">Actions</span></th></tr></thead>
+        <table className={`ux-ships${seesGhgLabel ? ' ghg' : ''}`}>
+          <thead><tr>{sort.th(S.unit, (v) => v.ref, { steps: [`Lowest ${S.idLabel} number`, `Highest ${S.idLabel} number`] })}{sort.th('Company', (v) => companyOf(v)?.name ?? v.company)}{seesCerts ? sort.th('Certificate', (v) => certRank(cert.ship(v)), { steps: ['Certified', 'Not certified'] }) : null}{seesGhgLabel ? sort.th('GHG label', (v) => ghg.get(v.id), { className: 'ux-ghg' }) : null}{sort.th('Contacts', (v) => contactsOf(v).length, { className: 'ux-people' })}<th className="pin"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {sort.rows(matches).slice(0, count).map((v) => {
               const rv = v as RegisterVessel;
@@ -282,6 +288,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
                   </td>
                   <td data-label="Company"><div className="ux-one">{co ? <Link href={routes.companies(scheme, co.id)} title={`Open ${co.name} in Companies`} onClick={(e) => e.stopPropagation()}>{co.name}</Link> : v.company}</div></td>
                   {seesCerts ? <td data-label="Certificate"><CertPill is={cert.ship(v)} /></td> : null}
+                  {seesGhgLabel ? <td data-label="GHG label">{ghg.has(v.id) ? <GhgChip label={ghg.get(v.id)!} /> : <span className="muted">–</span>}</td> : null}
                   <td data-label="Contacts">{via ? (
                     <span className={`ux-contact${own.length ? '' : ' muted'}`} title={`${via.name}${via.email ? ` · ${via.email}` : ''}${own.length ? '' : ' (company contact)'}`} aria-label={`Contact: ${via.name}${own.length ? '' : ', company contact'}`}>
                       <Icon n={own.length ? 'users' : 'building'} s={16} />{own.length > 1 ? <span className="small">{own.length}</span> : null}
@@ -296,7 +303,7 @@ export function ShipsPage({ scheme }: { scheme: SchemeKey }) {
                 </tr>
               );
             })}
-            {!matches.length ? <tr><td data-label="" colSpan={seesCerts ? 5 : 4} className="empty">{S.vessels.length ? `No ${S.units.toLowerCase()} match your search and filters.` : `No ${S.units.toLowerCase()} registered yet.`}</td></tr> : null}
+            {!matches.length ? <tr><td data-label="" colSpan={4 + Number(seesCerts) + Number(seesGhgLabel)} className="empty">{S.vessels.length ? `No ${S.units.toLowerCase()} match your search and filters.` : `No ${S.units.toLowerCase()} registered yet.`}</td></tr> : null}
           </tbody>
         </table>
       </div>

@@ -12,6 +12,10 @@ tr.ux-click:hover td{background:var(--surface-2)}
 .ux-ships th:nth-child(1){width:30%}
 .ux-ships th:nth-last-child(1){width:120px}
 .ux-ships td{vertical-align:middle}
+/* Seagoing: one column more, for the GHG label. Narrower than this, the table scrolls and the actions stay in view. */
+.ux-ships.ghg{min-width:960px}
+.ux-ships.ghg th.ux-ghg{width:176px}
+.ux-ships.ghg th.ux-people{width:104px}
 .ux-one{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ux-ships td .co-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .ux-contact{display:inline-flex;align-items:center;gap:4px;color:var(--brand-ink)}
@@ -25,7 +29,7 @@ tr.ux-click:hover td{background:var(--surface-2)}
 .ux-typehead h2{margin:0;font-size:16px}
 .ux-warn{color:var(--warn-ink,#8A4B00);font-weight:600}
 @media (max-width:640px){
-  .ux-ships{table-layout:auto}
+  .ux-ships,.ux-ships.ghg{table-layout:auto;min-width:0}
   .ux-ships th{width:auto !important}
   .ux-one{white-space:normal}
 }

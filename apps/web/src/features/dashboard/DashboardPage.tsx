@@ -24,7 +24,7 @@ import { auditGroup, GROUP_LABEL, RESULT_GROUPS, SCHEDULE_GROUPS, type AuditGrou
 import { DUE_STATES, DUE_TYPES, DUE_WHEN, dueState, dueStatus, filterDue, horizonFor, type DueState, type DueWhen } from '@/lib/due';
 import { useAuditDocuments } from '@/lib/audit-documents';
 import { useOps } from '@/lib/ops-store';
-import { ghgStepOf } from '@/features/operations/GhgFollowUp';
+import { ghgToDo, seesGhg } from '@/lib/ghg';
 import { TodoCard } from './TodoCard';
 import { DOC_KINDS, DOC_STATE_KEY, docName, docReady, type DocKind } from '@/features/operations/reportKinds';
 import { ageDays, CardHead, daysText, ListGroup } from './DashCards';
@@ -187,8 +187,8 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
     kpis.push(<Kpi key="sub" {...kpiLink('audits', routes.audits(scheme))} label="Submitted for review" value={mine.filter((a) => a.status === 'Submitted').length} context="" />);
   }
   /* Research follows up the GHG label of every certified Seagoing ship (Certificates › GHG labels). */
-  if (scheme === 'sea' && can(user, 'certificates.ghg') && !p.plan && !p.review) {
-    const toFollow = certs.filter((c) => c.kind === 'Ship' && !c.revoked && ['To assess', 'Eligible, in progress'].includes(ghgStepOf(c, ops))).length;
+  if (seesGhg(user, S, remote) && !p.plan && !p.review) {
+    const toFollow = ghgToDo(S, sd, ops);
     kpis.push(<Kpi key="ghg" {...kpiLink('certificates', `${routes.certificates(scheme)}?tab=ghg`)} label="GHG labels to follow up" tone={toFollow ? 'warn' : 'good'} value={toFollow} context="certified ships" />);
   }
   if (p.apps && !finance) {

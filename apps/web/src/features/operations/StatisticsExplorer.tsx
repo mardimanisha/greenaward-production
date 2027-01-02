@@ -21,7 +21,8 @@ import { STEP_INFO } from '@/lib/ship-waste';
 import { SAMPLE_WASTE } from '@/lib/ship-waste-sample';
 import { downloadCsv } from '@/lib/vessel-report';
 import { stateOf, VALIDITY } from '../ship-waste/WasteDrawer';
-import { ghgStepOf } from './GhgFollowUp';
+import { ghgOutcome } from '@gaf/checklist-schema';
+import { ghgRecords, ghgRows, ghgYear, seesGhg } from '@/lib/ghg';
 
 type View = 'table' | 'chart';
 type Found = { qid: string; code: string; text: string; severity: Severity };
@@ -96,7 +97,7 @@ export type ReportPart = 'audits' | 'findings' | 'years' | 'evo' | 'ghg' | 'wast
 const SELECTED: ReportPart[] = ['audits', 'findings', 'years', 'evo'];
 
 export function StatisticsExplorer({ scheme, fleet, part }: { scheme: SchemeKey; fleet: FleetAverage; /** The report that is open. */ part: ReportPart }) {
-  const { S, sd, ix, remote } = useWorkspace(scheme);
+  const { S, sd, ix, user, remote } = useWorkspace(scheme);
   const { ops } = useOps();
   const [f, setF] = useState({ type: '', year: '', version: '', auditType: '', company: '', ship: '', min: '', max: '' });
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
@@ -185,7 +186,7 @@ export function StatisticsExplorer({ scheme, fleet, part }: { scheme: SchemeKey;
     for (const c of certs) for (const l of (c.ghg ?? '').split(';').map((s) => s.trim()).filter(Boolean)) m.set(l, (m.get(l) ?? 0) + 1);
     return [...[...m.entries()].sort((a, b) => a[0].localeCompare(b[0])), ['No GHG label', certs.filter((c) => !c.ghg).length] as [string, number]];
   })();
-  const stepRows = [...by(certs, (c) => ghgStepOf(c, ops)).entries()].map(([k, xs]) => [k, xs.length] as [string, number]);
+  const stepRows = !seesGhg(user, S, remote) ? [] : [...by(ghgRows(S, ghgRecords(S, ops), certs, ghgYear()), (r) => ghgOutcome(r.record, r.before) || r.step).entries()].map(([k, xs]) => [k, xs.length] as [string, number]);
 
   /* Ship Waste module. */
   const waste = sd.waste ?? (remote ? [] : SAMPLE_WASTE);
@@ -261,11 +262,11 @@ export function StatisticsExplorer({ scheme, fleet, part }: { scheme: SchemeKey;
       </Section> : null}
 
       {/* Inland certificates have a level and a Platinum label instead. */}
-      {scheme === 'sea' && part === 'ghg' ? <Section title="GHG labels" sub={`The GHG labels on the ${S.units.toLowerCase()} certificates in force, and where each ship stands in the GHG follow-up.`} view={view('ghg')} onView={setView('ghg')}
-        onExport={() => downloadCsv(name('ghg-labels'), [['GHG label', `${S.units}`], ...labelRows, [], ['GHG follow-up', `${S.units}`], ...stepRows])}>
+      {scheme === 'sea' && part === 'ghg' ? <Section title="GHG labels" sub={`The GHG labels on the ${S.units.toLowerCase()} certificates in force${stepRows.length ? `, and where each ship stands in the GHG follow-up of ${ghgYear()}` : ''}.`} view={view('ghg')} onView={setView('ghg')}
+        onExport={() => downloadCsv(name('ghg-labels'), [['GHG label', `${S.units}`], ...labelRows, ...(stepRows.length ? [[], ['GHG follow-up', `${S.units}`], ...stepRows] : [])])}>
         {view('ghg') === 'chart'
-          ? <div className="stat-charts"><div><h3>Labels</h3><Donut label="GHG labels" rows={labelRows} /></div><div><h3>Follow-up</h3><Donut label="GHG follow-up" rows={stepRows} /></div></div>
-          : <div className="dash"><CountTable of="GHG label" unit={S.units} rows={labelRows} /><CountTable of="GHG follow-up" unit={S.units} rows={stepRows} /></div>}
+          ? <div className="stat-charts"><div><h3>Labels</h3><Donut label="GHG labels" rows={labelRows} /></div>{stepRows.length ? <div><h3>Follow-up</h3><Donut label="GHG follow-up" rows={stepRows} /></div> : null}</div>
+          : <div className="dash"><CountTable of="GHG label" unit={S.units} rows={labelRows} />{stepRows.length ? <CountTable of="GHG follow-up" unit={S.units} rows={stepRows} /> : null}</div>}
       </Section> : null}
 
       {scheme === 'sea' && part === 'waste' ? (

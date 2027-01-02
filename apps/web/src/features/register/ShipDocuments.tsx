@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { apiDownload } from '@gaf/auth';
-import type { SchemeKey, Vessel } from '@gaf/checklist-schema';
+import { ghgPercent, ghgShare, ghgStep, type SchemeKey, type Vessel } from '@gaf/checklist-schema';
 import { scoreAudit } from '@gaf/scoring-engine';
 import { useSort } from '@/components/useSort';
 import { InfoTip } from '@/components/InfoTip';
@@ -13,6 +13,10 @@ import { useAuditDocuments } from '@/lib/audit-documents';
 import { fmtDate, statusLabel, statusTone } from '@/lib/format';
 import { certificates, certStatus, certStatusLabel, certTone, dueList, invoices, money } from '@/lib/operations';
 import { useOps } from '@/lib/ops-store';
+import { ghgBefore, ghgLabels, useGhg } from '@/lib/ghg';
+import { GhgChip } from '@/features/operations/GhgChip';
+import { GhgDrawer } from '@/features/operations/GhgDrawer';
+import { GhgStepPill } from '@/features/operations/GhgFollowUp';
 import { useWorkspace } from '@/lib/platform';
 import { routes } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
@@ -58,6 +62,12 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
   const lastList = lastAudit ? sd.checklists.find((c) => c.id === lastAudit.checklistId) : undefined;
   const lastResult = lastAudit && lastList ? scoreAudit(scheme, ix, lastList, lastAudit, vessel) : null;
   const docCount = audits.reduce((n, a) => n + DOC_KINDS.filter((k) => stateOf(a)[DOC_STATE_KEY[k]]).length, 0);
+
+  /* Seagoing: the label it has now, and for the staff who follow it up the record of each year. */
+  const ghgNow = ghgLabels(certs).get(vessel.id);
+  const ghg = useGhg();
+  const ghgYears = ghg.sees ? ghg.records.filter((r) => r.vesselId === vessel.id).sort((a, b) => b.year - a.year) : [];
+  const [ghgOpen, setGhgOpen] = useState<number | true | null>(null);
 
   const appSort = useSort<(typeof apps)[number]>();
   const auditSort = useSort<(typeof audits)[number]>();
@@ -186,6 +196,21 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
         </section>
       ) : null}
 
+      {scheme === 'sea' && can(user, 'certificates.view') ? (
+        <section style={{ marginBottom: 18 }}>
+          <h3>GHG label</h3>
+          <p className="small">{ghgNow ? <>Current label: <GhgChip label={ghgNow} /></> : 'No GHG label.'}</p>
+          {ghgYears.length ? <div className="tablewrap"><table>
+            <thead><tr><th>Year</th><th>Low-carbon share</th><th>Label</th><th>Consent</th><th>Follow-up</th><th><span className="sr-only">Open</span></th></tr></thead>
+            <tbody>{ghgYears.map((r) => { const before = ghgBefore(ghg.records, vessel.id, r.year); return (
+              <tr key={r.year}><td className="num">{r.year}</td><td className="num">{ghgPercent(ghgShare(r).level)}</td><td>{r.label ? <GhgChip label={r.label} /> : <span className="muted">–</span>}</td><td className="small">{r.consent ?? '–'}</td>
+                <td><GhgStepPill row={{ step: ghgStep(r, before), record: r, before }} /></td><td><button type="button" className="btn sm ghost" aria-label={`Open the GHG label of ${r.year}`} onClick={() => setGhgOpen(r.year)}>Open</button></td></tr>
+            ); })}</tbody>
+          </table></div> : null}
+          {ghg.sees && certs.length ? <div className="chips" style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={() => setGhgOpen(true)}>Open this year&apos;s record</button></div> : null}
+        </section>
+      ) : null}
+
       {can(user, 'invoices.view') ? (
         <section style={{ marginBottom: 18 }}>
           <h3>Invoices</h3>
@@ -209,6 +234,7 @@ export function ShipDocuments({ scheme, vessel, onClose }: { scheme: SchemeKey; 
 
       <div className="chips"><button className="btn cancel" onClick={onClose}>Cancel</button></div>
       {doc ? <DocumentViewer scheme={scheme} doc={doc} onClose={() => setDoc(null)} /> : null}
+      {ghgOpen !== null ? <GhgDrawer vesselId={vessel.id} year={ghgOpen === true ? undefined : ghgOpen} onClose={() => setGhgOpen(null)} /> : null}
     </Drawer>
   );
 }

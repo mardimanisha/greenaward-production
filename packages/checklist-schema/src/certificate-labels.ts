@@ -2,12 +2,12 @@
  * Levels and labels on certificates, as Green Award names them.
  * Inland (Reader's guide to the Programme of Requirements): one of three levels, and next to it a Platinum label for ships
  * that sail emission-free ('Propulsion') or whose cranes work emission-free ('Operations'). A ship can have both, or none.
- * Seagoing (GHG Label database): the CO2 level, with "CH4" added when the ship also has the methane label. Many ships have none.
+ * Seagoing (GHG Label database): the CO2 level, with "CH4" added when the ship also has the methane label, or "CH4" alone. Many ships have none.
  */
 export const INLAND_LEVELS = ['Bronze', 'Silver', 'Gold'] as const;
 export const PLATINUM_LABELS = ['Propulsion', 'Operations'] as const;
 export type PlatinumLabel = (typeof PLATINUM_LABELS)[number];
-export const GHG_LABELS = ['CO2 Level 1', 'CO2 Level 2', 'CO2 Level 1; CH4', 'CO2 Level 2; CH4'] as const;
+export const GHG_LABELS = ['CO2 Level 1', 'CO2 Level 2', 'CO2 Level 1; CH4', 'CO2 Level 2; CH4', 'CH4'] as const;
 
 /** "Propulsion", "Propulsion + Operations", or empty. */
 export const platinumText = (labels: readonly string[] = []): string => labels.join(' + ');

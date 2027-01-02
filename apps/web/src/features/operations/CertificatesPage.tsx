@@ -27,7 +27,10 @@ import { routes } from '@/lib/routes';
 import { downloadCsv } from '@/lib/vessel-report';
 import { extensions } from '@/lib/extensions';
 import { ExtendDrawer, ExtensionsTable } from './Extensions';
-import { GhgChip, GhgFollowUp, GhgLabelField, ghgStepOf } from './GhgFollowUp';
+import { ghgToDo, seesGhg } from '@/lib/ghg';
+import { GhgChip } from './GhgChip';
+import { GhgDrawer } from './GhgDrawer';
+import { GhgFollowUp } from './GhgFollowUp';
 import { CertificateDoc, useCertPrint, type CertSheet } from './CertificateDoc';
 import { certSheetOf } from './certSheet';
 
@@ -66,11 +69,13 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const { ops, save } = useOps();
   const issue = can(user, 'certificates.issue');
   /** Seagoing GHG label: certification staff and Research, who follow it up after certification. */
-  const ghgEdit = issue || can(user, 'certificates.ghg');
+  const ghgEdit = seesGhg(user, S, remote);
+  /** The ship whose yearly GHG label is open. */
+  const [ghgShip, setGhgShip] = useState<string | null>(null);
   const sendAmend = can(user, 'invoices.manage') || issue;
   const certs = useMemo(() => certificates(S, ops, sd), [S, ops, sd]);
   const qs = useSearchParams();
-  const [tab, setTab] = useState<Tab>(() => (scheme === 'sea' && qs.get('tab') === 'ghg' ? 'ghg' : qs.get('tab') === 'amendments' ? 'amendments' : qs.get('tab') === 'expiring' ? 'expiring' : 'all'));
+  const [tab, setTab] = useState<Tab>(() => (scheme === 'sea' && can(user, 'certificates.ghg') && qs.get('tab') === 'ghg' ? 'ghg' : qs.get('tab') === 'amendments' ? 'amendments' : qs.get('tab') === 'expiring' ? 'expiring' : 'all'));
   const [act, setAct] = useState<{ c: Certificate; mode: Mode; date: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -89,6 +94,8 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const certPrint = useCertPrint();
   const sheetOf = (c: Certificate): CertSheet => certSheetOf(scheme, S, sd, companies, c);
   const ownerOf = (c: Certificate) => (c.kind === 'Office' ? null : S.vessels.find((v) => v.id === c.vesselId)?.owner ?? null);
+  /* The label can change while the certificate is open. */
+  const reviewGhg = review ? (certs.find((x) => x.id === review.id) ?? review).ghg : undefined;
   const vesselName = (c: Certificate) => S.vessels.find((v) => v.id === c.vesselId)?.name ?? c.company;
   /* The list grows while scrolling; a search or another view starts from the top again. */
   const rows = useMoreRows();
@@ -102,7 +109,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const amSort = useSort<(typeof am)[number]>();
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const sea = scheme === 'sea';
-  const ghgOpen = sea ? certs.filter((c) => c.kind === 'Ship' && !c.revoked && ['To assess', 'Eligible, in progress'].includes(ghgStepOf(c, ops))).length : 0;
+  const ghgOpen = ghgEdit ? ghgToDo(S, sd, ops) : 0;
 
   /** Runs an API change on one certificate and puts its new state into the lists. */
   const apply = async (job: () => Promise<Certificate>, done: (c: Certificate) => string, after?: () => void) => {
@@ -157,12 +164,6 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
     save((o) => ({ ...o, certEvents: { ...o.certEvents, [c.id]: [...(o.certEvents[c.id] ?? []), { date: TODAY, on: TODAY, kind: 'Level change', note: `${levelText(c.level, c.platinum) || 'No level'} → ${levelText(pick.level, pick.platinum)}`, ...pick }] } }));
     toast(done({ ...c, version: c.version + 1 }));
     setRelabel(null);
-  };
-  const saveGhg = (c: Certificate, ghg: string) => {
-    const done = `GHG label of ${vesselName(c)}: ${ghg || 'none'}.`;
-    if (remote) { void apply(() => labelCertificate(c.id, { ghgLabel: ghg || null }), () => done); return; }
-    save((o) => ({ ...o, ghg: { ...o.ghg, [c.id]: ghg } }));
-    toast(done);
   };
   /** The PDF of the current version, as the client receives it (GA-S-2026-0001-v1.pdf). Only with the API. */
   const download = (c: Certificate) => {
@@ -221,11 +222,11 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
         <Segments<Tab> label="Certificates view" value={tab} onChange={(id) => { setTab(id); rows.reset(); }} options={[
           { id: 'all', label: 'All', count: certs.length }, { id: 'expiring', label: 'Expiring or expired', count: expiring.length },
           { id: 'extensions', label: 'Extensions', count: exts.length }, { id: 'amendments', label: 'Monthly amendments', count: am.length },
-          ...(sea ? [{ id: 'ghg' as const, label: 'GHG to follow up', count: ghgOpen }] : []),
+          ...(sea && can(user, 'certificates.ghg') ? [{ id: 'ghg' as const, label: 'GHG to follow up', count: ghgOpen }] : []),
         ]} />
       </ListToolbar>
 
-      {tab === 'ghg' ? <GhgFollowUp scheme={scheme} certs={certs} edit={ghgEdit} busy={busy} vesselName={vesselName} onLabel={saveGhg} />
+      {tab === 'ghg' ? <GhgFollowUp certs={certs} />
         : tab === 'extensions' ? <ExtensionsTable scheme={scheme} list={exts} billing={can(user, 'invoices.view')} /> : tab !== 'amendments' ? (
         <div className="tablewrap rl cert-list">
           <table>
@@ -249,7 +250,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                     </>}
                     <td data-label="Expiry date" className="num small cert-expcell" title={`Issued ${fmtDate(c.issued)}`}><div className={tone ? `cert-exp ${tone}` : undefined}>{fmtDate(end)}</div>{c.extendedTo ? <div className="small muted">extended from {fmtDate(c.expires)}</div> : <div className={`small ${tone ? `cert-exp ${tone}` : 'muted'}`}>{relDays(end)}</div>}{c.dateChange ? <div className="small muted">date changed: {c.dateChange.reason}</div> : null}</td>
                     {sea ? <td data-label="GHG label">{c.kind === 'Office' ? <span className="muted">–</span> : c.ghg ? <GhgChip label={c.ghg} />
-                      : ghgEdit && !c.revoked ? <button className="set-btn" aria-label={`Set the GHG label of ${vesselName(c)}`} onClick={() => { setError(''); setReview(c); }}>+ Set</button> : <span className="muted">–</span>}</td> : null}
+                      : ghgEdit && !c.revoked && c.vesselId ? <button className="set-btn" aria-label={`Set the GHG label of ${vesselName(c)}`} onClick={() => setGhgShip(c.vesselId!)}>+ Set</button> : <span className="muted">–</span>}</td> : null}
                     {sea ? <td data-label="Intermediate" className="small nowrap">{c.kind === 'Office' ? '–' : c.intermediate ? 'Eligible' : 'Not eligible'}</td> : null}
                     <td data-label="Status"><span className={`pill status ${certTone(st)}`}>{certStatusLabel(st)}</span>{d?.sent ? <div className="small muted">sent {fmtDate(d.sent)}</div> : null}</td>
                     {issue || remote || ghgEdit ? <td className="actions" data-label="Actions">
@@ -260,6 +261,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                         issue && st !== 'Revoked' && !c.interim && { label: 'Extend…', onSelect: () => setExtending(c) },
                         remote && { label: 'Download PDF', onSelect: () => download(c) },
                         c.vesselId ? { label: 'Version history', href: routes.vesselReport(scheme, c.vesselId, 'certification') } : null,
+                        ghgEdit && c.kind === 'Ship' && !!c.vesselId && { label: 'GHG label…', onSelect: () => setGhgShip(c.vesselId!) },
                         issue && st !== 'Revoked' && { label: 'Withdraw certificate…', danger: true, onSelect: () => { setError(''); setAct({ c, mode: 'revoke', date: TODAY, note: '' }); } },
                       ]} />
                     </td> : null}
@@ -309,10 +311,10 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
                   ]),
                   ['Issue date', fmtDate(review.issued)],
                   ['Expiry date', fmtDate(review.extendedTo ?? review.expires)],
-                  ...(sea && review.ghg ? [['GHG label', review.ghg]] : []),
+                  ...(sea && reviewGhg ? [['GHG label', reviewGhg]] : []),
                   ['Status', certStatusLabel(certStatus(review))],
                 ] as [string, string][]).map(([label, value]) => <div key={label} className="field"><span className="small muted">{label}</span><b>{value}</b></div>)}</div>
-                {sea && review.kind === 'Ship' && ghgEdit && !review.revoked ? <GhgLabelField cert={certs.find((x) => x.id === review.id) ?? review} busy={busy} vesselName={vesselName} onLabel={saveGhg} /> : null}
+                {sea && review.kind === 'Ship' && ghgEdit && !review.revoked && review.vesselId ? <div className="chips"><button type="button" className="btn sm" onClick={() => setGhgShip(review.vesselId!)}>{reviewGhg ? 'Open GHG label' : 'Set GHG label'}</button></div> : null}
                 {error ? <div className="notice small" role="alert">{error}</div> : null}
                 <div className="field">
                   <span className="small muted">Logo files sent with the certificate <InfoTip label="About the logo files">The client may use them while the certificate is valid. The email explains this.</InfoTip></span>
@@ -339,6 +341,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
         </Drawer>
       ) : null}
       {certPrint.node()}
+      {ghgShip ? <GhgDrawer vesselId={ghgShip} onClose={() => setGhgShip(null)} /> : null}
       {extending ? <ExtendDrawer scheme={scheme} cert={extending} holder={vesselName(extending)} onClose={() => setExtending(null)} /> : null}
 
       {relabel ? (

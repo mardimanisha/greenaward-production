@@ -307,6 +307,7 @@ model Vessel {
   certificates Certificate[]
   invoices     Invoice[]
   co2Reports   Co2Report[]
+  ghgRecords   GhgRecord[]
   contacts     VesselContact[]
   clientAccess ClientContactVessel[]
   wasteChecks  ShipWasteVerification[]
@@ -881,6 +882,74 @@ model Tariff {
 
   @@id([scheme, key])
   @@map("tariffs")
+  @@schema("gaf")
+}
+
+/// The GHG label of a Seagoing ship for one year: the fuel data, the decision and the steps with the client.
+/// Internal: only staff who follow up the GHG label see it. The label itself is also on the certificate.
+model GhgRecord {
+  id             String    @id @default(uuid()) @db.Uuid
+  scheme         Scheme
+  vesselId       String    @map("vessel_id") @db.Uuid
+  /// Label year; the fuel data is about the year before.
+  year           Int
+  engine         String?
+  newShip        Boolean   @default(false) @map("new_ship")
+  /// Tonnes of each fuel.
+  dogo           Decimal?  @db.Decimal(12, 3)
+  lfo            Decimal?  @db.Decimal(12, 3)
+  hfo            Decimal?  @db.Decimal(12, 3)
+  lpgPropane     Decimal?  @map("lpg_propane") @db.Decimal(12, 3)
+  lpgButane      Decimal?  @map("lpg_butane") @db.Decimal(12, 3)
+  lng            Decimal?  @db.Decimal(12, 3)
+  methanol       Decimal?  @db.Decimal(12, 3)
+  ethanol        Decimal?  @db.Decimal(12, 3)
+  method         String?
+  verifier       String?
+  periodFrom     DateTime? @map("period_from") @db.Date
+  periodTo       DateTime? @map("period_to") @db.Date
+  cii            Decimal?  @db.Decimal(8, 3)
+  otherSource    String?   @map("other_source")
+  /// Percentage that the other energy source adds.
+  otherShare     Decimal?  @map("other_share") @db.Decimal(5, 2)
+  methane        String?
+  requestedOn    DateTime? @map("requested_on") @db.Date
+  receivedOn     DateTime? @map("received_on") @db.Date
+  refusedOn      DateTime? @map("refused_on") @db.Date
+  excludedOn     DateTime? @map("excluded_on") @db.Date
+  assessedOn     DateTime? @map("assessed_on") @db.Date
+  assessedBy     String?   @map("assessed_by")
+  label          String?
+  /// What the calculation gave, and the Level 2 limit (%) it used.
+  suggested      String?
+  level2From     Decimal?  @map("level2_from") @db.Decimal(5, 2)
+  reason         String?
+  informedOn     DateTime? @map("informed_on") @db.Date
+  consentAskedOn DateTime? @map("consent_asked_on") @db.Date
+  consent        String?
+  consentOn      DateTime? @map("consent_on") @db.Date
+  publishedOn    DateTime? @map("published_on") @db.Date
+  note           String?
+  updatedOn      DateTime  @map("updated_on") @db.Date
+  updatedBy      String    @map("updated_by")
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  vessel         Vessel    @relation(fields: [vesselId], references: [id])
+
+  @@unique([vesselId, year])
+  @@index([scheme, year])
+  @@map("ghg_records")
+  @@schema("gaf")
+}
+
+/// The low-carbon share (%) from which a ship gets CO2 Level 2.
+model GhgSetting {
+  scheme     Scheme   @id
+  level2From Decimal  @map("level2_from") @db.Decimal(5, 2)
+  updatedBy  String?  @map("updated_by") @db.Uuid
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("ghg_settings")
   @@schema("gaf")
 }
 
