@@ -7,7 +7,7 @@
 import { applyGhg, GHG_LEVEL2_FROM, GhgError, ghgStep, latestGhg, type GhgAction, type GhgRecord, type GhgStep } from '@gaf/checklist-schema';
 import { ApiError } from '@gaf/auth';
 import { can } from './access';
-import { ghgAct, ghgLevel2, isActive, loadGhg } from './api-data';
+import { ghgAct, ghgLevel2, isActive, labelCertificate, loadGhg } from './api-data';
 import { TODAY } from './format';
 import { GHG_SAMPLE } from './ghg-sample';
 import { certificates, certStatus, type Certificate } from './operations';
@@ -19,8 +19,8 @@ import type { SchemeData } from './seed';
 /** The label year people work on now: this year, about last year's fuel. */
 export const ghgYear = () => Number(TODAY.slice(0, 4));
 
-/** Whether this person can see the follow-up here. An API from before the yearly records sends none. */
-export const seesGhg = (user: User, S: SchemeConfig, remote: boolean) => S.key === 'sea' && can(user, 'certificates.ghg') && (!remote || !!S.ghg);
+/** Whether this person can see the follow-up here. With an API from before the yearly records, they are kept in this browser. */
+export const seesGhg = (user: User, S: SchemeConfig, remote: boolean) => S.key === 'sea' && can(user, 'certificates.ghg') && (!remote || !!S.ghg || !!S.missing?.ghg);
 
 /** All yearly records. The samples belong to the sample ships, so they stay out of the way of real certificates. */
 export function ghgRecords(S: SchemeConfig, ops: OpsState): GhgRecord[] {
@@ -65,13 +65,14 @@ export function useGhg() {
   const { S, sd, user, remote, setGhg, setCertificates } = useWorkspace('sea');
   const { ops, save } = useOps();
   const records = ghgRecords(S, ops);
+  const inApi = remote && !S.missing?.ghg;
   const level2From = S.ghg?.level2From ?? ops.ghgLevel2From ?? GHG_LEVEL2_FROM;
 
   /** Does one step. Gives back what went wrong, or an empty text. */
   const act = async (vesselId: string, year: number, action: GhgAction): Promise<string> => {
     const now = ghgOf(records, vesselId, year);
     try {
-      if (remote) {
+      if (inApi) {
         const { record, certificate } = await ghgAct(vesselId, year, now?.version ?? 0, action);
         setGhg((g) => ({ ...g, records: [...g.records.filter((r) => !(r.vesselId === vesselId && r.year === year)), record] }));
         if (certificate) setCertificates((c) => ({ ...c, certs: c.certs.map((x) => (x.id === certificate.id ? { ...x, ghg: certificate.ghgLabel ?? undefined } : x)) }));
@@ -81,6 +82,8 @@ export function useGhg() {
       /* As the API does: the label of the latest year is also the certificate's label. */
       const latest = action.kind === 'assess' && !records.some((r) => r.vesselId === vesselId && r.year > year && r.assessedOn);
       const cert = latest ? certificates(S, ops, sd).filter((c) => c.kind === 'Ship' && c.vesselId === vesselId && !c.revoked).sort((a, b) => b.issued.localeCompare(a.issued))[0] : undefined;
+      /* The records are not in the API yet, but the label of a certificate is. */
+      if (remote && cert && (cert.ghg ?? '') !== (next.label ?? '')) { const c = await labelCertificate(cert.id, { ghgLabel: next.label || null }); setCertificates((x) => ({ ...x, certs: x.certs.map((y) => (y.id === c.id ? c : y)) })); }
       save((o) => ({ ...o, ghgRecords: { ...o.ghgRecords, [`${vesselId}|${year}`]: next }, ...(cert ? { ghg: { ...o.ghg, [cert.id]: next.label ?? '' } } : {}) }));
       return '';
     } catch (e) {
@@ -91,7 +94,7 @@ export function useGhg() {
   };
   const setLevel2From = async (n: number): Promise<string> => {
     try {
-      if (remote) { const r = await ghgLevel2(n); setGhg((g) => ({ ...g, level2From: r.level2From })); } else save((o) => ({ ...o, ghgLevel2From: n }));
+      if (inApi) { const r = await ghgLevel2(n); setGhg((g) => ({ ...g, level2From: r.level2From })); } else save((o) => ({ ...o, ghgLevel2From: n }));
       return '';
     } catch (e) { return problem(e); }
   };

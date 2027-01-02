@@ -35,8 +35,10 @@ const blank = (scheme: SchemeKey, by: string): IncentiveProvider => ({
 export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
   const { S, user, toast, remote, setIncentive } = useWorkspace(scheme);
   const { ops, save } = useOps();
+  /** Saved in the database; otherwise in this browser (the role preview, or an API that has no list yet). */
+  const inApi = remote && !S.missing?.incentives;
   /* The same people who record the monthly amendment list as sent: certificate issuers, Business Support and Finance. */
-  const edit = (can(user, 'certificates.issue') || can(user, 'invoices.manage')) && (!remote || !!S.incentives);
+  const edit = (can(user, 'certificates.issue') || can(user, 'invoices.manage')) && (!inApi || !!S.incentives);
   const [show, setShow] = useState<Show>('active');
   const [kind, setKind] = useState<IncentiveKind | 'all'>('all');
   const [q, setQ] = useState('');
@@ -61,7 +63,7 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
     if (!form.name.trim() || !form.incentive.trim()) { toast('Give the name and the incentive text.', 'error'); return; }
     const texts = Object.fromEntries(TEXTS.map((k) => [k, form[k]?.trim() || undefined])) as Partial<Record<Text, string>>;
     const body = { name: form.name.trim(), kind: form.kind, incentive: form.incentive.trim(), shipTypes: form.shipTypes, amendments: form.amendments, active: form.active, ...texts };
-    if (remote) {
+    if (inApi) {
       setBusy(true);
       try { setIncentive(form.id ? await saveIncentive(form.id, form.version, body) : await addIncentive(scheme, body)); } catch (e) { toast(e instanceof Error ? e.message : 'It was not saved. Try again.', 'error'); return; } finally { setBusy(false); }
     } else {
@@ -92,7 +94,7 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
         <Segments label="Kind" value={kind} onChange={setKind} options={[{ id: 'all', label: 'All', count: inView.length }, ...INCENTIVE_KINDS.map((k) => ({ id: k, label: k, count: inView.filter((p) => p.kind === k).length }))]} />
       </ListToolbar>
       {!mine.length ? (
-        <EmptyState brand title={remote && !S.incentives ? 'The incentive providers could not be loaded' : 'No incentive providers yet'} text={edit ? 'Add the first one.' : undefined}>
+        <EmptyState brand title={inApi && !S.incentives ? 'The incentive providers could not be loaded' : 'No incentive providers yet'} text={edit ? 'Add the first one.' : undefined}>
           {edit ? <button className="btn primary" onClick={() => setForm(blank(scheme, user.name))}>Add provider</button> : null}
         </EmptyState>
       ) : <><div className="tablewrap rl">

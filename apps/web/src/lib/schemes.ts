@@ -30,6 +30,8 @@ export interface SchemeConfig {
   ghg?: { level2From: number; records: GhgRecord[] };
   /** Signed in: the incentive providers. Undefined when the person may not see them, or the API cannot send them yet. */
   incentives?: IncentiveProvider[];
+  /** API mode: the parts this API does not have yet (it answers 404). They are then kept in this browser. */
+  missing?: { ghg: boolean; incentives: boolean };
   /** API mode: the real invoices, with the ones waiting to be raised as "To raise". */
   invs?: Invoice[];
   amendmentsSent?: Record<string, string>;

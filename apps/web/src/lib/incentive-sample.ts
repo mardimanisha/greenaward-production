@@ -22,10 +22,17 @@ const SAMPLE: Sample[] = [
 
 /**
  * The providers of a workspace. Signed in: the list in the database. Role preview: the sample ones, with what was changed in this
- * browser. Saved ones without a workspace are from an older version of the preview.
+ * browser. Signed in to an API that has no list yet: the ones saved in this browser, also those from before the list got its present
+ * fields.
  */
-export function incentiveProviders(S: Pick<SchemeConfig, 'incentives'>, ops: Pick<OpsState, 'incentiveProviders'>, scheme: SchemeKey, remote: boolean): IncentiveProvider[] {
-  if (remote) return S.incentives ?? [];
+export function incentiveProviders(S: Pick<SchemeConfig, 'incentives' | 'missing'>, ops: Pick<OpsState, 'incentiveProviders'>, scheme: SchemeKey, remote: boolean): IncentiveProvider[] {
+  if (remote && !S.missing?.incentives) return S.incentives ?? [];
   const own = ops.incentiveProviders.filter((p) => p.scheme), saved = new Set(own.map((p) => p.id));
+  if (remote) {
+    const before = (ops.incentiveProviders as (Omit<IncentiveProvider, 'kind'> & { kind: string; schemes?: SchemeKey[] })[])
+      .filter((p) => !p.scheme && p.schemes?.includes(scheme))
+      .map((p): IncentiveProvider => ({ ...p, id: `${p.id}-${scheme}`, scheme, kind: p.kind === 'Port' ? 'Port' : 'Service provider', shipTypes: [], version: 1 }));
+    return [...before.filter((p) => !saved.has(p.id)), ...own].filter((p) => p.scheme === scheme);
+  }
   return [...SAMPLE.filter((p) => !saved.has(p.id)).map(({ on, ...p }) => ({ ...p, updatedOn: sampleDay(on), updatedBy: 'Maria Santos', version: 1 })), ...own].filter((p) => p.scheme === scheme);
 }

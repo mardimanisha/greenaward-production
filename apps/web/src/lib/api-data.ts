@@ -43,7 +43,7 @@ export type CompanyInput = Partial<Omit<Company, 'id' | 'vessels' | 'contacts' |
 export const companyState = (c: Pick<Company, 'state'>): 'active' | 'inactive' => ((c.state ?? 'active') === 'active' ? 'active' : 'inactive');
 /** An API from before the company details came sends no `moreEmails`; the fields that came with them are then left out. */
 export const registerTools = (companies: Company[]) => !companies.length || companies.some((c) => Array.isArray(c.moreEmails));
-export interface ApiScheme { patch: Partial<SchemeData>; vessels: RegisterVessel[]; auditors: Auditor[]; companies: Company[]; shipTypes?: ShipType[]; certs: Certificate[]; amendmentsSent: Record<string, string>; invs: Invoice[]; /** Only for the staff who follow up the GHG label. */ ghg?: GhgList; /** Undefined when the person may not see them, or the API cannot send them yet. */ incentives?: IncentiveProvider[]; }
+export interface ApiScheme { patch: Partial<SchemeData>; vessels: RegisterVessel[]; auditors: Auditor[]; companies: Company[]; shipTypes?: ShipType[]; certs: Certificate[]; amendmentsSent: Record<string, string>; invs: Invoice[]; /** Only for the staff who follow up the GHG label. */ ghg?: GhgList; /** Undefined when the person may not see them, or the API cannot send them yet. */ incentives?: IncentiveProvider[]; /** The parts this API does not have yet. */ missing: { ghg: boolean; incentives: boolean } }
 export interface GhgList { level2From: number; records: GhgRecord[] }
 
 /** An audit as the API sends it: the console's shape plus the sign-in user id and answer versions. */
@@ -173,6 +173,8 @@ export async function loadApiScheme(scheme: SchemeKey): Promise<ApiScheme> {
   // The API itself is down: say so, rather than showing an empty console.
   for (const r of [bank, checklists, audits, vessels]) if (r.status === 'rejected' && r.reason instanceof ApiError && r.reason.status === 0) throw r.reason;
   const ok = <T,>(r: PromiseSettledResult<T>): T | undefined => (r.status === 'fulfilled' ? r.value : undefined);
+  // An older API does not know the address. Any other error (no permission, no connection) is not the same as "not there yet".
+  const missing = (r: PromiseSettledResult<unknown>) => r.status === 'rejected' && r.reason instanceof ApiError && r.reason.status === 404;
 
   const auditList = withPending(ok(audits)?.map(withFindings) ?? []);
   auditList?.forEach(remember);
@@ -192,7 +194,7 @@ export async function loadApiScheme(scheme: SchemeKey): Promise<ApiScheme> {
   // meets an audit whose ship it cannot find.
   const register = (ok(vessels) ?? []).map(toVessel);
   for (const a of (auditList ?? []) as (ApiAudit & { vessel?: Vessel })[]) if (a.vessel && !register.some((v) => v.id === a.vessel!.id)) register.push({ ...a.vessel, flag: a.vessel.flag ?? '' });
-  return { patch, vessels: register, auditors: ok(auditors) ?? [], companies: ok(companies) ?? [], shipTypes: ok(shipTypes)?.map((t) => ({ id: t.code, name: t.name, note: t.note ?? undefined })), certs: (ok(certificates)?.certificates ?? []).map(toCertificate), amendmentsSent: ok(certificates)?.amendmentsSent ?? {}, ghg: ok(ghg), incentives: ok(incentives), invs: toInvoices(ok(invoices)) };
+  return { patch, vessels: register, auditors: ok(auditors) ?? [], companies: ok(companies) ?? [], shipTypes: ok(shipTypes)?.map((t) => ({ id: t.code, name: t.name, note: t.note ?? undefined })), certs: (ok(certificates)?.certificates ?? []).map(toCertificate), amendmentsSent: ok(certificates)?.amendmentsSent ?? {}, ghg: ok(ghg), incentives: ok(incentives), missing: { ghg: missing(ghg), incentives: missing(incentives) }, invs: toInvoices(ok(invoices)) };
 }
 
 /*
