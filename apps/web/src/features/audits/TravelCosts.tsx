@@ -95,13 +95,15 @@ export function TravelCosts({ head, by, editable }: { head: ExpenseHeader; by: s
         </table></div>
       ) : null}
       {open ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, alignItems: 'end', marginTop: 10 }}>
+        <div className="tc-form">
           <div className="field"><label htmlFor="tc-date">Date</label><input className="input" type="date" id="tc-date" max={TODAY} value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <div className="field"><label htmlFor="tc-note">What for<Req /></label><input className="input" id="tc-note" aria-required="true" placeholder="e.g. Flight Rotterdam–Gdansk" value={what} onChange={(e) => { setWhat(e.target.value); setMsg(null); }} /></div>
           <div className="field"><label htmlFor="tc-amt">Amount (€)<Req /></label><input className="input num" id="tc-amt" aria-required="true" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setMsg(null); }} /></div>
-          <div className="field"><label htmlFor="tc-photo">Receipt (photo)</label>
-            {receipt ? <span className="small">Photo added <button type="button" className="btn sm ghost" onClick={() => setReceipt(undefined)}>Remove</button></span>
-              : <input id="tc-photo" type="file" accept="image/*" style={{ maxWidth: '100%' }} onChange={(e) => void photo(e.target.files?.[0], setReceipt)} />}</div>
+          <div className="field"><span className="tc-lab">Receipt (photo)</span>
+            <span className="tc-file">
+              <label className="btn"><Icon n={receipt ? 'check' : 'plus'} s={14} />{receipt ? 'Photo added' : 'Add photo'}<input id="tc-photo" type="file" accept="image/*" className="sr-only" aria-label="Receipt (photo)" onChange={(e) => void photo(e.target.files?.[0], setReceipt)} /></label>
+              {receipt ? <button type="button" className="btn sm ghost" onClick={() => setReceipt(undefined)}>Remove</button> : null}
+            </span></div>
           <button className="btn primary" onClick={add}>Save</button>
         </div>
       ) : onInvoice ? <p className="small muted">Already on the invoice draft: ask Finance to change it there.</p> : !items.length ? <p className="small muted">No travel costs entered.</p> : null}

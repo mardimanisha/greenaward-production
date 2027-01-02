@@ -66,8 +66,13 @@ export function VesselReportPage({ scheme }: { scheme: SchemeKey }) {
     return () => { live = false; };
   }, [remote, id, results]);
 
-  /* Opened from Due and overdue: back to that list. */
-  const back = qs.get('from') === 'due' ? { href: routes.due(scheme), label: 'due and overdue' } : results ? { href: routes.statistics(scheme), label: 'reporting' } : { href: routes.certificates(scheme), label: 'certificates' };
+  /* Back to the list it was opened from, at the same row. */
+  const from = qs.get('from');
+  const places: Record<string, { href: string; label: string }> = {
+    companies: { href: routes.statistics(scheme, 'benchmarking', 'companies', qs.get('at') ?? undefined), label: 'company benchmarking' },
+    audits: { href: routes.statistics(scheme, 'audits'), label: `${S.audits.toLowerCase()} report` },
+  };
+  const back = from && results && places[from] ? places[from] : from === 'due' ? { href: routes.due(scheme), label: 'due and overdue' } : results ? { href: routes.statistics(scheme, 'benchmarking', 'ships', id), label: `${S.unit.toLowerCase()} benchmarking` } : { href: routes.certificates(scheme), label: 'certificates' };
   const data = remote ? (server?.id === id ? server : null) : local;
   if (!can(user, 'results.view') && !can(user, 'audits.viewAll') && !can(user, 'certificates.view')) return <div className="card empty">Your role does not include {S.unit.toLowerCase()} reports. <Link href={routes.dashboard(scheme)}>Go to the dashboard</Link></div>;
   if (remote && !data) return <div className="card empty" role="status">Loading the report…</div>;

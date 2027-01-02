@@ -52,6 +52,8 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
   const [tab, setTab] = useState<Tab | null>(null);
   const [step, setStep] = useState<'open' | WasteStep | 'closed'>('open');
   const [filter, setFilter] = useState<'all' | Validity>('all');
+  /* Ships that meet one criterion: chosen in the register, or by a click in the list of criteria. */
+  const [crit, setCrit] = useState('');
   const [q, setQ] = useState('');
   const rows = useMoreRows();
   const workSort = useSort<WasteRecord>();
@@ -73,7 +75,7 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
     return () => { live = false; };
   }, [scheme, remote]);
 
-  const listKey = `${tab}|${filter}|${q}`;
+  const listKey = `${tab}|${filter}|${crit}|${q}`;
   const [listSeen, setListSeen] = useState(listKey);
   if (listSeen !== listKey) { setListSeen(listKey); rows.reset(); }
 
@@ -91,9 +93,16 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
   const count = (s: Validity) => register.filter((r) => r.state === s).length;
   const work = (step === 'closed' ? records.filter((r) => r.closedOn) : open.filter((r) => step === 'open' || wasteStep(r) === step)).filter(find)
     .sort((a, b) => WASTE_STEPS.indexOf(wasteStep(a) ?? 'verify') - WASTE_STEPS.indexOf(wasteStep(b) ?? 'verify') || (a.visitOn ?? '9').localeCompare(b.visitOn ?? '9') || shipName(a).localeCompare(shipName(b)));
-  const shown = register.filter((r) => (filter === 'all' || r.state === filter) && find(r));
+  const shown = register.filter((r) => (filter === 'all' || r.state === filter) && (!crit || r.met.includes(Number(crit))) && find(r));
+  const criteria = data.criteria.filter((c) => `${c.n} ${c.text} ${c.code ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  /* The search is for ships or for criteria, so it starts empty when the other one is shown. */
+  const show = (t: Tab) => { if ((t === 'criteria') !== (tabNow === 'criteria')) setQ(''); setTab(t); };
   const current = records.find((r) => r.id === openId);
   const listed = wasteListed(records, TODAY);
+
+  /** A tile at the top shows the ships it counts. */
+  const tile = (t: Tab, v: 'all' | Validity) => ({ href: '#ship-waste-list', on: tabNow === t && (t === 'progress' ? step === 'open' : filter === v) && !q && !crit,
+    hover: { onClick: (e: MouseEvent) => { e.preventDefault(); setTab(t); setFilter(v); setStep('open'); setCrit(''); setQ(''); } } });
 
   const put = (r: WasteRecord) => {
     const ships = records.some((x) => x.id === r.id) ? records.map((x) => (x.id === r.id ? r : x)) : [...records, r];
@@ -123,24 +132,27 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
     <>
       <PageHead icon="leaf" title="Ship waste module" sub="Ships verified on board against the ten ship waste criteria of Regulation (EU) 2022/91, from the accepted application to the published report." />
       <div className="kpis">
-        <Kpi label="In progress" icon="clipboard" value={open.length} />
-        <Kpi label="Valid" icon="award" tone="good" value={count('valid')} of={`of ${register.length} in the register`} />
-        <Kpi label={`Expiring within ${SOON_DAYS} days`} icon="clock" tone="warn" value={count('expiring')} />
-        <Kpi label="Expired" icon="alert" tone="bad" value={count('expired')} />
+        <Kpi label="In progress" icon="clipboard" value={open.length} {...tile('progress', 'all')} />
+        <Kpi label="Valid" icon="award" tone="good" value={count('valid')} of={`of ${register.length} in the register`} {...tile('register', 'valid')} />
+        <Kpi label={`Expiring within ${SOON_DAYS} days`} icon="clock" tone="warn" value={count('expiring')} {...tile('register', 'expiring')} />
+        <Kpi label="Expired" icon="alert" tone="bad" value={count('expired')} {...tile('register', 'expired')} />
       </div>
 
       <ListToolbar label="Ship waste"
-        count={tabNow === 'progress' ? `${work.length} ship${work.length === 1 ? '' : 's'}` : tabNow === 'register' ? `${shown.length} of ${register.length} ships` : `${data.criteria.length} criteria`}
-        onClear={tabNow !== 'criteria' && (q || (tabNow === 'progress' ? step !== 'open' : filter !== 'all')) ? () => { setQ(''); setStep('open'); setFilter('all'); } : undefined}>
-        {tabNow !== 'criteria' ? <SearchField value={q} onChange={setQ} placeholder="Search ship, IMO or company" /> : null}
-        <Segments<Tab> label="Show" value={tabNow} onChange={setTab} options={[{ id: 'progress', label: 'In progress', count: open.length }, { id: 'register', label: 'Register', count: register.length }, { id: 'criteria', label: 'Criteria' }]} />
+        count={tabNow === 'progress' ? `${work.length} ship${work.length === 1 ? '' : 's'}` : tabNow === 'register' ? `${shown.length} of ${register.length} ships` : `${criteria.length} of ${data.criteria.length} criteria`}
+        onClear={q || (tabNow === 'progress' ? step !== 'open' : filter !== 'all' || (tabNow === 'register' && !!crit)) ? () => { setQ(''); setStep('open'); setFilter('all'); setCrit(''); } : undefined}>
+        <SearchField value={q} onChange={setQ} label={tabNow === 'criteria' ? 'Search criteria' : 'Search ships'} placeholder={tabNow === 'criteria' ? 'Search criterion' : 'Search ship, IMO or company'} />
+        <Segments<Tab> label="Show" value={tabNow} onChange={show} options={[{ id: 'progress', label: 'In progress', count: open.length }, { id: 'register', label: 'Register', count: register.length }, { id: 'criteria', label: 'Criteria', count: data.criteria.length }]} />
         {tabNow === 'progress' ? (
           <FilterChip label="Step" value={step === 'open' ? '' : step} onChange={(v) => setStep((v || 'open') as typeof step)}
             options={[...WASTE_STEPS.map((s) => ({ value: s, label: `${STEP_INFO[s].label} (${open.filter((r) => wasteStep(r) === s).length})` })), { value: 'closed', label: 'Closed without report' }]} />
         ) : null}
-        {tabNow === 'register' ? (
+        {tabNow !== 'progress' ? (
           <FilterChip label="Validity" value={filter === 'all' ? '' : filter} onChange={(v) => setFilter((v || 'all') as typeof filter)}
             options={FILTERS.map(([id, label]) => ({ value: id, label: `${label} (${count(id)})` }))} />
+        ) : null}
+        {tabNow === 'register' ? (
+          <FilterChip label="Criterion met" value={crit} onChange={setCrit} options={data.criteria.map((c) => ({ value: String(c.n), label: `${c.n}. ${c.text.length > 60 ? `${c.text.slice(0, 58)}…` : c.text}`, count: register.filter((r) => r.met.includes(c.n)).length }))} />
         ) : null}
       </ListToolbar>
 
@@ -215,7 +227,7 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
         </>
       ) : null}
 
-      {tabNow === 'criteria' ? <CriteriaTable criteria={data.criteria} ships={register.filter((r) => r.state !== 'expired')} /> : null}
+      {tabNow === 'criteria' ? <CriteriaTable criteria={criteria} ships={register.filter((r) => (filter === 'all' ? r.state !== 'expired' : r.state === filter))} onPick={(n) => { setCrit(String(n)); setQ(''); setTab('register'); }} /> : null}
 
       {current ? (
         <WasteDrawer key={`${current.id}|${wasteStep(current)}`} scheme={scheme} ship={current} earlier={records.filter((r) => r.imo === current.imo && r.id !== current.id && r.issued)} criteria={data.criteria} user={user} remote={remote}
@@ -226,20 +238,20 @@ export function ShipWastePage({ scheme }: { scheme: SchemeKey }) {
 }
 
 /** How many of the ships with a valid report meet each criterion. */
-function CriteriaTable({ criteria, ships }: { criteria: WasteCriterion[]; ships: WasteRecord[] }) {
+function CriteriaTable({ criteria, ships, onPick }: { criteria: WasteCriterion[]; ships: WasteRecord[]; /** Shows the ships that meet it. */ onPick: (n: number) => void }) {
   const sort = useSort<WasteCriterion>();
   return (
     <>
       <div className="tablewrap">
         <table className="ww-criteria">
-          <thead><tr>{sort.th('No.', (c) => c.n)}{sort.th('Criterion', (c) => c.text)}{sort.th('Ships that meet it', (c) => ships.filter((r) => r.met.includes(c.n)).length, { extra: <InfoTip label="About this count" align="end">Of the {ships.length} ships with a valid report.</InfoTip> })}</tr></thead>
+          <thead><tr>{sort.th('No.', (c) => c.n)}{sort.th('Criterion', (c) => c.text)}{sort.th('Ships that meet it', (c) => ships.filter((r) => r.met.includes(c.n)).length, { extra: <InfoTip label="About this count" align="end">Of the {ships.length} ships counted. Expired reports only count when Validity is set to Expired.</InfoTip> })}</tr></thead>
           <tbody>
             {sort.rows(criteria).map((c) => {
               const n = ships.filter((r) => r.met.includes(c.n)).length;
               return (
-                <tr key={c.n}>
+                <tr key={c.n} className="ux-click" onClick={() => onPick(c.n)}>
                   <td className="mono small">{c.n}</td>
-                  <td>{c.text}<div className="small muted">{c.mandatory ? 'Mandatory' : 'Optional'} · MARPOL {c.annex}{c.code ? ` · ${c.code}` : ''}</div></td>
+                  <td><button type="button" className="ux-rowlink" style={{ whiteSpace: 'normal', textAlign: 'left' }} onClick={(e) => { e.stopPropagation(); onPick(c.n); }}>{c.text}</button><div className="small muted">{c.mandatory ? 'Mandatory' : 'Optional'} · MARPOL {c.annex}{c.code ? ` · ${c.code}` : ''}</div></td>
                   <td><span className="ww-bar" aria-hidden="true"><i style={{ width: `${ships.length ? (n / ships.length) * 100 : 0}%` }} /></span><span className="small">{n} of {ships.length}</span></td>
                 </tr>
               );

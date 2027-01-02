@@ -39,7 +39,8 @@ export const routes = {
   certificates: (s: SchemeKey, open?: string) => `/${s}/certificates/${open ? `?open=${encodeURIComponent(open)}` : ''}`,
   /** `open`: an invoice whose details open straight away (from a ship's documents). */
   invoices: (s: SchemeKey, tab?: 'To raise' | 'Draft' | 'Raised' | 'Paid', open?: string) => `/${s}/invoices/${tab ? `?tab=${encodeURIComponent(tab)}` : open ? `?open=${encodeURIComponent(open)}` : ''}`,
-  statistics: (s: SchemeKey) => `/${s}/statistics/`,
+  /** Reporting: `tab` opens one report, `view` a part of it, `at` brings that row into view. */
+  statistics: (s: SchemeKey, tab?: string, view?: string, at?: string) => `/${s}/statistics/${tab ? `?tab=${tab}${view ? `&view=${view}` : ''}${at ? `&at=${encodeURIComponent(at)}` : ''}` : ''}`,
   vesselReport: (s: SchemeKey, vesselId: string, tab: 'benchmark' | 'history' | 'certification' = 'benchmark') => `/${s}/statistics/vessel/?id=${encodeURIComponent(vesselId)}${tab === 'benchmark' ? '' : `&tab=${tab}`}`,
   /** The benchmark report of one company. */
   companyReport: (s: SchemeKey, company: string) => `/${s}/statistics/company/?name=${encodeURIComponent(company)}`,

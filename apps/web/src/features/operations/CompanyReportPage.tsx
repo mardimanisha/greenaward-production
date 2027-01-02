@@ -13,7 +13,7 @@ export function CompanyReportPage({ scheme }: { scheme: SchemeKey }) {
   const company = useSearchParams().get('name') ?? '';
   const { S, ix } = useWorkspace(scheme);
   const { bench, certs } = useBenchmark(scheme);
-  const back = { href: routes.statistics(scheme), label: 'reporting' };
+  const back = { href: routes.statistics(scheme, 'benchmarking', 'companies', company), label: 'company benchmarking' };
   if (!bench.companies.some((c) => c.company === company)) return <div className="card empty">This company has no benchmark report yet. It needs a certified {S.unit.toLowerCase()} with a completed {S.audit.toLowerCase()}. <Link href={back.href}>Back to {back.label}</Link></div>;
   return (
     <>

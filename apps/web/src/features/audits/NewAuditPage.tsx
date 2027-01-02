@@ -194,9 +194,9 @@ export function NewAuditPage({ scheme }: { scheme: SchemeKey }) {
   return (
     <>
       <PageHead icon="plus" title={`Plan ${S.audit.toLowerCase()}`} sub={`Choose the ${S.unit.toLowerCase()}${hasOffice ? ', or the company for an office audit,' : ''} and the ${S.audit.toLowerCase()} type. The checklist is found for you; its version stays the same for this ${S.audit.toLowerCase()}.`} />
+      {hasOffice && step === 1 ? <div className="na-what"><Segments<'ship' | 'office'> label="What to plan" value={mode} onChange={(m) => { setMode(m); setVid(null); setCompany(null); setAt(null); setQ(''); setTypeF(''); setCompanyF(''); setPlaceEdit(null); setTeam([]); }} options={[{ id: 'ship', label: 'Ship survey' }, { id: 'office', label: 'Office audit' }]} /></div> : null}
       <div className="na-steps">
         <Stepper steps={officeMode ? ['Choose company', 'Choose ship type', 'Plan and confirm'] : [`Choose ${S.unit.toLowerCase()}`, `Choose ${S.audit.toLowerCase()} type`, 'Plan and confirm']} current={step - 1} onStep={(i) => setStep(i + 1)} />
-        {hasOffice && step === 1 ? <Segments<'ship' | 'office'> label="What to plan" value={mode} onChange={(m) => { setMode(m); setVid(null); setCompany(null); setAt(null); setQ(''); setTypeF(''); setCompanyF(''); setPlaceEdit(null); setTeam([]); }} options={[{ id: 'ship', label: 'Ship survey' }, { id: 'office', label: 'Office audit' }]} /> : null}
       </div>
 
       {step === 1 && officeMode ? (

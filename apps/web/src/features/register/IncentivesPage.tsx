@@ -11,6 +11,7 @@ import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { PageHead } from '@/components/PageHead';
 import { can } from '@/lib/access';
 import { fmtDate, TODAY } from '@/lib/format';
+import { incentiveProviders } from '@/lib/incentive-sample';
 import { useOps, type IncentiveProvider } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
 import { downloadCsv } from '@/lib/vessel-report';
@@ -28,7 +29,7 @@ const blank = (scheme: SchemeKey, by: string): IncentiveProvider => ({
  * amendment list" are the ones Business Support sends the monthly certificate changes to (Certificates > Monthly amendments).
  */
 export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
-  const { user, toast } = useWorkspace(scheme);
+  const { user, toast, remote } = useWorkspace(scheme);
   const { ops, save } = useOps();
   /* The same people who record the monthly amendment list as sent: certificate issuers, Business Support and Finance. */
   const edit = can(user, 'certificates.issue') || can(user, 'invoices.manage');
@@ -36,7 +37,7 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
   const [q, setQ] = useState('');
   const [form, setForm] = useState<IncentiveProvider | null>(null);
 
-  const mine = useMemo(() => ops.incentiveProviders.filter((p) => p.schemes.includes(scheme)), [ops.incentiveProviders, scheme]);
+  const mine = useMemo(() => incentiveProviders(ops, remote).filter((p) => p.schemes.includes(scheme)), [ops, remote, scheme]);
   const count = (s: Show) => mine.filter((p) => pass(p, s)).length;
   const rows = mine
     .filter((p) => pass(p, show))
@@ -49,7 +50,7 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
     if (!form.name.trim() || !form.incentive.trim()) { toast('Give the name and the incentive text.', 'error'); return; }
     if (!form.schemes.length) { toast('Choose at least one workspace.', 'error'); return; }
     const rec = { ...form, name: form.name.trim(), address: form.address?.trim() || undefined, id: form.id || `ip-${Date.now().toString(36)}`, updatedOn: TODAY, updatedBy: user.name };
-    save((o) => ({ ...o, incentiveProviders: form.id ? o.incentiveProviders.map((p) => (p.id === form.id ? rec : p)) : [...o.incentiveProviders, rec] }));
+    save((o) => ({ ...o, incentiveProviders: [...o.incentiveProviders.filter((p) => p.id !== rec.id), rec] }));
     toast(form.id ? `${rec.name} updated.` : `${rec.name} added.`);
     setForm(null);
   };

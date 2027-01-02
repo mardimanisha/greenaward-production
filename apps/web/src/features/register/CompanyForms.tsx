@@ -98,7 +98,7 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
             <col style={{ width: '24%' }} /><col style={{ width: 112 }} />{certified ? <col style={{ width: 172 }} /> : null}
             <col style={{ width: '10%' }} /><col style={{ width: '18%' }} /><col style={{ width: '15%' }} /><col style={{ width: 84 }} /><col style={{ width: onEdit ? 112 : 56 }} />
           </colgroup>
-          <thead><tr>{sort.th('Company', (c) => c.name)}{sort.th('Status', (c) => companyState(c))}{certified ? sort.th(certified.office ? 'Office certificate' : 'Certified', (c) => (certified.office ? certRank(certified.office(c)) : fleetOf(c).filter((v) => certified.ship(v).yes).length), certified.office ? { steps: ['Certified', 'Not certified'] } : {}) : null}{sort.th('Country', (c) => c.country)}{sort.th('Contact', (c) => (c.contacts?.find((x) => x.main) ?? c.contacts?.[0])?.name)}{sort.th('Owner', (c) => ownersOf(fleetOf(c))[0])}{sort.th(unit, (c) => fleetOf(c).length, { className: 'num' })}<th className="act pin"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr>{sort.th('Company', (c) => c.name)}{sort.th('Status', (c) => companyState(c))}{certified ? sort.th(certified.office ? 'Office certificate' : 'Certified', (c) => (certified.office ? certRank(certified.office(c)) : fleetOf(c).filter((v) => certified.ship(v).yes).length), certified.office ? { steps: ['Certified', 'Not certified'] } : {}) : null}{sort.th('Country', (c) => c.country)}{sort.th('Contact', (c) => (c.contacts?.find((x) => x.main) ?? c.contacts?.[0])?.name)}{sort.th('Owner', (c) => ownersOf(fleetOf(c))[0])}{sort.th(unit, (c) => fleetOf(c).length, { className: 'mid' })}<th className="act pin"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {sort.rows(companies).slice(0, count).map((c) => {
               const main = c.contacts?.find((x) => x.main) ?? c.contacts?.[0];
@@ -114,7 +114,7 @@ export function CompaniesTable({ companies, lookup, unit, vessels = [], typesOf,
                   <td data-label="Owner">{owners.length ? (
                     <div className="co-owner"><span className="co-one" title={owners.join(', ')}>{owners[0]}</span>{owners.length > 1 ? <span className="tag" title={owners.join(', ')}>+{owners.length - 1}</span> : null}</div>
                   ) : <span className="muted">–</span>}</td>
-                  <td data-label={unit} className="num">{fleet.length}</td>
+                  <td data-label={unit} className="num mid">{fleet.length}</td>
                   <td data-label="" className="act pin actions">{onEdit ? <button className="btn sm" onClick={(e) => { e.stopPropagation(); onEdit(c); }} aria-label={`Edit ${c.name}`}>Edit</button> : null}<span className="ux-chev" aria-hidden="true"><Icon n="caretR" s={16} /></span></td>
                 </tr>
               );

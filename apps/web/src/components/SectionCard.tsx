@@ -11,13 +11,6 @@ const tell = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 const toggle = (id: string) => { if (!closed.delete(id)) closed.add(id); tell(); };
 
-/** Opens a section and brings it into view. */
-export function openSection(id: string) {
-  closed.delete(id);
-  tell();
-  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-}
-
 /** A card with one part of a page: its title opens and closes it, and its own export stands at the right. */
 export function SectionCard({ id, title, tip, tools, onExport, wide, children }: {
   id: string; title: string; /** What it shows: behind an (i) next to the title. */ tip?: ReactNode;

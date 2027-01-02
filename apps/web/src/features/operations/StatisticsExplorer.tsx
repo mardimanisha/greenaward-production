@@ -91,7 +91,11 @@ const CountTable = ({ of, unit, rows }: { of: string; unit: string; rows: [strin
  * certificate holder; findings by question, ship or type; how a ship's findings changed over the years; GHG labels
  * and the Ship Waste module. Each part shows as a table or a chart and exports to a file that opens in Excel.
  */
-export function StatisticsExplorer({ scheme, fleet }: { scheme: SchemeKey; fleet: FleetAverage }) {
+export type ReportPart = 'audits' | 'findings' | 'years' | 'evo' | 'ghg' | 'waste';
+/** The parts that follow the selection. */
+const SELECTED: ReportPart[] = ['audits', 'findings', 'years', 'evo'];
+
+export function StatisticsExplorer({ scheme, fleet, part }: { scheme: SchemeKey; fleet: FleetAverage; /** The report that is open. */ part: ReportPart }) {
   const { S, sd, ix, remote } = useWorkspace(scheme);
   const { ops } = useOps();
   const [f, setF] = useState({ type: '', year: '', version: '', auditType: '', company: '', ship: '', min: '', max: '' });
@@ -193,8 +197,7 @@ export function StatisticsExplorer({ scheme, fleet }: { scheme: SchemeKey; fleet
 
   return (
     <>
-      <div className="card stat-select" style={{ gridColumn: '1 / -1' }}>
-        <h2 className="ph-title">Select statistics <InfoTip label="About the selection">Choose what to look at. Every part below follows this selection, so it makes a report for one certificate holder, one {S.unit.toLowerCase()} or a {S.unit.toLowerCase()} type, or the whole Green Award fleet with nothing chosen.</InfoTip></h2>
+      {SELECTED.includes(part) ? <div className="stat-pick">
         <ListToolbar label="Select statistics" onClear={filtered ? () => setF({ type: '', year: '', version: '', auditType: '', company: '', ship: '', min: '', max: '' }) : undefined}>
           <FilterChip label={`${S.unit} type`} value={f.type} onChange={(v) => set('type', v)} options={uniq(all.map((x) => x.v.type)).map((t) => ({ value: t, label: typeName(S, t) }))} />
           <FilterChip label="Year" value={f.year} onChange={(v) => set('year', v)} options={years.map((y) => ({ value: y, label: y }))} />
@@ -209,15 +212,15 @@ export function StatisticsExplorer({ scheme, fleet }: { scheme: SchemeKey; fleet
           </span>
         </ListToolbar>
         <p className="small muted stat-sum">{rows.length} of {all.length} {S.audits.toLowerCase()} with a result{selection ? `: ${selection}` : ', the whole fleet'} · average score {rows.length ? `${avg(rows)}%` : '–'} (fleet <FleetValue fleet={fleet} unit={S.unit} />) · {rows.reduce((n, x) => n + x.found.length, 0)} findings</p>
-      </div>
+      </div> : null}
 
-      <Section title={`${S.audits} in the selection`} sub={`Each ${S.audit.toLowerCase()} with its checklist version, score and number of findings.`} view={view('audits')} onView={setView('audits')}
+      {part === 'audits' ? <Section title={`${S.audits} in the selection`} sub={`Each ${S.audit.toLowerCase()} with its checklist version, score and number of findings.`} view={view('audits')} onView={setView('audits')}
         onExport={() => downloadCsv(name('audits'), [[S.unit, 'IMO / ENI', 'Company', 'Type', S.audit, `${S.audit} type`, 'Date', 'Checklist', 'Version', 'Result', 'Score %', 'Findings', ...SEVERITIES.map(severityLabel)], ...rows.map((x) => [x.v.name, x.v.ref, x.v.company, typeName(S, x.v.type), x.a.ref, atName(S, x.a.auditType), x.a.date, x.cl.name, x.cl.version, x.r.result, x.pct, x.found.length, ...SEVERITIES.map((s) => x.found.filter((g) => g.severity === s).length)])])}>
         {view('audits') === 'chart'
           ? <div className="stat-charts"><div><h3>Average score by year</h3><LineChart label="Average score by year" unit="%" labels={years.filter((y) => rows.some((x) => x.year === y))} series={[{ name: 'Average score', values: years.filter((y) => rows.some((x) => x.year === y)).map((y) => avg(rows.filter((x) => x.year === y))) }]} /></div><div><h3>Average score by {S.unit.toLowerCase()} type</h3><Bars unit="%" rows={[...by(rows, (x) => typeName(S, x.v.type)).entries()].map(([k, xs]) => [k, avg(xs)] as [string, number]).sort((a, b) => b[1] - a[1])} /></div></div>
           : <SortedTable cols={[[S.unit, (x) => x.v.name], [S.audit, (x) => x.a.date], ['Checklist version', (x) => x.cl.version], ['Result', (x) => x.r.result], ['Score', (x) => x.pct], ['Findings', (x) => x.found.length]]} rows={rows} row={(x) => (
             <tr key={x.a.id}>
-              <td><Link href={routes.vesselReport(scheme, x.v.id)} style={{ fontWeight: 600 }}>{x.v.name}</Link><div className="small muted">{typeName(S, x.v.type)} · {x.v.company}</div></td>
+              <td><Link href={`${routes.vesselReport(scheme, x.v.id)}&from=audits`} style={{ fontWeight: 600 }}>{x.v.name}</Link><div className="small muted">{typeName(S, x.v.type)} · {x.v.company}</div></td>
               <td className="small" style={{ minWidth: 200 }}><span style={{ whiteSpace: 'nowrap' }}>{x.a.ref}</span> · {atName(S, x.a.auditType)}<div className="muted">{fmtDate(x.a.date)}</div></td>
               <td className="small">{x.cl.version}</td>
               <td><span className={`pill ${x.r.tone}`}>{x.r.result}</span></td>
@@ -225,9 +228,9 @@ export function StatisticsExplorer({ scheme, fleet }: { scheme: SchemeKey; fleet
               <td className="num">{x.found.length}</td>
             </tr>
           )} />}
-      </Section>
+      </Section> : null}
 
-      <Section title="Findings" sub="How often each finding was raised in the selection, by severity." view={view('findings')} onView={setView('findings')}
+      {part === 'findings' ? <Section title="Findings" sub="How often each finding was raised in the selection, by severity." view={view('findings')} onView={setView('findings')}
         tools={<FilterChip label="Group by" allLabel="Question" value={group === 'question' ? '' : group} onChange={(v) => setGroup((v || 'question') as typeof group)} options={[{ value: 'ship', label: S.unit }, { value: 'type', label: `${S.unit} type` }, { value: 'company', label: 'Certificate holder' }, { value: 'year', label: 'Year' }]} />}
         onExport={() => downloadCsv(name(`findings-by-${group}`), [[group === 'question' ? 'Question' : group === 'ship' ? S.unit : group === 'type' ? 'Type' : group === 'company' ? 'Certificate holder' : 'Year', ...SEVERITIES.map(severityLabel), 'Total'], ...findingRows.map((r) => [r.k, ...SEVERITIES.map((s) => r.c[s]), r.total])])}>
         {view('findings') === 'chart'
@@ -235,18 +238,18 @@ export function StatisticsExplorer({ scheme, fleet }: { scheme: SchemeKey; fleet
           : <SortedTable cols={[[group === 'question' ? 'Question' : group === 'ship' ? S.unit : group === 'type' ? 'Type' : group === 'company' ? 'Certificate holder' : 'Year', (r) => r.k], ...SEVERITIES.map((s): [string, (r: (typeof findingRows)[number]) => SortValue] => [severityLabel(s), (r) => r.c[s]]), ['Total', (r) => r.total]]} rows={findingRows} row={(r) => (
             <tr key={r.k}><td className="small">{r.k}</td>{SEVERITIES.map((s) => <td key={s} className="num">{r.c[s] || ''}</td>)}<td className="num" style={{ fontWeight: 600 }}>{r.total}</td></tr>
           )} />}
-      </Section>
+      </Section> : null}
 
-      <Section title="Compliance over the years" sub={`Findings per ${S.audit.toLowerCase()} each year, and the share of findings that were fixed by the next ${S.audit.toLowerCase()} of the same ${S.unit.toLowerCase()}: the selection against the whole Green Award fleet.`} view={view('years')} onView={setView('years')}
+      {part === 'years' ? <Section title="Compliance over the years" sub={`Findings per ${S.audit.toLowerCase()} each year, and the share of findings that were fixed by the next ${S.audit.toLowerCase()} of the same ${S.unit.toLowerCase()}: the selection against the whole Green Award fleet.`} view={view('years')} onView={setView('years')}
         onExport={() => downloadCsv(name('compliance-by-year'), [['Year', `${S.audits} (selection)`, 'Findings (selection)', `Findings per ${S.audit.toLowerCase()} (selection)`, `Fixed by the next ${S.audit.toLowerCase()} (selection)`, `${S.audits} (fleet)`, `Findings per ${S.audit.toLowerCase()} (fleet)`, `Fixed by the next ${S.audit.toLowerCase()} (fleet)`], ...years.map((y) => { const s = perYear(rows, y), a = perYear(all, y); return [y, s.audits, s.findings, s.per, fixedShare(rows, y), a.audits, a.per, fixedShare(all, y)]; })])}>
         {view('years') === 'chart'
           ? <div className="stat-charts"><div><h3>Findings per {S.audit.toLowerCase()}</h3><LineChart label={`Findings per ${S.audit.toLowerCase()}`} labels={years} series={[...(selection ? [{ name: 'Selection', values: years.map((y) => (perYear(rows, y).audits ? perYear(rows, y).per : null)) }] : []), { name: 'Whole fleet', values: years.map((y) => (perYear(all, y).audits ? perYear(all, y).per : null)) }]} /></div></div>
           : <SortedTable cols={[['Year', (y) => y], [S.audits, (y) => perYear(rows, y).audits], ['Findings', (y) => perYear(rows, y).findings], [`Per ${S.audit.toLowerCase()}`, (y) => perYear(rows, y).per], [`Fixed by next ${S.audit.toLowerCase()}`, (y) => parseInt(fixedShare(rows, y))], [`Fleet: per ${S.audit.toLowerCase()}`, (y) => perYear(all, y).per], ['Fleet: fixed', (y) => parseInt(fixedShare(all, y))]]} rows={years} row={(y) => { const s = perYear(rows, y), a = perYear(all, y); return (
             <tr key={y}><td style={{ fontWeight: 600 }}>{y}</td><td className="num">{s.audits}</td><td className="num">{s.findings}</td><td className="num">{s.per}</td><td className="num">{fixedShare(rows, y)}</td><td className="num muted">{a.per}</td><td className="num muted">{fixedShare(all, y)}</td></tr>
           ); }} />}
-      </Section>
+      </Section> : null}
 
-      <Section title={`Evolution of one ${S.unit.toLowerCase()}`} sub={`Each finding the ${S.unit.toLowerCase()} had, ${S.audit.toLowerCase()} by ${S.audit.toLowerCase()}: for example a minor finding on a question in one year that was fixed the next.`} view={view('evo')} onView={setView('evo')}
+      {part === 'evo' ? <Section title={`Evolution of one ${S.unit.toLowerCase()}`} sub={`Each finding the ${S.unit.toLowerCase()} had, ${S.audit.toLowerCase()} by ${S.audit.toLowerCase()}: for example a minor finding on a question in one year that was fixed the next.`} view={view('evo')} onView={setView('evo')}
         tools={<select className="input" aria-label={`${S.unit} for the evolution`} value={evoId} onChange={(e) => setEvoShip(e.target.value)} style={{ width: 'auto' }}>{shipsWithHistory.map((v) => <option key={v.id} value={v.id}>{v.name} ({all.filter((x) => x.v.id === v.id).length})</option>)}</select>}
         onExport={evoAudits.length ? () => downloadCsv(name(`evolution-${S.vessels.find((v) => v.id === evoId)?.name ?? evoId}`), [['Code', 'Question', ...evoAudits.map((x) => `${x.year} ${atName(S, x.a.auditType)}`), 'Outcome'], ...evoQuestions.map((g) => [g.code, g.text, ...evoAudits.map((x) => cell(x, g.qid)), outcome(g.qid).t])]) : null}>
         {!evoAudits.length ? <p className="empty">No {S.unit.toLowerCase()} in this selection has a result yet.</p>
@@ -255,17 +258,17 @@ export function StatisticsExplorer({ scheme, fleet }: { scheme: SchemeKey; fleet
             : <SortedTable cols={[['Question', (g) => g.code], ...evoAudits.map((x): [string, (g: Found) => SortValue] => [`${x.year} · ${atName(S, x.a.auditType)} (${x.pct}%)`, (g) => cell(x, g.qid)]), ['Outcome', (g) => outcome(g.qid).t]]} rows={evoQuestions} row={(g) => { const o = outcome(g.qid); return (
               <tr key={g.qid}><td className="small"><b>{g.code}</b> {g.text}</td>{evoAudits.map((x) => <td key={x.a.id} className="small">{cell(x, g.qid)}</td>)}<td><span className={`pill ${o.tone}`}>{o.t}</span></td></tr>
             ); }} />}
-      </Section>
+      </Section> : null}
 
       {/* Inland certificates have a level and a Platinum label instead. */}
-      {scheme === 'sea' ? <Section title="GHG labels" sub={`The GHG labels on the ${S.units.toLowerCase()} certificates in force, and where each ship stands in the GHG follow-up.`} view={view('ghg')} onView={setView('ghg')}
+      {scheme === 'sea' && part === 'ghg' ? <Section title="GHG labels" sub={`The GHG labels on the ${S.units.toLowerCase()} certificates in force, and where each ship stands in the GHG follow-up.`} view={view('ghg')} onView={setView('ghg')}
         onExport={() => downloadCsv(name('ghg-labels'), [['GHG label', `${S.units}`], ...labelRows, [], ['GHG follow-up', `${S.units}`], ...stepRows])}>
         {view('ghg') === 'chart'
           ? <div className="stat-charts"><div><h3>Labels</h3><Donut label="GHG labels" rows={labelRows} /></div><div><h3>Follow-up</h3><Donut label="GHG follow-up" rows={stepRows} /></div></div>
           : <div className="dash"><CountTable of="GHG label" unit={S.units} rows={labelRows} /><CountTable of="GHG follow-up" unit={S.units} rows={stepRows} /></div>}
       </Section> : null}
 
-      {scheme === 'sea' ? (
+      {scheme === 'sea' && part === 'waste' ? (
         <Section title="Ship Waste module" sub={`${waste.length} ships in the module. Issued reports meet on average ${metAvg} of the ten criteria.`} view={view('waste')} onView={setView('waste')}
           onExport={() => downloadCsv(name('ship-waste'), [['Where it stands', 'Ships'], ...wasteRows, [], ['Publication', 'Ships'], ...consentRows, [], ['Ship type', 'Ships'], ...wasteTypeRows])}>
           {view('waste') === 'chart'

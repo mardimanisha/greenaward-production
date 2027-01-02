@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, type MouseEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, type MouseEvent } from 'react';
 import { useRouter } from '@/lib/nav-progress';
-import { SEVERITIES, severityLabel, INLAND_LEVELS, PLATINUM_LABELS, type SchemeKey } from '@gaf/checklist-schema';
+import { INLAND_LEVELS, PLATINUM_LABELS, type SchemeKey } from '@gaf/checklist-schema';
 import { useSort } from '@/components/useSort';
 import { Kpi } from '@/components/charts';
 import { PageHead } from '@/components/PageHead';
-import { openSection, SectionCard } from '@/components/SectionCard';
+import { SectionCard } from '@/components/SectionCard';
 import { canOpen } from '@/lib/access';
 import type { BenchResult, CompanyScore } from '@/lib/benchmark';
 import { allFindings } from '@/lib/findings';
@@ -19,15 +20,20 @@ import { routes, type PageId } from '@/lib/routes';
 import { atName, typeName } from '@/lib/schemes';
 import { downloadCsv } from '@/lib/vessel-report';
 import { useBenchmark } from './BenchmarkReport';
+import { FindingsReport } from './FindingsReport';
 import { Bars, FleetValue, StatisticsExplorer } from './StatisticsExplorer';
 
 /** A click anywhere on a row opens it, except on a link or button inside the row. */
 const rowClick = (go: () => void) => (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('a, button')) go(); };
 
+type Tab = 'audits' | 'findings' | 'benchmarking' | 'certificates' | 'ghg' | 'waste';
+/** The parts of a report, the first one opens first. */
+const VIEWS: Partial<Record<Tab, string[]>> = { findings: ['report', 'question', 'years', 'one'], benchmarking: ['ships', 'companies'] };
+
 /**
  * Statistics and benchmarking (the SEA/INLAND STATS sheets and the Benchmarking report): register by type,
  * certificates by status and level, findings by severity, and each ship's and company's score against the fleet.
- * Every part is a section that opens and closes and has its own export.
+ * Every report is a tab with its own export; the address keeps the open one, so a report opened from it leads back to it.
  */
 export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, ix, user } = useWorkspace(scheme);
@@ -45,9 +51,22 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
 
   /** The list a number was counted from, for people who may open it. */
   const list = (page: PageId, href: string) => (canOpen(user, page) ? href : undefined);
-  /** A card at the top: opens its list, or the section on this page that shows the same. */
-  const card = (section: string, href?: string) => (href ? { href } : { href: `#${section}`, hover: { onClick: (e: MouseEvent) => { e.preventDefault(); openSection(section); } } });
-  const shipsHref = list('ships', routes.ships(scheme)), certsHref = list('certificates', routes.certificates(scheme)), findingsHref = list('findings', routes.findings(scheme));
+  /* The open report is in the address: a benchmark report leads back to the same table and row. */
+  const qs = useSearchParams();
+  const tabs: [Tab, string][] = [['audits', S.audits], ['findings', 'Findings'], ['benchmarking', 'Benchmarking'], ['certificates', `Certificates and ${S.units.toLowerCase()}`], ...(scheme === 'sea' ? [['ghg', 'GHG labels'], ['waste', 'Ship waste']] as [Tab, string][] : [])];
+  const tab = tabs.find(([t]) => t === qs.get('tab'))?.[0] ?? 'audits';
+  const view = VIEWS[tab]?.find((v) => v === qs.get('view')) ?? VIEWS[tab]?.[0];
+  const at = qs.get('at');
+  const go = (t: Tab, v?: string) => window.history.replaceState(null, '', routes.statistics(scheme, t, v));
+  useEffect(() => { if (at) document.querySelector('tr.at')?.scrollIntoView({ block: 'center' }); }, [at, tab, view]);
+  /** A tile at the top opens its report on this page. */
+  const card = (t: Tab) => ({ href: routes.statistics(scheme, t), on: tab === t, hover: { onClick: (e: MouseEvent) => { e.preventDefault(); go(t); } } });
+  const views = (label: string, names: string[]) => (
+    <div className="seg rep-sub" role="group" aria-label={label}>
+      {VIEWS[tab]!.map((v, i) => <button key={v} type="button" className={view === v ? 'on' : ''} aria-pressed={view === v} onClick={() => go(tab, v)}>{names[i]}</button>)}
+    </div>
+  );
+  const shipsHref = list('ships', routes.ships(scheme)), certsHref = list('certificates', routes.certificates(scheme));
   type Row = [name: string, n: number, href?: string];
   const byType = S.shipTypes.map((t) => [t.name, S.vessels.filter((v) => isActive(v) && v.type === t.id).length, shipsHref && `${shipsHref}?type=${t.id}`] as Row).filter((r) => r[1]);
   const byStatus = ['Valid', 'Expiring', 'Extended', 'Expired', 'Revoked'].map((s) => [certStatusLabel(s), certs.filter((c) => certStatus(c) === s).length, certsHref && (s === 'Valid' || s === 'Revoked' ? certsHref : `${certsHref}?tab=expiring`)] as Row);
@@ -56,7 +75,6 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
   const byLevel = scheme === 'inland'
     ? [...INLAND_LEVELS.map((l) => count(l, (c) => c.level === l)), ...PLATINUM_LABELS.map((p) => count(`Platinum ${p}`, (c) => !!c.platinum?.includes(p)))]
     : [count('Ship', (c) => c.kind === 'Ship'), count('Office', (c) => c.kind === 'Office')];
-  const bySev = SEVERITIES.map((s) => [severityLabel(s), findings.filter((f) => f.severity === s).length, findingsHref && `${findingsHref}?severity=${s}`] as Row);
 
   const sort = useSort<BenchResult>();
   const coSort = useSort<CompanyScore>();
@@ -69,23 +87,29 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="chart" title="Reporting" sub={`Register, certificates, findings and benchmarking for the ${scheme === 'sea' ? 'seagoing' : 'inland'} scheme. Click a section's title to close or open it; each section has its own export.`} />
+      <PageHead icon="chart" title="Reporting" sub={`Register, certificates, findings and benchmarking for the ${scheme === 'sea' ? 'seagoing' : 'inland'} scheme. Choose a report; each one has its own export.`} />
       <div className="kpis">
-        <Kpi label={`${S.units} on the register`} icon="ship" value={S.vessels.filter(isActive).length} {...card('sec-types', shipsHref)} />
-        <Kpi label="Certificates in force, including expiring" icon="layers" value={certs.filter((c) => ['Valid', 'Expiring', 'Extended'].includes(certStatus(c))).length} of={`of ${certs.length}`} {...card('sec-certificates', certsHref)} />
-        <Kpi label="Open findings" icon="alert" tone={findings.length ? 'bad' : ''} value={findings.length} {...card('sec-severity', findingsHref)} />
-        <Kpi label="Fleet average score" icon="grid" value={fleet.enough ? <FleetValue fleet={fleet} unit={S.unit} /> : 'Not enough data'} of={`${fleet.ships} scored ${S.unit.toLowerCase()}${fleet.ships === 1 ? '' : 's'}`} {...card('sec-benchmarking')} />
+        <Kpi label={`${S.audits} with a result`} icon="clipboard" value={sd.audits.filter((a) => a.status === 'Approved' || a.status === 'Submitted').length} {...card('audits')} />
+        <Kpi label="Open findings" icon="alert" tone={findings.length ? 'bad' : ''} value={findings.length} {...card('findings')} />
+        <Kpi label="Fleet average score" icon="chart" value={fleet.enough ? <FleetValue fleet={fleet} unit={S.unit} /> : 'Not enough data'} of={`${fleet.ships} scored ${S.unit.toLowerCase()}${fleet.ships === 1 ? '' : 's'}`} {...card('benchmarking')} />
+        <Kpi label="Certificates in force, including expiring" icon="award" tone="good" value={certs.filter((c) => ['Valid', 'Expiring', 'Extended'].includes(certStatus(c))).length} of={`of ${certs.length}`} {...card('certificates')} />
       </div>
-      <div className="dash" style={{ marginTop: 16 }}>
-        <StatisticsExplorer scheme={scheme} fleet={fleet} />
-        <SectionCard id="sec-benchmarking" title={`${S.unit} benchmarking`} wide onExport={results.length ? exportShips : null}
+      <h2 className="rep-h">Select statistics</h2>
+      <nav className="sheet-tabs page-tabs" aria-label="Reports">
+        {tabs.map(([t, label]) => <button key={t} type="button" className={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)}>{label}</button>)}
+      </nav>
+      <div className="dash">
+        {tab === 'findings' ? views('Findings', ['Report', 'By question', 'Over the years', `One ${S.unit.toLowerCase()}`]) : tab === 'benchmarking' ? views('Benchmarking', [S.units, 'Companies']) : null}
+        {tab === 'findings' && view === 'report' ? <FindingsReport scheme={scheme} /> : null}
+        {tab !== 'benchmarking' && tab !== 'certificates' && view !== 'report' ? <StatisticsExplorer scheme={scheme} fleet={fleet} part={view === 'question' ? 'findings' : view === 'years' ? 'years' : view === 'one' ? 'evo' : tab as 'audits' | 'ghg' | 'waste'} /> : null}
+        {view === 'ships' ? <SectionCard id="sec-benchmarking" title={`${S.unit} benchmarking`} wide onExport={results.length ? exportShips : null}
           tip={<>The score of each certified {S.unit.toLowerCase()} against the fleet average ({fleet.enough ? `${fleetAvg}%` : 'not enough data yet'}). Only completed {S.audits.toLowerCase()} count, those where the certificate has been issued. Click a {S.unit.toLowerCase()} for its benchmark report, to print, save or share with the client.</>}>
           <div className="tablewrap" style={{ border: 0 }}>
             <table>
               <thead><tr>{sort.th(S.unit, (x) => x.vessel.name)}{sort.th(S.audit, (x) => x.date)}{sort.th('Result', (x) => x.result)}{sort.th('Score', (x) => x.pct)}<th style={{ width: '35%' }}>Against fleet</th></tr></thead>
               <tbody>
                 {sort.rows(results).map((x) => (
-                  <tr key={x.id} className="ux-click" onClick={rowClick(() => router.push(routes.vesselReport(scheme, x.vessel.id)))}>
+                  <tr key={x.id} className={`ux-click${at === x.vessel.id ? ' at' : ''}`} onClick={rowClick(() => router.push(routes.vesselReport(scheme, x.vessel.id)))}>
                     <td><Link href={routes.vesselReport(scheme, x.vessel.id)} style={{ fontWeight: 600 }}>{x.vessel.name}</Link><div className="small muted">{typeName(S, x.vessel.type)} · <Link href={routes.vesselReport(scheme, x.vessel.id, 'history')}>History</Link></div></td>
                     <td className="small">{x.ref} · {atName(S, x.auditType)}<div className="small muted">{fmtDate(x.date)}</div></td>
                     <td><span className={`pill ${x.tone}`}>{x.result}</span></td>
@@ -97,17 +121,17 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
               </tbody>
             </table>
           </div>
-        </SectionCard>
-        <SectionCard id="sec-company-benchmarking" title="Company benchmarking" wide onExport={companies.length ? exportCompanies : null}
+        </SectionCard> : null}
+        {view === 'companies' ? <SectionCard id="sec-company-benchmarking" title="Company benchmarking" wide onExport={companies.length ? exportCompanies : null}
           tip={<>The average latest score of each company&apos;s certified {S.units.toLowerCase()}, against the fleet average ({fleet.enough ? `${fleetAvg}%` : 'not enough data yet'}). Completed {S.audits.toLowerCase()} only. Click a company for its benchmark report, to print or save.</>}>
           <div className="tablewrap" style={{ border: 0 }}>
             <table>
               <thead><tr>{coSort.th('Company', (c) => c.company)}{coSort.th(`Certified ${S.units.toLowerCase()}`, (c) => c.ships.length)}{coSort.th('Average score', (c) => c.avg)}<th style={{ width: '35%' }}>Against fleet</th></tr></thead>
               <tbody>
                 {coSort.rows(companies).map((c) => (
-                  <tr key={c.company} className="ux-click" onClick={rowClick(() => router.push(routes.companyReport(scheme, c.company)))}>
+                  <tr key={c.company} className={`ux-click${at === c.company ? ' at' : ''}`} onClick={rowClick(() => router.push(routes.companyReport(scheme, c.company)))}>
                     <td><Link href={routes.companyReport(scheme, c.company)} style={{ fontWeight: 600 }}>{c.company}</Link></td>
-                    <td className="small">{c.ships.map((x) => <div key={x.vessel.id}><Link href={routes.vesselReport(scheme, x.vessel.id)}>{x.vessel.name}</Link> <span className="muted">{x.pct}%</span></div>)}</td>
+                    <td className="small">{c.ships.map((x) => <div key={x.vessel.id}><Link href={`${routes.vesselReport(scheme, x.vessel.id)}&from=companies&at=${encodeURIComponent(c.company)}`}>{x.vessel.name}</Link> <span className="muted">{x.pct}%</span></div>)}</td>
                     <td className="num">{c.avg}%</td>
                     <td>{against(c.avg)}</td>
                   </tr>
@@ -116,13 +140,12 @@ export function StatisticsPage({ scheme }: { scheme: SchemeKey }) {
               </tbody>
             </table>
           </div>
-        </SectionCard>
-        <div className="sec-pairs">
+        </SectionCard> : null}
+        {tab === 'certificates' ? <div className="sec-pairs">
           {small('sec-types', `${S.units} by type`, byType, 'by-type')}
-          {small('sec-severity', 'Open findings by severity', bySev, 'open-findings')}
           {small('sec-certificates', 'Certificates by status', byStatus, 'certificates-by-status')}
           {small('sec-levels', scheme === 'inland' ? 'Certificates by level and Platinum label' : 'Certificates for ships and offices', byLevel, 'certificates')}
-        </div>
+        </div> : null}
       </div>
     </>
   );

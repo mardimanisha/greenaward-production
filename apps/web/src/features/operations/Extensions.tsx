@@ -109,18 +109,17 @@ export function ExtensionsTable({ scheme, list, billing, actions }: { scheme: Sc
   );
 }
 
-/** Finance's view: every extension is invoiced, or marked as no charge with the reason. */
-export function ExtensionBilling({ scheme, list, manage }: { scheme: SchemeKey; list: Extension[]; manage: boolean }) {
+export interface ExtensionAct { e: Extension; mode: 'invoice' | 'none' }
+
+/** Invoices one extension, or records why there is no charge. Used by the list of extensions and by the list of all invoices. */
+export function ExtensionDialog({ scheme, act, onClose }: { scheme: SchemeKey; act: ExtensionAct; onClose: () => void }) {
   const { remote, setCertificates, setInvoices, toast } = useWorkspace(scheme);
   const { save } = useOps();
-  const [act, setAct] = useState<{ e: Extension; mode: 'invoice' | 'none' } | null>(null);
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const open = (e: Extension, mode: 'invoice' | 'none') => { setAct({ e, mode }); setValue(''); setError(''); };
 
   const submit = async () => {
-    if (!act) return;
     const { e, mode } = act;
     const text = value.trim(), raw = text.replace(',', '.'); // a comma is a decimal sign here, as in the tariffs
     const net = Number(raw);
@@ -138,31 +137,33 @@ export function ExtensionBilling({ scheme, list, manage }: { scheme: SchemeKey; 
       try {
         const [c, i] = await Promise.all([loadCertificates(scheme), loadInvoices(scheme)]);
         setCertificates(() => c); setInvoices(i);
-      } catch { setBusy(false); setAct(null); toast(`${done} The list could not be refreshed: reload the page.`, 'error'); return; }
+      } catch { setBusy(false); onClose(); toast(`${done} The list could not be refreshed: reload the page.`, 'error'); return; }
     }
-    setBusy(false); setAct(null); toast(done);
+    setBusy(false); onClose(); toast(done);
   };
 
   return (
-    <>
-      <ExtensionsTable scheme={scheme} list={list} billing actions={manage ? (e) => (
-        e.status === 'Invoiced' ? null : <>
-          <button className="btn sm" aria-label={`Raise invoice for the extension of ${e.cert.no}`} onClick={() => open(e, 'invoice')}>Raise invoice</button>{' '}
-          {e.status === 'To check' ? <button className="btn sm ghost" aria-label={`No charge for the extension of ${e.cert.no}`} onClick={() => open(e, 'none')}>No charge</button> : null}
-        </>
-      ) : undefined} />
-      {act ? (
-        <Modal title={act.mode === 'invoice' ? 'Raise invoice for extension' : 'No charge for extension'} onClose={() => setAct(null)}>
-          <form noValidate style={{ display: 'grid', gap: 14 }} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-            <p className="small muted">{act.e.cert.no} · {act.e.cert.company}. Extended from {fmtDate(act.e.from)} to {fmtDate(act.e.to)} ({days(act.e)} days).</p>
-            {act.mode === 'invoice'
-              ? <div className="field"><label htmlFor="xb-v">Amount without VAT (€)<Req /></label><input id="xb-v" aria-required="true" className="input num" inputMode="decimal" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} /><FieldTip>The tariffs have no fixed fee for extensions. VAT is added for Dutch clients.</FieldTip></div>
-              : <div className="field"><label htmlFor="xb-v">Reason<Req /></label><input id="xb-v" aria-required="true" className="input" maxLength={500} value={value} onChange={(e) => setValue(e.target.value)} /></div>}
-            {error ? <div className="notice" role="alert">{error}</div> : null}
-            <div className="chips"><button type="submit" className="btn primary" disabled={busy}>{act.mode === 'invoice' ? 'Raise invoice' : 'Record no charge'}</button><button type="button" className="btn cancel" disabled={busy} onClick={() => setAct(null)}>Cancel</button></div>
-          </form>
-        </Modal>
-      ) : null}
-    </>
+    <Modal title={act.mode === 'invoice' ? 'Raise invoice for extension' : 'No charge for extension'} onClose={() => onClose()}>
+      <form noValidate style={{ display: 'grid', gap: 14 }} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <p className="small muted">{act.e.cert.no} · {act.e.cert.company}. Extended from {fmtDate(act.e.from)} to {fmtDate(act.e.to)} ({days(act.e)} days).</p>
+        {act.mode === 'invoice'
+          ? <div className="field"><label htmlFor="xb-v">Amount without VAT (€)<Req /></label><input id="xb-v" aria-required="true" className="input num" inputMode="decimal" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} /><FieldTip>The tariffs have no fixed fee for extensions. VAT is added for Dutch clients.</FieldTip></div>
+          : <div className="field"><label htmlFor="xb-v">Reason<Req /></label><input id="xb-v" aria-required="true" className="input" maxLength={500} value={value} onChange={(e) => setValue(e.target.value)} /></div>}
+        {error ? <div className="notice" role="alert">{error}</div> : null}
+        <div className="chips"><button type="submit" className="btn primary" disabled={busy}>{act.mode === 'invoice' ? 'Raise invoice' : 'Record no charge'}</button><button type="button" className="btn cancel" disabled={busy} onClick={() => onClose()}>Cancel</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Finance's view: every extension is invoiced, or marked as no charge with the reason. */
+export function ExtensionBilling({ scheme, list, onAct }: { scheme: SchemeKey; list: Extension[]; /** Left out for people who may only read. */ onAct?: (a: ExtensionAct) => void }) {
+  return (
+    <ExtensionsTable scheme={scheme} list={list} billing actions={onAct ? (e) => (
+      e.status === 'Invoiced' ? null : <>
+        <button className="btn sm" aria-label={`Raise invoice for the extension of ${e.cert.no}`} onClick={() => onAct({ e, mode: 'invoice' })}>Raise invoice</button>{' '}
+        {e.status === 'To check' ? <button className="btn sm ghost" aria-label={`No charge for the extension of ${e.cert.no}`} onClick={() => onAct({ e, mode: 'none' })}>No charge</button> : null}
+      </>
+    ) : undefined} />
   );
 }

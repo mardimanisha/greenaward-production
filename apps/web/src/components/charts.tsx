@@ -97,9 +97,10 @@ export function BarChart({ data, labels, label, series, average, tip, href }: {
  * `context` gives the compact dashboard tile (UX spec C1): a coloured left edge for `tone` (bad, warn, brand, good,
  * or none for neutral), the number, and one line of context such as the oldest waiting item. The icon is then not drawn.
  */
-export function Kpi({ label, icon, tone, value, of, children, href, hover, context }: {
+export function Kpi({ label, icon, tone, value, of, children, href, hover, context, on }: {
   label: string; icon?: IconName; tone?: string; value: ReactNode; of?: string; children?: ReactNode; href?: string; hover?: HTMLAttributes<HTMLElement>;
   context?: ReactNode;
+  /** The part of the page this tile opens is the one shown now. */ on?: boolean;
 }) {
   if (context !== undefined) {
     const body = (
@@ -119,6 +120,6 @@ export function Kpi({ label, icon, tone, value, of, children, href, hover, conte
     </>
   );
   return href
-    ? <Link className="card kpi kpi-link" href={href} {...hover}>{body}</Link>
+    ? <Link className={`card kpi kpi-link${on ? ' on' : ''}`} aria-current={on ? 'true' : undefined} href={href} {...hover}>{body}</Link>
     : <div className="card kpi">{body}</div>;
 }

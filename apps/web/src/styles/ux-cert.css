@@ -47,9 +47,28 @@ th.inv-pick,td.inv-pick{width:36px;padding-right:0}
 .kpi .v .stat-nodata{font-size:22px;letter-spacing:0}
 .kpi .v:has(.stat-nodata){flex-wrap:wrap}
 .stat-sum .stat-nodata{font-size:inherit}
-.stat-select{padding:16px 20px;display:grid;gap:10px}
-.stat-select h2{margin:0}
-.stat-select .list-toolbar{margin:0}
+.stat-pick{display:grid;gap:8px;grid-column:1/-1}
+.stat-pick .list-toolbar{margin:0}
+/* Reporting: the title, the tabs of the reports, then one report */
+.rep-h{margin:24px 0 2px;font-size:22px}
+.page-tabs{margin:14px 0 4px}
+.rep-sub{margin-top:8px}
+.rep-h + .page-tabs{margin-top:0}
+.rep-sub{grid-column:1/-1;justify-self:start}
+.kpi-link.on{border-color:var(--brand);background:var(--brand-tint)}
+tr.at td{background:var(--brand-tint)}
+/* Findings report */
+.fr-sum td,.fr-sum th{white-space:nowrap}
+.fr-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}
+@media (max-width:900px){.fr-two{grid-template-columns:minmax(0,1fr)}}
+/* Travel costs: one line, every field and button equally high */
+.tc-form{display:grid;grid-template-columns:150px minmax(0,1fr) 130px auto auto;gap:12px;align-items:end;margin-top:10px}
+.tc-form :is(.input,.btn:not(.sm)){height:40px;min-height:40px;box-sizing:border-box}
+.tc-form > .btn{min-width:96px;justify-content:center}
+.tc-lab{font-size:13px;font-weight:500}
+.tc-file{display:flex;align-items:center;gap:6px}
+.tc-file label.btn{cursor:pointer;margin:0}
+@media (max-width:760px){.tc-form{grid-template-columns:repeat(2,minmax(0,1fr))}.tc-form > .btn{grid-column:1/-1}}
 .stat-score{cursor:default}
 .stat-score input{width:46px;border:0;background:transparent;font:inherit;padding:0 2px;text-align:center;color:inherit}
 .stat-score input:focus{outline:0}
