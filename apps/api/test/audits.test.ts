@@ -177,6 +177,7 @@ describe('audits', { timeout: 90_000 }, () => {
   it('replaces a checklist with its new version on the start date, not when it is published', async () => {
     const ADMIN = newUserId();
     await a.addStaff({ userId: ADMIN, name: 'Ada Beheer', roles: ['admin'], schemes: ['sea', 'inland'] });
+    // More than 100 days ahead where audits are planned: the tests above plan this ship on fixed dates, and a second audit on the same date is refused.
     const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
     const call = async (method: 'get' | 'post' | 'put', url: string, body?: object) => http()[method](url).set('Authorization', await as(ADMIN)).send(body);
     const { shipType } = await a.t.prisma.vessel.findUniqueOrThrow({ where: { id: vesselId }, include: { shipType: true } });
@@ -189,24 +190,24 @@ describe('audits', { timeout: 90_000 }, () => {
     const body = { name: 'Ship survey', from: old, items, auditTypes: [auditType()], shipTypes: [shipType.code] };
 
     expect((await call('post', '/v1/sea/checklists', { ...body, startsOn: day(-1) })).status).toBe(400);
-    const made = await call('post', '/v1/sea/checklists', { ...body, startsOn: day(30) });
+    const made = await call('post', '/v1/sea/checklists', { ...body, startsOn: day(130) });
     expect(made.status).toBe(201);
     expect(made.body.auditTypes).toEqual([auditType()]);
     const next = made.body.id;
     // Until the date the old version stays; the planned date of an audit decides which one it gets.
     expect(await inUse()).toBe(old);
-    expect((await matrix()).scheduled).toMatchObject([{ checklistId: next, from: day(30) }]);
-    expect(await plan(day(29))).toBe(old);
-    expect(await plan(day(30))).toBe(next);
+    expect((await matrix()).scheduled).toMatchObject([{ checklistId: next, from: day(130) }]);
+    expect(await plan(day(129))).toBe(old);
+    expect(await plan(day(130))).toBe(next);
 
     // The date can be moved, or called off.
     expect((await call('put', `/v1/sea/checklists/${next}/start`, { startsOn: day(-1) })).status).toBe(400);
     expect((await call('put', `/v1/sea/checklists/${next}/start`, {})).status).toBe(400);
-    expect((await call('put', `/v1/sea/checklists/${next}/start`, { startsOn: day(60) })).status).toBe(200);
-    expect(await plan(day(31))).toBe(old);
+    expect((await call('put', `/v1/sea/checklists/${next}/start`, { startsOn: day(160) })).status).toBe(200);
+    expect(await plan(day(131))).toBe(old);
     expect((await call('put', `/v1/sea/checklists/${next}/start`, { startsOn: null })).status).toBe(200);
     expect((await matrix()).scheduled).toEqual([]);
-    expect(await plan(day(61))).toBe(old);
+    expect(await plan(day(161))).toBe(old);
     expect((await call('put', `/v1/sea/checklists/${next}/start`, { startsOn: day(5) })).status).toBe(404);
 
     // Once its date has come it is the version in use, until somebody assigns another by hand.
