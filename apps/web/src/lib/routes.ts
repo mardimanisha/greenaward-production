@@ -48,6 +48,8 @@ export const routes = {
   /** Ship waste verification (seagoing only). `imo` opens that ship's criteria. */
   /** With an IMO number: that ship's verification under way, or its newest report. */
   /** Ports, charterers and others that give certified ships an incentive. */
+  /** The certificate changes of a month, for the incentive providers. */
+  monthlyList: (s: SchemeKey) => `/${s}/certificates/?tab=amendments`,
   incentives: (s: SchemeKey) => `/${s}/incentives/`,
   reminders: (s: SchemeKey) => `/${s}/reminders/`,
   shipWaste: (s: SchemeKey, imo?: string) => `/${s}/ship-waste/${imo ? `?imo=${encodeURIComponent(imo)}` : ''}`,

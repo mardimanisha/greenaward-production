@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Req } from '@/components/Req';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { INCENTIVE_KINDS, INCENTIVE_SHIP_TYPES, type IncentiveKind, type IncentiveProvider, type SchemeKey } from '@gaf/checklist-schema';
@@ -10,6 +11,7 @@ import { Icon } from '@/components/Icon';
 import { InfoTip } from '@/components/InfoTip';
 import { ListToolbar, SearchField, Segments } from '@/components/ListToolbar';
 import { PageHead } from '@/components/PageHead';
+import { RowMenu } from '@/components/RowMenu';
 import { MoreRows, useMoreRows } from './Pager';
 import { can } from '@/lib/access';
 import { fmtDate, TODAY } from '@/lib/format';
@@ -17,9 +19,11 @@ import { addIncentive, saveIncentive } from '@/lib/api-data';
 import { incentiveProviders } from '@/lib/incentive-sample';
 import { useOps } from '@/lib/ops-store';
 import { useWorkspace } from '@/lib/platform';
+import { routes } from '@/lib/routes';
 import { downloadCsv } from '@/lib/vessel-report';
 
 type Show = 'active' | 'amendments' | 'inactive' | 'all';
+/* `note` is the internal note: kept with the provider, not shown for now. */
 type Text = 'address' | 'country' | 'phone' | 'website' | 'contact' | 'info' | 'email' | 'note';
 const TEXTS: Text[] = ['address', 'country', 'phone', 'website', 'contact', 'info', 'email', 'note'];
 
@@ -30,7 +34,7 @@ const blank = (scheme: SchemeKey, by: string): IncentiveProvider => ({
 /**
  * The ports and service providers that give certified ships an incentive, with the text of each incentive: the fields of Green Award's
  * list on greenaward.org. Signed in, the list is in the database; in the role preview it is sample data. Those with `amendments` on
- * are the ones Business Support emails the monthly certificate changes to (Certificates > Monthly amendments).
+ * are the ones Business Support emails the monthly certificate changes to (Certificates > Monthly list).
  */
 export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
   const { S, user, toast, remote, setIncentive } = useWorkspace(scheme);
@@ -39,6 +43,7 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
   const inApi = remote && !S.missing?.incentives;
   /* The same people who record the monthly amendment list as sent: certificate issuers, Business Support and Finance. */
   const edit = (can(user, 'certificates.issue') || can(user, 'invoices.manage')) && (!inApi || !!S.incentives);
+  const seesList = can(user, 'certificates.view');
   const [show, setShow] = useState<Show>('active');
   const [kind, setKind] = useState<IncentiveKind | 'all'>('all');
   const [q, setQ] = useState('');
@@ -75,8 +80,8 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
     setForm(null);
   };
   const exportCsv = () => downloadCsv(`incentive-providers-${scheme}-${TODAY}`, [
-    ['Name', 'Kind', 'Incentive', ...(scheme === 'sea' ? ['Ship types'] : []), 'Address', 'Country', 'Phone', 'Website', 'Contact', 'More information', 'Email for the monthly list', 'Gets the monthly list', 'Active', 'Note', 'Updated', 'By'],
-    ...rows.map((p) => [p.name, p.kind, p.incentive, ...(scheme === 'sea' ? [p.shipTypes.join(', ')] : []), p.address ?? '', p.country ?? '', p.phone ?? '', p.website ?? '', p.contact ?? '', p.info ?? '', p.email ?? '', p.amendments ? 'yes' : 'no', p.active ? 'yes' : 'no', p.note ?? '', p.updatedOn, p.updatedBy]),
+    ['Name', 'Kind', 'Incentive', ...(scheme === 'sea' ? ['Ship types'] : []), 'Address', 'Country', 'Phone', 'Website', 'Contact', 'More information', 'Email for the monthly list', 'Gets the monthly list', 'Active', 'Updated', 'By'],
+    ...rows.map((p) => [p.name, p.kind, p.incentive, ...(scheme === 'sea' ? [p.shipTypes.join(', ')] : []), p.address ?? '', p.country ?? '', p.phone ?? '', p.website ?? '', p.contact ?? '', p.info ?? '', p.email ?? '', p.amendments ? 'yes' : 'no', p.active ? 'yes' : 'no', p.updatedOn, p.updatedBy]),
   ]);
 
   const sort = useSort<IncentiveProvider>();
@@ -84,8 +89,9 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
 
   return (
     <>
-      <PageHead icon="award" title="Incentive providers" sub="Ports and service providers that give Green Award certified ships and vessels an incentive, and the text of each incentive. Some also get the monthly list by email (Certificates, Monthly amendments).">
+      <PageHead icon="award" title="Incentive providers" sub="Ports and service providers that give Green Award certified ships and vessels an incentive, and the text of each incentive. Some also get the monthly list by email (Certificates, Monthly list).">
         <button className="btn" onClick={exportCsv} disabled={!rows.length}><Icon n="download" s={16} />Export to Excel (CSV)</button>
+        {seesList ? <Link className="btn" href={routes.monthlyList(scheme)}><Icon n="mail" s={16} />View the monthly list</Link> : null}
         {edit ? <button className="btn primary" onClick={() => setForm(blank(scheme, user.name))}><Icon n="plus" s={16} />Add provider</button> : null}
       </PageHead>
       <ListToolbar count={`${rows.length} ${rows.length === 1 ? 'provider' : 'providers'}`} onClear={show !== 'active' || kind !== 'all' || q ? () => { setShow('active'); setKind('all'); setQ(''); reset(); } : undefined}>
@@ -107,7 +113,11 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
                 <td data-label="Kind" className="small">{p.kind}</td>
                 <td data-label="Country" className="small">{p.country || '–'}</td>
                 <td data-label="Incentive" className="small"><span className="inc-text">{p.incentive}</span></td>
-                <td data-label="" className="actions" onClick={(e) => e.stopPropagation()}><button type="button" className="btn sm inc-eye" aria-label={`Details of ${p.name}`} title={`Details of ${p.name}`} onClick={() => setOpenId(p.id)}><Icon n="eye" s={18} /></button></td>
+                <td data-label="" className="actions" onClick={(e) => e.stopPropagation()}><RowMenu label={`More actions for ${p.name}`} items={[
+                  { label: 'Details', onSelect: () => setOpenId(p.id) },
+                  edit && { label: 'Edit', onSelect: () => { setOpenId(p.id); setForm(p); } },
+                  seesList && p.active && p.amendments && { label: 'View the monthly list', href: routes.monthlyList(scheme) },
+                ]} /></td>
               </tr>
             ))}
             {!rows.length ? <tr><td data-label="" colSpan={5} className="empty">No providers match.</td></tr> : null}
@@ -133,10 +143,10 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
             <div className={`card inc-mail${open.amendments ? '' : ' off'}`}>
               <span className="inc-mail-ic"><Icon n="mail" s={20} /></span>
               {open.amendments ? <div><strong>{open.email ? 'Sent every month to' : 'Sent every month'}</strong><div>{open.email ? <a href={`mailto:${open.email}`}>{open.email}</a> : <span className="muted">No email address yet</span>}</div></div> : <div>This provider does not get the list</div>}
+              {open.amendments && seesList ? <Link className="btn sm inc-list" href={routes.monthlyList(scheme)}>View the monthly list</Link> : null}
             </div>
           </section>
           {open.info ? <section className="co-sec"><h3>More information</h3><div className="card inc-full"><Lines text={open.info} /></div></section> : null}
-          {open.note ? <section className="co-sec"><h3>Internal note</h3><div className="card inc-full"><Lines text={open.note} /></div></section> : null}
         </Drawer>
       ) : null}
 
@@ -164,7 +174,6 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
           <div style={{ display: 'grid', gap: 6, margin: '8px 0' }}>
             <label><input type="checkbox" checked={form.active} onChange={(e) => f('active', e.target.checked)} /> Active (still gives the incentive)</label>
           </div>
-          <div className="field"><label htmlFor="ip-note">Internal note</label><textarea className="input" id="ip-note" rows={2} value={form.note ?? ''} onChange={(e) => f('note', e.target.value)} /></div>
           <div className="chips"><button className="btn primary" disabled={busy} onClick={submit}>{form.id ? 'Save' : 'Add provider'}</button><button className="btn cancel" onClick={() => setForm(null)}>Cancel</button></div>
         </Drawer>
       ) : null}

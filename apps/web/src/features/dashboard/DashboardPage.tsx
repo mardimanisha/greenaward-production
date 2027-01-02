@@ -341,10 +341,10 @@ export function DashboardPage({ scheme }: { scheme: SchemeKey }) {
   }
 
   if (p.invManage && !p.issue) {
-    const amendHref = `${routes.certificates(scheme)}?tab=amendments`;
+    const amendHref = routes.monthlyList(scheme);
     right.push(
       <div key="amend" {...card('certificates', amendHref)}>
-        <CardHead title="Amendments this month" tip="Certificate changes for the incentive providers.">{open_('certificates', amendHref, 'the monthly amendments')}</CardHead>
+        <CardHead title="Monthly list" tip="Certificate changes for the incentive providers.">{open_('certificates', amendHref, 'the monthly list')}</CardHead>
         <div className="list">
           <Link className="sched" href={amendHref}>
             <div><b>{plural(amend.length, 'change')}</b><div className="small muted">{amend.slice(0, 3).map((x) => x.change).join(', ') || 'Nothing changed yet'}</div></div>

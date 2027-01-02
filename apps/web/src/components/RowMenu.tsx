@@ -27,7 +27,8 @@ export function RowMenu({ items, label = 'More actions' }: { items: (RowMenuItem
     const r = box.current?.getBoundingClientRect();
     if (!r) return;
     const below = window.innerHeight - r.bottom > 260;
-    setPos({ position: 'fixed', right: Math.max(8, window.innerWidth - r.right), ...(below ? { top: r.bottom + 4 } : { bottom: window.innerHeight - r.top + 4 }) });
+    /* On a phone the button can be at the left of its card: the list (about 250 wide at most) then moves right, so it stays on the screen. */
+    setPos({ position: 'fixed', right: Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - 260)), ...(below ? { top: r.bottom + 4 } : { bottom: window.innerHeight - r.top + 4 }) });
   };
   const list = items.filter(Boolean) as RowMenuItem[];
   const safe = list.filter((i) => !i.danger), risky = list.filter((i) => i.danger);

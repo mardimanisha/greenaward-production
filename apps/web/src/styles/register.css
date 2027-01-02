@@ -154,7 +154,7 @@
 /* Incentive providers: a short table, everything else in the panel. */
 .inc-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;max-width:520px}
 .ux-rowlink.inc-name{white-space:normal}
-.btn.inc-eye{padding:6px 9px;line-height:0}
+.inc-mail .inc-list{margin-left:auto;flex:none}
 .inc-full{padding:12px 16px}
 .inc-for{margin-top:8px}
 .inc-mail{display:flex;align-items:center;gap:14px;padding:14px 16px;overflow-wrap:anywhere}

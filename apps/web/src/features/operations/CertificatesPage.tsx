@@ -34,6 +34,8 @@ import { GhgFollowUp } from './GhgFollowUp';
 import { CertificateDoc, useCertPrint, type CertSheet } from './CertificateDoc';
 import { certSheetOf } from './certSheet';
 
+const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
 type Tab = 'all' | 'expiring' | 'extensions' | 'amendments' | 'ghg';
 type Mode = 'revoke';
 const MODE_TEXT: Record<Mode, { title: string; label: string; button: string }> = {
@@ -62,7 +64,7 @@ function LevelFields({ id, name, value, disabled, onChange }: { id: string; name
 }
 
 /**
- * Certificates with their validity and versions, and the monthly amendment list Business Support sends to incentive providers.
+ * Certificates with their validity and versions, and the monthly list Business Support sends to incentive providers.
  */
 export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const { S, sd, user, toast, remote, setCertificates, companies } = useWorkspace(scheme);
@@ -89,8 +91,10 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
   const [levels, setLevels] = useState<Record<string, LevelPick>>({});
   /** Inland: the certificate whose level or Platinum label is being changed. */
   const [relabel, setRelabel] = useState<{ c: Certificate; pick: LevelPick } | null>(null);
-  const month = TODAY.slice(0, 7);
-  const am = amendments(S, month, ops);
+  /** The monthly list: this month and the eleven before it. Opens on the last month that has changes. */
+  const [pickedMonth, setPickedMonth] = useState<string | null>(null);
+  const months = useMemo(() => Array.from({ length: 12 }, (_, n) => { const d = new Date(`${TODAY.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - n); const m = d.toISOString().slice(0, 7); return { m, rows: amendments(S, m, ops) }; }), [S, ops]);
+  const { m: month, rows: am } = months.find((x) => x.m === pickedMonth) ?? months.find((x) => x.rows.length) ?? months[0]!;
   const certPrint = useCertPrint();
   const sheetOf = (c: Certificate): CertSheet => certSheetOf(scheme, S, sd, companies, c);
   const ownerOf = (c: Certificate) => (c.kind === 'Office' ? null : S.vessels.find((v) => v.id === c.vesselId)?.owner ?? null);
@@ -173,11 +177,11 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
     ...am.map((r) => [r.date, r.cert.no, r.cert.vesselId ? vesselName(r.cert) : '', r.cert.company, r.change, r.cert.extendedTo ?? r.cert.expires])]);
   const sentOn = (S.amendmentsSent ?? ops.amendments)[month];
   const markSent = async () => {
-    if (!remote) { save((o) => ({ ...o, amendments: { ...o.amendments, [month]: TODAY } })); toast('Recorded: the amendment list of this month was sent to the incentive providers.'); return; }
+    if (!remote) { save((o) => ({ ...o, amendments: { ...o.amendments, [month]: TODAY } })); toast('Recorded: the monthly list was sent to the incentive providers.'); return; }
     try {
       const r = await markAmendmentsSent(scheme, month);
       setCertificates((c) => ({ ...c, amendmentsSent: { ...c.amendmentsSent, [r.month]: r.sentOn } }));
-      toast('Recorded: the amendment list of this month was sent to the incentive providers.');
+      toast('Recorded: the monthly list was sent to the incentive providers.');
     } catch (e) { toast(e instanceof ApiError ? e.message : 'It was not recorded that the list was sent. Check the connection and try again.', 'error'); }
   };
 
@@ -221,9 +225,10 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
         {tab === 'all' || tab === 'expiring' ? <SearchField value={q} onChange={(v) => { setQ(v); rows.reset(); }} placeholder={`Search ${S.unit.toLowerCase()} name, ${S.idLabel}, certificate number or company`} /> : null}
         <Segments<Tab> label="Certificates view" value={tab} onChange={(id) => { setTab(id); rows.reset(); }} options={[
           { id: 'all', label: 'All', count: certs.length }, { id: 'expiring', label: 'Expiring or expired', count: expiring.length },
-          { id: 'extensions', label: 'Extensions', count: exts.length }, { id: 'amendments', label: 'Monthly amendments', count: am.length },
+          { id: 'extensions', label: 'Extensions', count: exts.length }, { id: 'amendments', label: 'Monthly list', count: am.length },
           ...(sea && can(user, 'certificates.ghg') ? [{ id: 'ghg' as const, label: 'GHG to follow up', count: ghgOpen }] : []),
         ]} />
+        {tab === 'amendments' ? <Segments label="Month" value={month} onChange={setPickedMonth} options={months.map((x) => ({ id: x.m, label: monthName(x.m), count: x.rows.length }))} /> : null}
       </ListToolbar>
 
       {tab === 'ghg' ? <GhgFollowUp certs={certs} />
@@ -276,7 +281,7 @@ export function CertificatesPage({ scheme }: { scheme: SchemeKey }) {
       ) : (
         <div className="card">
           <div className="card-h">
-            <div><h2 className="ph-title">Amendments · {new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })} <InfoTip label="About the monthly amendments">New, renewed, extended, expired and withdrawn certificates this month, for the incentive providers.</InfoTip></h2>{!sentOn && sendAmend ? <p className="small muted">Recording it as sent does not send the list: export it and email it yourself first.</p> : null}{(() => { const to = incentiveProviders(S, ops, scheme, remote).filter((p) => p.active && p.amendments); return <p className="small muted">Send to: {to.length ? to.map((p) => p.email ? `${p.name} (${p.email})` : p.name).join(', ') : 'no incentive providers marked to get it yet'} · <Link href={routes.incentives(scheme)}>Incentive providers</Link></p>; })()}</div>
+            <div><h2 className="ph-title">Monthly list · {monthName(month)} <InfoTip label="About the monthly list">New, renewed, extended, expired and withdrawn certificates of one month. Incentive providers get this list once a month, so they know which certificates are valid.</InfoTip></h2>{!sentOn && sendAmend ? <p className="small muted">Recording it as sent does not send the list: export it and email it yourself first.</p> : null}{(() => { const to = incentiveProviders(S, ops, scheme, remote).filter((p) => p.active && p.amendments); return <p className="small muted">Send to: {to.length ? to.map((p) => p.email ? `${p.name} (${p.email})` : p.name).join(', ') : 'no incentive providers marked to get it yet'} · <Link href={routes.incentives(scheme)}>Incentive providers</Link></p>; })()}</div>
             <div className="chips">
               <button className="btn" disabled={!am.length} title={am.length ? undefined : 'No changes to export this month'} onClick={exportAmendments}>Export (CSV)</button>
               {sentOn ? <span className="pill status good">Sent {fmtDate(sentOn)}</span>
