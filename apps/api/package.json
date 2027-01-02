@@ -19,6 +19,7 @@
     "db:setup": "prisma migrate deploy && tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "db:import:register": "tsx scripts/import-register.ts",
+    "db:import:incentives": "tsx scripts/import-incentive-providers.ts",
     "db:staff": "tsx scripts/staff.ts",
     "db:client": "tsx scripts/client.ts",
     "db:staff:import": "tsx scripts/import-supabase-staff.ts",

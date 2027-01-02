@@ -5,7 +5,7 @@
  * audits kept offline and invoice progress. Kept in this browser until the API exists.
  */
 import { useCallback, useEffect, useState } from 'react';
-import type { GhgRecord, PlatinumLabel, SchemeKey } from '@gaf/checklist-schema';
+import type { GhgRecord, IncentiveProvider, PlatinumLabel, SchemeKey } from '@gaf/checklist-schema';
 import type { Tariff } from './operations';
 import { readJson, writeStorage } from './storage';
 import type { Signatory } from './signatory';
@@ -16,21 +16,6 @@ export interface Proposal { id: string; vesselId: string; date: string; by: stri
 export interface ReportState { agenda?: string; note?: string; report?: string; letter?: string; notes?: string }
 /** The GHG follow-up from before the yearly records. Only read, so that an earlier note can be kept with the ship. */
 export interface GhgFollow { step: string; note?: string; on: string; by: string }
-/** A port, charterer or other party that gives Green Award ships an incentive, and the text of that incentive. */
-export interface IncentiveProvider {
-  id: string; name: string; kind: 'Port' | 'Charterer' | 'Terminal' | 'Bank or insurer' | 'Other'; country?: string;
-  schemes: ('sea' | 'inland')[];
-  /** What a certified ship gets, as it may be shown on the website. */
-  incentive: string;
-  /** Which levels it applies to, e.g. "Gold and Platinum" (Inland) or "all certified ships". */
-  levels?: string; website?: string; contact?: string; email?: string;
-  /** Postal address, one line per line. */
-  address?: string;
-  /** Sent the monthly amendment list. */
-  amendments: boolean;
-  onWebsite: boolean; active: boolean; validUntil?: string; note?: string; updatedOn: string; updatedBy: string;
-}
-
 /** Who an invoice for this ship goes to, when that is not the company's invoice details. Empty fields fall back to the company. */
 export interface ShipBilling {
   /** Company name on the invoice, when it is a different company (e.g. the owner or charterer pays). */

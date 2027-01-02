@@ -953,6 +953,36 @@ model GhgSetting {
   @@schema("gaf")
 }
 
+/// A port or service provider that gives certified ships an incentive, per workspace, with the text of that incentive.
+model IncentiveProvider {
+  id         String   @id @default(uuid()) @db.Uuid
+  scheme     Scheme
+  name       String
+  /// Port, or Service provider.
+  kind       String
+  incentive  String
+  shipTypes  String[] @map("ship_types")
+  address    String?
+  country    String?
+  phone      String?
+  website    String?
+  contact    String?
+  info       String?
+  email      String?
+  /// Gets the monthly certificate changes by email.
+  amendments Boolean  @default(false)
+  active     Boolean  @default(true)
+  note       String?
+  updatedOn  DateTime @map("updated_on") @db.Date
+  updatedBy  String   @map("updated_by")
+  version    Int      @default(1)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([scheme, name])
+  @@map("incentive_providers")
+  @@schema("gaf")
+}
+
 /// Fuel and CO2 figures a client reports for one vessel and period.
 model Co2Report {
   id          String    @id @default(uuid()) @db.Uuid

@@ -155,4 +155,11 @@
 .inc-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;max-width:520px}
 .ux-rowlink.inc-name{white-space:normal}
 .btn.inc-eye{padding:6px 9px;line-height:0}
-.inc-full{padding:12px 16px;white-space:pre-line}
+.inc-full{padding:12px 16px}
+.inc-for{margin-top:8px}
+.inc-mail{display:flex;align-items:center;gap:14px;padding:14px 16px;overflow-wrap:anywhere}
+.inc-mail-ic{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--brand-tint);color:var(--brand)}
+.inc-mail.off{color:var(--muted)}.inc-mail.off .inc-mail-ic{background:var(--surface-2);color:inherit}
+.inc-check{display:block;margin-top:8px}
+.inc-types{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 12px;margin:0;padding:0;border:0}
+.inc-types legend{margin-bottom:6px;padding:0}

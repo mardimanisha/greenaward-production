@@ -4,7 +4,7 @@
  */
 import { api, ApiError } from '@gaf/auth';
 import { createOutbox, localStorageStore, type Outbox, type OutboxOp, type SendResult } from '@gaf/offline-sync';
-import { splitLevel, type Answer, type Audit, type Checklist, type Element, type Engine, type GhgAction, type GhgRecord, type PlatinumLabel, type Question, type SchemeKey, type Section, type Severity, type Vessel, type WasteCriterion, type WasteRecord } from '@gaf/checklist-schema';
+import { splitLevel, type Answer, type Audit, type Checklist, type Element, type Engine, type GhgAction, type GhgRecord, type IncentiveProvider, type PlatinumLabel, type Question, type SchemeKey, type Section, type Severity, type Vessel, type WasteCriterion, type WasteRecord } from '@gaf/checklist-schema';
 import type { Application, ApplicationStatus, FormSection } from './applications';
 import type { Certificate, Invoice, Tariff } from './operations';
 import type { ShipType } from './schemes';
@@ -43,7 +43,7 @@ export type CompanyInput = Partial<Omit<Company, 'id' | 'vessels' | 'contacts' |
 export const companyState = (c: Pick<Company, 'state'>): 'active' | 'inactive' => ((c.state ?? 'active') === 'active' ? 'active' : 'inactive');
 /** An API from before the company details came sends no `moreEmails`; the fields that came with them are then left out. */
 export const registerTools = (companies: Company[]) => !companies.length || companies.some((c) => Array.isArray(c.moreEmails));
-export interface ApiScheme { patch: Partial<SchemeData>; vessels: RegisterVessel[]; auditors: Auditor[]; companies: Company[]; shipTypes?: ShipType[]; certs: Certificate[]; amendmentsSent: Record<string, string>; invs: Invoice[]; /** Only for the staff who follow up the GHG label. */ ghg?: GhgList }
+export interface ApiScheme { patch: Partial<SchemeData>; vessels: RegisterVessel[]; auditors: Auditor[]; companies: Company[]; shipTypes?: ShipType[]; certs: Certificate[]; amendmentsSent: Record<string, string>; invs: Invoice[]; /** Only for the staff who follow up the GHG label. */ ghg?: GhgList; /** Undefined when the person may not see them, or the API cannot send them yet. */ incentives?: IncentiveProvider[]; }
 export interface GhgList { level2From: number; records: GhgRecord[] }
 
 /** An audit as the API sends it: the console's shape plus the sign-in user id and answer versions. */
@@ -155,7 +155,7 @@ const remember = (a: ApiAudit) => { versions.set(a.id, Object.fromEntries(Object
 
 /** Loads one workspace. A part the person has no permission for (for example the matrix, for a surveyor) is left empty. */
 export async function loadApiScheme(scheme: SchemeKey): Promise<ApiScheme> {
-  const [bank, checklists, matrix, audits, vessels, auditors, companies, applications, certificates, invoices, shipTypes, ghg] = await Promise.allSettled([
+  const [bank, checklists, matrix, audits, vessels, auditors, companies, applications, certificates, invoices, shipTypes, ghg, incentives] = await Promise.allSettled([
     api<{ questions: Question[]; elements: Element[]; sections: Section[] }>(`/${scheme}/bank`),
     api<Checklist[]>(`/${scheme}/checklists`),
     api<ApiMatrix>(`/${scheme}/matrix`),
@@ -168,6 +168,7 @@ export async function loadApiScheme(scheme: SchemeKey): Promise<ApiScheme> {
     api<ApiInvoices>(`/${scheme}/invoices`),
     api<{ code: string; name: string; note: string | null }[]>(`/${scheme}/ship-types`),
     scheme === 'sea' ? loadGhg() : Promise.resolve(undefined),
+    api<IncentiveProvider[]>(`/${scheme}/incentive-providers`),
   ]);
   // The API itself is down: say so, rather than showing an empty console.
   for (const r of [bank, checklists, audits, vessels]) if (r.status === 'rejected' && r.reason instanceof ApiError && r.reason.status === 0) throw r.reason;
@@ -191,7 +192,7 @@ export async function loadApiScheme(scheme: SchemeKey): Promise<ApiScheme> {
   // meets an audit whose ship it cannot find.
   const register = (ok(vessels) ?? []).map(toVessel);
   for (const a of (auditList ?? []) as (ApiAudit & { vessel?: Vessel })[]) if (a.vessel && !register.some((v) => v.id === a.vessel!.id)) register.push({ ...a.vessel, flag: a.vessel.flag ?? '' });
-  return { patch, vessels: register, auditors: ok(auditors) ?? [], companies: ok(companies) ?? [], shipTypes: ok(shipTypes)?.map((t) => ({ id: t.code, name: t.name, note: t.note ?? undefined })), certs: (ok(certificates)?.certificates ?? []).map(toCertificate), amendmentsSent: ok(certificates)?.amendmentsSent ?? {}, ghg: ok(ghg), invs: toInvoices(ok(invoices)) };
+  return { patch, vessels: register, auditors: ok(auditors) ?? [], companies: ok(companies) ?? [], shipTypes: ok(shipTypes)?.map((t) => ({ id: t.code, name: t.name, note: t.note ?? undefined })), certs: (ok(certificates)?.certificates ?? []).map(toCertificate), amendmentsSent: ok(certificates)?.amendmentsSent ?? {}, ghg: ok(ghg), incentives: ok(incentives), invs: toInvoices(ok(invoices)) };
 }
 
 /*
@@ -361,6 +362,12 @@ export const updateVesselContact = (id: string, body: Partial<ContactInput>) => 
 export const removeVesselContact = (id: string) => api<{ ok: true }>(`/vessel-contacts/${id}`, { method: 'DELETE' });
 export const getVessel = (id: string) => api<ApiVessel>(`/vessels/${id}`).then(toVessel);
 export const updateVessel = (id: string, body: Partial<VesselInput>) => api<ApiVessel>(`/vessels/${id}`, { method: 'PATCH', body }).then(toVessel);
+
+/* ---------- incentive providers ---------- */
+
+export type IncentiveInput = Omit<IncentiveProvider, 'id' | 'scheme' | 'updatedOn' | 'updatedBy' | 'version'>;
+export const addIncentive = (scheme: SchemeKey, body: IncentiveInput) => api<IncentiveProvider>(`/${scheme}/incentive-providers`, { method: 'POST', body });
+export const saveIncentive = (id: string, version: number, body: IncentiveInput) => api<IncentiveProvider>(`/incentive-providers/${id}`, { method: 'PUT', body: { ...body, version } });
 
 /* ---------- ship waste (sea) ---------- */
 /** An API from before the verification steps leaves `na` out. */

@@ -1,24 +1,31 @@
-import type { IncentiveProvider, OpsState } from './ops-store';
+import { INCENTIVE_SHIP_TYPES, type IncentiveProvider, type SchemeKey } from '@gaf/checklist-schema';
+import type { OpsState } from './ops-store';
 import { sampleDay } from './sample-date';
+import type { SchemeConfig } from './schemes';
 
-type Sample = Omit<IncentiveProvider, 'updatedOn' | 'updatedBy'> & { on: string };
-const both: IncentiveProvider['schemes'] = ['sea', 'inland'];
+type Sample = Omit<IncentiveProvider, 'updatedOn' | 'updatedBy' | 'version'> & { on: string };
+const ALL = INCENTIVE_SHIP_TYPES.slice(0, 8), TANKERS = ['Chemical tankers', 'LNG carriers', 'LPG carriers', 'Oil tankers'];
 
-/** Made-up incentive providers for the role preview, one for every case the page has to show. None of them is a real organisation. */
+/** Made-up providers for the role preview, with the same fields as Green Award's own list. None of them is a real organisation. */
 const SAMPLE: Sample[] = [
-  { id: 'ip-s1', name: 'Noordhaven Port Authority', kind: 'Port', country: 'Netherlands', schemes: both, incentive: '6% reduction on port dues for every call of a Green Award certified ship or vessel.', levels: 'All certified', website: 'noordhaven.example', contact: 'Eva Prins', email: 'dues@noordhaven.example', address: 'Havenkade 12\n3000 AA Noordhaven', amendments: true, onWebsite: true, active: true, on: '2026-11-10' },
-  { id: 'ip-s2', name: 'Port of Santa Brisa', kind: 'Port', country: 'Portugal', schemes: ['sea'], incentive: '5% reduction on the tonnage fee for certified oil, chemical and gas tankers.', levels: 'Tankers and gas carriers', website: 'santabrisa.example', contact: 'Rui Matos', email: 'tariffs@santabrisa.example', amendments: true, onWebsite: true, active: true, validUntil: '2027-01-31', on: '2026-10-02' },
-  { id: 'ip-s3', name: 'Lindholm Tank Terminal', kind: 'Terminal', country: 'Sweden', schemes: ['sea'], incentive: 'Priority berthing and a fixed reduction of € 500 per call for certified tankers.', levels: 'Oil and chemical tankers', website: 'lindholm-terminal.example', contact: 'Maja Berg', email: 'berths@lindholm-terminal.example', amendments: true, onWebsite: true, active: true, on: '2026-09-18' },
-  { id: 'ip-s4', name: 'Corvina Energy Chartering', kind: 'Charterer', country: 'Norway', schemes: ['sea'], incentive: 'Certified ships are preferred when two offers are equal.', website: 'corvina.example', contact: 'Henrik Dahl', email: 'vetting@corvina.example', amendments: true, onWebsite: false, active: true, note: 'Asked not to be named on the website.', on: '2026-08-27' },
-  { id: 'ip-s5', name: 'Rijnpoort Inland Ports', kind: 'Port', country: 'Netherlands', schemes: ['inland'], incentive: '15% reduction on inland port dues with a Bronze, 20% with a Silver and 30% with a Gold certificate.', levels: 'Bronze, Silver and Gold', website: 'rijnpoort.example', contact: 'Joost Bakker', email: 'binnenvaart@rijnpoort.example', amendments: true, onWebsite: true, active: true, on: '2026-11-15' },
-  { id: 'ip-s6', name: 'Schipperbank', kind: 'Bank or insurer', country: 'Netherlands', schemes: ['inland'], incentive: '0.2% lower interest on a loan for a cleaner engine.', levels: 'Gold and Platinum', website: 'schipperbank.example', email: 'zakelijk@schipperbank.example', amendments: false, onWebsite: true, active: true, on: '2026-07-06' },
-  { id: 'ip-s7', name: 'Meridian Marine Mutual', kind: 'Bank or insurer', country: 'United Kingdom', schemes: both, incentive: '2% lower hull premium at renewal.', website: 'meridian-mutual.example', contact: 'Alice Grant', email: 'hull@meridian-mutual.example', amendments: false, onWebsite: true, active: true, on: '2026-06-12' },
-  { id: 'ip-s8', name: 'Port of Kaldvik', kind: 'Port', country: 'Norway', schemes: ['sea'], incentive: '3% reduction on port dues.', website: 'kaldvik.example', amendments: false, onWebsite: false, active: false, note: 'Ended the incentive in 2025.', on: '2025-12-31' },
+  { id: 'ip-s1', scheme: 'sea', kind: 'Port', name: 'Noordhaven Port Authority', incentive: '6% reduction on port dues for all Green Award certified ships', shipTypes: ALL, address: 'Havenkade 12\n3000 AA Noordhaven', country: 'Netherlands', phone: '+31 10 555 0112', website: 'www.noordhaven.example', email: 'dues@noordhaven.example', amendments: true, active: true, on: '2026-11-10' },
+  { id: 'ip-s2', scheme: 'sea', kind: 'Port', name: 'Port of Santa Brisa', incentive: '5% reduction on the tonnage fee for oil, chemical and gas tankers', shipTypes: TANKERS, address: 'Rua do Cais 94\n1349-026 Santa Brisa', country: 'Portugal', phone: '+351 21 555 0100', website: 'www.santabrisa.example', email: 'tariffs@santabrisa.example', amendments: true, active: true, on: '2026-10-02' },
+  { id: 'ip-s3', scheme: 'sea', kind: 'Port', name: 'Hoshikawa Port Bureau', incentive: '15% discount on port dues for all Green Award certified sea-going ships', shipTypes: ALL, address: '5-10 Minatomachi\nHoshikawa 650-0042', country: 'Japan', website: 'www.hoshikawa-port.example', amendments: false, active: true, on: '2026-09-18' },
+  { id: 'ip-s4', scheme: 'sea', kind: 'Service provider', name: 'Aegis Marine Training', incentive: '10% discount on all training courses, for the staff of certified companies and ships', shipTypes: [...ALL, 'Incentive providers'], address: '14 Akti Street\n185 38 Piraeus', country: 'Greece', phone: '+30 210 555 0146', website: 'www.aegis-training.example', contact: 'Eleni Marinou', email: 'courses@aegis-training.example', amendments: true, active: true, note: 'Call before the yearly review.', on: '2026-08-27' },
+  { id: 'ip-s5', scheme: 'sea', kind: 'Service provider', name: 'Lindholm Water Analysis', incentive: 'Green Award certified ships receive:\n5% discount on ballast water sampling\n10% discount on drinking water analysis', shipTypes: ALL, address: 'Kajgatan 3\n413 27 Gothenburg', country: 'Sweden', phone: '+46 31 555 01 90', website: 'www.lindholm-water.example', contact: 'Maja Berg', amendments: false, active: true, on: '2026-06-12' },
+  { id: 'ip-s6', scheme: 'sea', kind: 'Port', name: 'Port of Kaldvik', incentive: '3% reduction on port dues', shipTypes: ALL, address: 'Kaiveien 1\n5003 Kaldvik', country: 'Norway', website: 'www.kaldvik.example', amendments: false, active: false, note: 'Ended the incentive in 2025.', on: '2025-12-31' },
+  { id: 'ip-s7', scheme: 'inland', kind: 'Port', name: 'Rijnpoort Inland Ports', incentive: 'Discount on port dues by certificate level:\nBronze 5%\nSilver 10%\nGold 15%\nPlatinum 20%', shipTypes: [], address: 'Postbus 900\n6040 AX Rijnpoort', country: 'Netherlands', phone: '+31 475 555 010', website: 'www.rijnpoort.example', email: 'havens@rijnpoort.example', amendments: true, active: true, on: '2026-11-15' },
+  { id: 'ip-s8', scheme: 'inland', kind: 'Port', name: 'Municipality of Waalkade', incentive: '15% discount on the harbour dues', shipTypes: [], address: 'Postbus 200\n2920 AE Waalkade', country: 'Netherlands', phone: '+31 180 555 020', website: 'www.waalkade.example', email: 'havenmeester@waalkade.example', amendments: true, active: true, on: '2026-10-20' },
+  { id: 'ip-s9', scheme: 'inland', kind: 'Service provider', name: 'Schroefwerk Visser', incentive: '25% discount on a low-noise propeller edge', shipTypes: [], address: 'Industrieweg 2\n3361 HJ Sliedam', country: 'Netherlands', phone: '+31 184 555 030', website: 'www.schroefwerk-visser.example', contact: 'Joost Visser', amendments: false, active: true, on: '2026-07-06' },
+  { id: 'ip-s10', scheme: 'inland', kind: 'Service provider', name: 'Delta Binnenvaart Chartering', incentive: 'Pays back 100% of the certification costs for vessels under a fixed contract', shipTypes: [], address: 'Hafenstrasse 8\n47119 Duisburg', country: 'Germany', website: 'www.delta-chartering.example', amendments: false, active: false, on: '2026-03-02' },
 ];
 
-/** The providers on the list: what staff saved, and in the role preview the sample ones that were not changed. */
-export function incentiveProviders(ops: Pick<OpsState, 'incentiveProviders'>, remote: boolean): IncentiveProvider[] {
-  if (remote) return ops.incentiveProviders;
-  const saved = new Set(ops.incentiveProviders.map((p) => p.id));
-  return [...SAMPLE.filter((p) => !saved.has(p.id)).map(({ on, validUntil, ...p }) => ({ ...p, ...(validUntil ? { validUntil: sampleDay(validUntil) } : {}), updatedOn: sampleDay(on), updatedBy: 'Maria Santos' })), ...ops.incentiveProviders];
+/**
+ * The providers of a workspace. Signed in: the list in the database. Role preview: the sample ones, with what was changed in this
+ * browser. Saved ones without a workspace are from an older version of the preview.
+ */
+export function incentiveProviders(S: Pick<SchemeConfig, 'incentives'>, ops: Pick<OpsState, 'incentiveProviders'>, scheme: SchemeKey, remote: boolean): IncentiveProvider[] {
+  if (remote) return S.incentives ?? [];
+  const own = ops.incentiveProviders.filter((p) => p.scheme), saved = new Set(own.map((p) => p.id));
+  return [...SAMPLE.filter((p) => !saved.has(p.id)).map(({ on, ...p }) => ({ ...p, updatedOn: sampleDay(on), updatedBy: 'Maria Santos', version: 1 })), ...own].filter((p) => p.scheme === scheme);
 }
