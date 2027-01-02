@@ -53,7 +53,7 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   const wanted = useSearchParams().get('tab');
   const selectAsked = useSearchParams().get('select') === 'to-raise';
   const asked: Stage | 'all' = STAGES.find((s) => s === wanted) ?? (selectAsked ? 'To raise' : 'all');
-  const [tab, setTab] = useState<Stage | 'all' | 'extensions' | 'credits'>(asked);
+  const [tab, setTab] = useState<Stage | 'all' | 'ext-raise' | 'extensions' | 'credits'>(asked);
   const [seen, setSeen] = useState(asked);
   if (seen !== asked) { setSeen(asked); setTab(asked); }
   const exts = useMemo(() => extensions(S, sd, ops), [S, sd, ops]);
@@ -61,7 +61,7 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   /* Extensions that still need an invoice stand in the same list, at the stage To raise. */
   const extRows: Row[] = exts.filter((e) => e.status === 'To check').map((e) => ({ id: `ext-${e.id}`, no: '–', company: e.cert.company, vesselId: e.cert.vesselId, what: `${e.cert.no} · extension to ${fmtDate(e.to)}`, date: e.recordedOn, net: 0, vat: 0, status: 'To raise', ext: e }));
   const everything: Row[] = [...all, ...extRows].sort((a, b) => b.date.localeCompare(a.date));
-  const shown = everything.filter((i) => tab === 'all' || stageOf(i, ops) === tab);
+  const shown = tab === 'ext-raise' ? extRows : everything.filter((i) => tab === 'all' || stageOf(i, ops) === tab);
   const sort = useSort<Row>();
   const creditSort = useSort<(typeof credits)[number]>();
   /** Runs an API change, then reloads the invoices: what is waiting changes along with the one that was raised or paid. */
@@ -155,6 +155,12 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
   return (
     <>
       <PageHead icon="coin" title="Invoices" sub={<>Raise the invoice after the {S.audit.toLowerCase()} is approved, send it, and mark it paid. The certificate follows after payment. The amounts come from <Link href={routes.tariffs(scheme)}>Settings → Tariffs</Link>.{manage ? '' : ' You can read this page but not change it.'}</>} />
+      {extRows.length && tab !== 'ext-raise' ? (
+        <div className="notice inv-line" role="status">
+          <Icon n="alert" s={16} /><span><b>{extRows.length} certificate extension{extRows.length === 1 ? '' : 's'} to raise.</b> {manage ? 'Invoice each one or record no charge.' : 'Finance still has to invoice them.'}</span>
+          <button className="lt-clear" onClick={() => setTab('ext-raise')}>Show extensions</button>
+        </div>
+      ) : null}
       {manage && missing.length ? (
         <div className="notice inv-line warn" role="status">
           <Icon n="alert" s={16} /><span><b>{missing.length} raised invoice{missing.length === 1 ? '' : 's'} miss{missing.length === 1 ? 'es' : ''} billing details.</b></span>
@@ -180,7 +186,8 @@ export function InvoicesPage({ scheme }: { scheme: SchemeKey }) {
       <div className="inv-views">
         <FilterSelect label="View" value={tab} onChange={(v) => setTab(v as typeof tab)} options={[
           { value: 'all', label: 'All invoices', count: everything.length },
-          { value: 'extensions', label: 'Extensions', count: exts.length },
+          { value: 'ext-raise', label: 'Extensions to raise', count: extRows.length },
+          { value: 'extensions', label: 'All extensions', count: exts.length },
           ...STAGES.map((s) => ({ value: s, label: s, count: inStage(s).length })),
           { value: 'credits', label: 'Credit notes', count: credits.length },
         ]} />

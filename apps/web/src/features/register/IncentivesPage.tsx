@@ -1,7 +1,7 @@
 'use client';
 
 import { Req } from '@/components/Req';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { SchemeKey } from '@gaf/checklist-schema';
 import { useSort } from '@/components/useSort';
 import { Drawer } from '@/components/Drawer';
@@ -36,8 +36,11 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
   const [show, setShow] = useState<Show>('active');
   const [q, setQ] = useState('');
   const [form, setForm] = useState<IncentiveProvider | null>(null);
+  /** The provider whose details are open. Editing starts there, and comes back to it. */
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const mine = useMemo(() => incentiveProviders(ops, remote).filter((p) => p.schemes.includes(scheme)), [ops, remote, scheme]);
+  const open = mine.find((p) => p.id === openId);
   const count = (s: Show) => mine.filter((p) => pass(p, s)).length;
   const rows = mine
     .filter((p) => pass(p, show))
@@ -78,25 +81,46 @@ export function IncentivesPage({ scheme }: { scheme: SchemeKey }) {
         </EmptyState>
       ) : <div className="tablewrap rl">
         <table>
-          <thead><tr>{sort.th('Provider', (p) => p.name)}{sort.th('Incentive', (p) => p.incentive)}{sort.th('Website and amendments', (p) => Number(p.onWebsite) + Number(p.amendments))}{sort.th('Updated', (p) => p.updatedOn)}{edit ? <th><span className="sr-only">Edit</span></th> : null}</tr></thead>
+          <thead><tr>{sort.th('Provider', (p) => p.name)}{sort.th('Kind', (p) => p.kind)}{sort.th('Country', (p) => p.country)}{sort.th('Incentive', (p) => p.incentive)}<th><span className="sr-only">Details</span></th></tr></thead>
           <tbody>
             {sort.rows(rows).map((p) => (
-              <tr key={p.id}>
-                <td data-label="Provider"><b>{p.name}</b><div className="small muted">{p.kind}{p.country ? ` · ${p.country}` : ''}{p.schemes.length > 1 ? ' · Seagoing and Inland' : ''}</div>{p.address ? <div className="small muted" style={{ whiteSpace: 'pre-line' }}>{p.address}</div> : null}{!p.active ? <span className="pill status neutral">No longer active</span> : null}</td>
-                <td data-label="Incentive" className="small" style={{ maxWidth: 420, whiteSpace: 'pre-wrap' }}>{p.incentive}{p.levels ? <div className="muted">For: {p.levels}</div> : null}{p.validUntil ? <div className="muted">Valid until {fmtDate(p.validUntil)}</div> : null}</td>
-                <td data-label="Website and amendments" className="small" style={{ display: 'grid', gap: 4 }}>
-                  <span className={`pill status ${p.onWebsite ? 'good' : 'neutral'}`}>{p.onWebsite ? 'On the website' : 'Not on the website'}</span>
-                  <span className={`pill status ${p.amendments ? 'brand' : 'neutral'}`}>{p.amendments ? 'Gets the amendment list' : 'No amendment list'}</span>
-                  {p.website ? <a href={p.website.startsWith('http') ? p.website : `https://${p.website}`} target="_blank" rel="noreferrer">{p.website}</a> : null}
-                </td>
-                <td data-label="Updated" className="small">{fmtDate(p.updatedOn)}<div className="muted">{p.updatedBy}</div></td>
-                {edit ? <td data-label="" className="actions"><button className="btn sm" aria-label={`Edit ${p.name}`} onClick={() => setForm(p)}>Edit</button></td> : null}
+              <tr key={p.id} className="ux-click" onClick={() => setOpenId(p.id)}>
+                <td data-label="Provider"><button type="button" className="ux-rowlink inc-name" onClick={(e) => { e.stopPropagation(); setOpenId(p.id); }}>{p.name}</button>{!p.active ? <div><span className="pill status neutral">No longer active</span></div> : null}</td>
+                <td data-label="Kind" className="small">{p.kind}</td>
+                <td data-label="Country" className="small">{p.country || '–'}</td>
+                <td data-label="Incentive" className="small"><span className="inc-text">{p.incentive}</span></td>
+                <td data-label="" className="actions" onClick={(e) => e.stopPropagation()}><button type="button" className="btn sm inc-eye" aria-label={`Details of ${p.name}`} title={`Details of ${p.name}`} onClick={() => setOpenId(p.id)}><Icon n="eye" s={18} /></button></td>
               </tr>
             ))}
-            {!rows.length ? <tr><td data-label="" colSpan={edit ? 5 : 4} className="empty">No providers match.</td></tr> : null}
+            {!rows.length ? <tr><td data-label="" colSpan={5} className="empty">No providers match.</td></tr> : null}
           </tbody>
         </table>
       </div>}
+
+      {open && !form ? (
+        <Drawer label={`Details of ${open.name}`} style={{ width: 'min(620px, 100vw)' }} onClose={() => setOpenId(null)}>
+          <div className="drawer-head stay"><h2>{open.name}</h2><div style={{ display: 'flex', gap: 8 }}>{edit ? <button type="button" className="btn sm" aria-label={`Edit ${open.name}`} onClick={() => setForm(open)}>Edit</button> : null}<button type="button" className="btn sm" aria-label="Close panel" onClick={() => setOpenId(null)}>Close</button></div></div>
+          <section className="co-sec"><h3>Incentive</h3>
+            <div className="card inc-full">{open.incentive}</div>
+          </section>
+          <section className="co-sec"><h3>Details</h3>
+            <dl className="card co-dl">{([
+              ['Kind', open.kind], ['Status', open.active ? 'Active' : 'No longer active'],
+              ['Applies to', open.levels], ['Valid until', open.validUntil ? fmtDate(open.validUntil) : undefined],
+              ['Country', open.country], ['Address', open.address],
+              ['Website', open.website ? <a key="w" href={open.website.startsWith('http') ? open.website : `https://${open.website}`} target="_blank" rel="noreferrer">{open.website}</a> : undefined], ['Contact person', open.contact],
+              ['Workspaces', open.schemes.length > 1 ? 'Seagoing and Inland' : open.schemes[0] === 'sea' ? 'Seagoing' : 'Inland'], ['Updated', `${fmtDate(open.updatedOn)} · ${open.updatedBy}`],
+            ] as [string, ReactNode][]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '–'}</dd></div>)}</dl>
+          </section>
+          <section className="co-sec"><h3>Website and amendments</h3>
+            <dl className="card co-dl">
+              <div><dt>Green Award website</dt><dd><span className={`pill status ${open.onWebsite ? 'good' : 'neutral'}`}>{open.onWebsite ? 'On the website' : 'Not on the website'}</span></dd></div>
+              <div><dt>Monthly amendments</dt><dd><span className={`pill status ${open.amendments ? 'brand' : 'neutral'}`}>{open.amendments ? 'Gets the amendment list' : 'No amendment list'}</span>{open.email ? <div className="small muted">{open.email}</div> : null}</dd></div>
+            </dl>
+          </section>
+          {open.note ? <section className="co-sec"><h3>Internal note</h3><div className="card inc-full">{open.note}</div></section> : null}
+        </Drawer>
+      ) : null}
 
       {form ? (
         <Drawer label={form.id ? `Edit ${form.name}` : 'Add incentive provider'} style={{ width: 'min(620px, 100vw)' }} onClose={() => setForm(null)}>

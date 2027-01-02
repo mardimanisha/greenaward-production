@@ -85,6 +85,7 @@ test('simulating no connection keeps answers on the device', async ({ page }) =>
 test('a certification manager opens a vessel benchmark and its history', async ({ page }) => {
   await preview(page, 'cert-manager');
   await page.goto('/sea/statistics/');
+  await page.getByRole('navigation', { name: 'Reports' }).getByRole('button', { name: 'Benchmarking' }).click();
   await page.getByRole('link', { name: 'History' }).first().click();
   await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: 'Certificates' })).toBeVisible();
@@ -261,8 +262,9 @@ test('a manager extends a certificate; Finance sees it, invoices it and records 
 
   await preview(page, 'finance');
   await page.goto('/sea/invoices/');
-  await expect(page.getByText('2 certificate extensions to check.')).toBeVisible();
-  await page.getByRole('button', { name: 'Show extensions' }).click();
+  await expect(page.getByText('2 certificate extensions to raise.')).toBeVisible();
+  await page.getByRole('button', { name: /^View/ }).click();
+  await page.getByRole('option', { name: /^All extensions/ }).click();
   const row = page.getByRole('row').filter({ hasText: 'GA-S-2023-0274' });
   await expect(row).toContainText('Ship in dry dock');
   await expect(row).toContainText('To check');
